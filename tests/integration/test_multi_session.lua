@@ -178,13 +178,28 @@ end)()
 
         assert.equal(tab2, session_tab(1))
         assert.same({}, widget_filetypes(tab1))
+
+        child.lua([[ require("agentic").toggle() ]])
+        child.flush()
+        assert.equal(-1, session_tab(1))
+
+        child.api.nvim_set_current_tabpage(tab1)
+        child.lua([[ require("agentic").toggle() ]])
+        child.flush()
+        assert.equal(-1, session_tab(1))
+
+        child.api.nvim_set_current_tabpage(tab2)
+        child.lua([[ require("agentic").toggle() ]])
+        child.flush()
+        assert.equal(tab2, session_tab(1))
     end)
 
-    it("toggles a session into the current tab, not out of another", function()
+    it("leaves an empty tab alone when another tab has a chat", function()
         child.lua([[ require("agentic").toggle() ]])
         child.flush()
 
         local tab1 = child.api.nvim_get_current_tabpage()
+        assert.equal(tab1, session_tab(1))
 
         child.cmd("tabnew")
         local tab2 = child.api.nvim_get_current_tabpage()
@@ -192,9 +207,38 @@ end)()
         child.lua([[ require("agentic").toggle() ]])
         child.flush()
 
-        assert.equal(tab2, session_tab(1))
-        assert.same({}, widget_filetypes(tab1))
+        assert.equal(1, session_count())
+        assert.equal(tab1, session_tab(1))
+        assert.same({}, widget_filetypes(tab2))
     end)
+
+    it(
+        "reopens the current tab's hidden chat after using another tab",
+        function()
+            child.lua([[ require("agentic").toggle() ]])
+            child.flush()
+            local tab1 = child.api.nvim_get_current_tabpage()
+            assert.equal(tab1, session_tab(1))
+
+            child.lua([[ require("agentic").toggle() ]])
+            child.flush()
+            assert.equal(-1, session_tab(1))
+
+            child.cmd("tabnew")
+            local tab2 = child.api.nvim_get_current_tabpage()
+            child.lua([[ require("agentic").new_session() ]])
+            child.flush()
+            assert.equal(tab2, session_tab(2))
+
+            child.api.nvim_set_current_tabpage(tab1)
+            child.lua([[ require("agentic").toggle() ]])
+            child.flush()
+
+            assert.equal(2, session_count())
+            assert.equal(tab1, session_tab(1))
+            assert.equal(tab2, session_tab(2))
+        end
+    )
 
     it("closes only the session visible in the current tab", function()
         child.lua([[ require("agentic").open() ]])

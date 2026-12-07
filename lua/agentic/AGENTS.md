@@ -40,7 +40,10 @@ Four entry points on `SessionRegistry`. Only one creates. Pick in this order:
 2. You actively want a new session -> `resolve_or_create()`. `current()` plus
    creation. Creation spawns work on a provider subprocess. Four call sites
    shipped this by mistake on the branch that introduced the name, each silently
-   spawning a subprocess.
+   spawning a subprocess. `Agentic.toggle` passes `current_tab_only` so it can
+   reopen a hidden chat without displacing a chat in another tab.
+   Regression:
+   `tests/integration/test_multi_session.lua::"reopens the current tab's hidden chat after using another tab"`.
 3. The action must stay in the current tabpage -> `visible_here()`. Session
    visible in the current tabpage, else `nil`.
 4. Otherwise -> `current()`. `visible_here()`, falling back to the registered
@@ -85,8 +88,9 @@ storage.
   options. An invalid option name in `vim.bo` / `vim.wo` throws.
 - Write window-local options through `vim.wo[winid][0]` — see "Banned calls".
 - Prefer buffer-local autocommands.
-- `vim.t[tabpage]` is not used by this plugin. Tab-scoped storage cannot follow
-  a session that moves between tabpages or runs in none.
+- `vim.t[tabpage].agentic_last_session_key` is a tab-local reference for the
+  toggle action. Session ownership and visible placement remain derived from
+  the registry and widget.
 
 ## Logger
 

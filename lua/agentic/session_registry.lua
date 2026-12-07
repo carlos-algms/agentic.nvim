@@ -48,6 +48,18 @@ local function remember_most_recent(session)
     SessionRegistry._most_recent = session
 end
 
+--- @param session_key integer
+--- @return integer|nil
+local function find_tab_that_last_showed(session_key)
+    local tabs = vim.api.nvim_list_tabpages()
+    for _, tabpage in ipairs(tabs) do
+        if vim.t[tabpage].agentic_last_session_key == session_key then
+            return tabpage
+        end
+    end
+    return nil
+end
+
 --- @type fun(source: agentic.SessionManager|nil, target: agentic.SessionManager, opts: agentic.SessionReplacementOpts, destroy_target_on_rollback: boolean): boolean
 local commit_replacement
 
@@ -317,6 +329,12 @@ commit_replacement = function(source, target, opts, destroy_target_on_rollback)
         end
     else
         SessionRegistry.set_most_recent(target_key)
+        if not find_tab_that_last_showed(target_key) then
+            local source_last_tab = find_tab_that_last_showed(source_key)
+            if source_last_tab then
+                vim.t[source_last_tab].agentic_last_session_key = target_key
+            end
+        end
     end
 
     if
@@ -384,12 +402,27 @@ function SessionRegistry.current()
         or registered(SessionRegistry._most_recent)
 end
 
---- `current`, else a NEW session plus a provider subprocess.
+--- Resolve a session, creating one if needed.
 --- @param callback fun(session: agentic.SessionManager)|nil
+--- @param current_tab_only boolean|nil
 --- @return agentic.SessionManager|nil
-function SessionRegistry.resolve_or_create(callback)
-    local instance = SessionRegistry.current()
-        or SessionRegistry.create(nil, { kind = "new" })
+function SessionRegistry.resolve_or_create(callback, current_tab_only)
+    local instance
+    if current_tab_only then
+        instance = SessionRegistry.visible_here()
+        if not instance then
+            local key = vim.t.agentic_last_session_key
+            local last_shown = key and SessionRegistry.get(key)
+            if last_shown and not last_shown.widget:get_visible_tab_id() then
+                instance = last_shown
+            elseif next(SessionRegistry.sessions) then
+                return nil
+            end
+        end
+    else
+        instance = SessionRegistry.current()
+    end
+    instance = instance or SessionRegistry.create(nil, { kind = "new" })
 
     -- Not done in `create`, which must leave `_most_recent` on the previous
     -- session while the new widget reads its size.
@@ -583,6 +616,14 @@ function SessionRegistry.show_session(session_key, opts)
 
     remember_most_recent(target)
     target.widget:show(opts)
+
+    if target.widget:get_visible_tab_id() == current_tab then
+        local previous_tab = find_tab_that_last_showed(session_key)
+        if previous_tab and previous_tab ~= current_tab then
+            vim.t[previous_tab].agentic_last_session_key = nil
+        end
+        vim.t[current_tab].agentic_last_session_key = session_key
+    end
 end
 
 --- Points `_most_recent` at a session WITHOUT showing it.

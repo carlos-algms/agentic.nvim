@@ -61,7 +61,7 @@ function Agentic.toggle(opts)
 
             show_session(session, opts)
         end
-    end)
+    end, true)
 end
 
 --- Rotates the layout of the session visible in the current tab page

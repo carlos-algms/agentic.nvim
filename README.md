@@ -644,7 +644,7 @@ Negative values are clamped to 0. Diff tool calls keep full header-only titles.
 
 | Function                                                     | Description                                                       |
 | ------------------------------------------------------------ | ----------------------------------------------------------------- |
-| `:lua require("agentic").toggle()`                           | Toggle chat sidebar                                               |
+| `:lua require("agentic").toggle()`                           | Toggle the current tab's chat sidebar                             |
 | `:lua require("agentic").open(opts)`                         | Open chat sidebar (keep open if already visible)                  |
 | `:lua require("agentic").close()`                            | Hide chat sidebar (session keeps running; nothing is destroyed)   |
 | `:lua require("agentic").add_selection()`                    | Add visual selection to context                                   |
