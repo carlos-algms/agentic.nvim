@@ -113,10 +113,26 @@ function SessionRegistry.create(provider_name, start_spec, agent)
     SessionRegistry.sessions[session_key] = session
     session.widget.session_key = session_key
 
-    session:on_session_ready(function() end, function()
-        if SessionRegistry.sessions[session_key] == session then
-            SessionRegistry.destroy(session_key)
+    session:on_session_ready(function()
+        session.startup_fallback_key = nil
+    end, function()
+        if SessionRegistry.sessions[session_key] ~= session then
+            return
         end
+
+        local tabpage = find_tab_that_last_showed(session_key)
+        local fallback_key = session.startup_fallback_key
+        local fallback = fallback_key and SessionRegistry.get(fallback_key)
+        if
+            tabpage
+            and fallback_key
+            and fallback
+            and not fallback.widget:get_visible_tab_id()
+            and not find_tab_that_last_showed(fallback_key)
+        then
+            vim.t[tabpage].agentic_last_session_key = fallback_key
+        end
+        SessionRegistry.destroy(session_key)
     end)
     local attempt
     local spec = start_spec or { kind = "new" }
@@ -510,6 +526,11 @@ function SessionRegistry.destroy(session_key)
 
     SessionRegistry.sessions[session_key] = nil
 
+    local tabpage = find_tab_that_last_showed(session_key)
+    if tabpage then
+        vim.t[tabpage].agentic_last_session_key = nil
+    end
+
     if SessionRegistry._most_recent == session then
         remember_most_recent(SessionRegistry.list()[1])
     end
@@ -620,7 +641,15 @@ function SessionRegistry.show_session(session_key, opts)
         if previous_tab and previous_tab ~= current_tab then
             vim.t[previous_tab].agentic_last_session_key = nil
         end
-        vim.t[current_tab].agentic_last_session_key = session_key
+        local tab_state = vim.t[current_tab]
+        local last_session_key = tab_state.agentic_last_session_key
+        if
+            last_session_key ~= session_key
+            and SessionRegistry._start_attempts[target]
+        then
+            target.startup_fallback_key = last_session_key
+        end
+        tab_state.agentic_last_session_key = session_key
     end
 end
 

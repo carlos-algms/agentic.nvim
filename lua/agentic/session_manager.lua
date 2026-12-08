@@ -39,6 +39,7 @@ local Hooks = require("agentic.utils.hooks")
 --- @field _on_new_session fun(session: agentic.SessionManager)
 --- @field _session_ready_callbacks fun(succeeded: boolean)[]
 --- @field pending_replacement_sources? table<any, boolean>
+--- @field startup_fallback_key? integer
 local SessionManager = {}
 SessionManager.__index = SessionManager
 
