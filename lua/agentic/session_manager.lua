@@ -33,6 +33,8 @@ local Hooks = require("agentic.utils.hooks")
 --- @field chat_history agentic.ui.ChatHistory
 --- @field history_to_send agentic.ui.ChatHistory.Message[]|nil
 --- @field _connection_error boolean
+--- @field reconnecting boolean Set until registry recovery finishes
+--- @field reconnect_source_key? integer Source whose recovery this manager completes
 --- @field _destroyed boolean Async callbacks must re-check this at RUN time, not capture it
 --- @field _session_creation_failed boolean
 --- @field _start_prepared boolean
@@ -84,6 +86,7 @@ function SessionManager:new(agent, provider_name, on_new_session)
         _is_first_message = true,
         is_generating = false,
         _connection_error = false,
+        reconnecting = false,
         _destroyed = false,
         _session_creation_failed = false,
         _start_prepared = false,
