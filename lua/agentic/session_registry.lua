@@ -415,8 +415,6 @@ function SessionRegistry.resolve_or_create(callback, current_tab_only)
             local last_shown = key and SessionRegistry.get(key)
             if last_shown and not last_shown.widget:get_visible_tab_id() then
                 instance = last_shown
-            elseif next(SessionRegistry.sessions) then
-                return nil
             end
         end
     else

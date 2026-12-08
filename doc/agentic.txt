@@ -468,10 +468,9 @@ exists. |agentic.select_session()| lists every live session.
 
                                                       *agentic.toggle()*
 agentic.toggle({opts})
-  Hide or reopen the chat last shown in the current tab. If no sessions
-  exist, start one. If other sessions exist and the current tab has no
-  chat to reopen, leave the tab alone. Use |agentic.select_session()|
-  to open a live session in that tab.
+  Hide the chat in the current tab or reopen the one last shown there.
+  If the tab has no chat to reopen, start a new one. Use
+  |agentic.select_session()| to open a different live session.
 
   Parameters: ~
     {opts}  (table|nil)  Optional fields:

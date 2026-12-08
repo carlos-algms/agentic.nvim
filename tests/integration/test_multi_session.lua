@@ -187,14 +187,16 @@ end)()
         child.lua([[ require("agentic").toggle() ]])
         child.flush()
         assert.equal(-1, session_tab(1))
+        assert.equal(tab1, session_tab(2))
 
         child.api.nvim_set_current_tabpage(tab2)
         child.lua([[ require("agentic").toggle() ]])
         child.flush()
         assert.equal(tab2, session_tab(1))
+        assert.equal(tab1, session_tab(2))
     end)
 
-    it("leaves an empty tab alone when another tab has a chat", function()
+    it("starts a fresh chat without moving the other tab's chat", function()
         child.lua([[ require("agentic").toggle() ]])
         child.flush()
 
@@ -207,9 +209,9 @@ end)()
         child.lua([[ require("agentic").toggle() ]])
         child.flush()
 
-        assert.equal(1, session_count())
+        assert.equal(2, session_count())
         assert.equal(tab1, session_tab(1))
-        assert.same({}, widget_filetypes(tab2))
+        assert.equal(tab2, session_tab(2))
     end)
 
     it(

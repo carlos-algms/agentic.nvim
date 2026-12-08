@@ -51,6 +51,7 @@ subprocess.
 
 **Toggle stays in the current tab.** The tab remembers the last session shown
 there so a hidden chat can reopen after activity in another tab.
+When the tab has no chat to reopen, toggle starts a fresh one.
 The general recency fallback made a toggle in an empty tab move another tab's
 chat, as reported in issue #302.
 
