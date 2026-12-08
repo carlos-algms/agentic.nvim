@@ -632,6 +632,27 @@ agentic.restore_session_by_id({session_id})
   Parameters: ~
     {session_id}  (string)  Session ID to restore.
 
+                                             *agentic.reconnect()*
+agentic.reconnect()
+  Respawn the current session's agent process and reload every
+  session on that provider in place, without quitting Neovim. Use it
+  when the agent stops responding, typically after the machine
+  resumes from suspend.
+
+  The watchdog surfaces a stalled control request on its own, but
+  a prompt can run silently for minutes while a tool works, so a
+  hang during generation is not detected automatically. This is
+  the manual way out of that state.
+
+  The agent process is shared per provider, so every session on it loses
+  its connection when the process restarts. Recovery therefore replaces
+  each of those sessions after its reload succeeds, keeping each one in its
+  own tab and size. Sessions on other providers are untouched. A failed
+  reload keeps that session's old chat available for retry. If the
+  provider cannot reload sessions, each one starts a new conversation.
+  Recovery is refused while any session on that provider is still
+  starting.
+
                                               *agentic.rotate_layout()*
 agentic.rotate_layout({layouts})
   Rotate through window positions (right -> bottom -> left).

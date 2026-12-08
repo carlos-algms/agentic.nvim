@@ -246,6 +246,20 @@ function Agentic.restore_session()
     SessionRestore.show_picker()
 end
 
+--- Recover from an unresponsive agent: respawn the current session's agent
+--- process and reload every session on it in place, without quitting Neovim. Use when the agent stops
+--- responding (e.g. after the machine resumes from suspend).
+function Agentic.reconnect()
+    -- `current`, never `resolve_or_create`: recovery acts on a session that
+    -- already exists, and spawning a provider subprocess is the opposite of
+    -- what a user reaching for this wants.
+    local session = SessionRegistry.current()
+
+    if session then
+        SessionRegistry.reconnect(session.session_key)
+    end
+end
+
 --- Restore a session by its ID.
 --- @param session_id string
 function Agentic.restore_session_by_id(session_id)
