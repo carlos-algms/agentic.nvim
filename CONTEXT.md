@@ -76,11 +76,8 @@ startup attempt. `show_session` is the single path that moves a
 **SessionManager** into a **Tabpage**; `replace` owns transactional replacement.
 Three in-place re-render sites call `ChatWidget:show` directly. See ADR 0008.
 
-**SessionRestore**: Resolves the current manager and its injected **ACPClient**,
-or asks **AgentInstance** directly when no manager exists. It lists provider
-sessions, reuses the new-session lifecycle choice, and delegates target startup
-to **SessionRegistry**. Keeping the source evicts it into the background;
-destroying it remains an explicit choice.
+**SessionRestore**: The entry point for opening live chats and restoring saved **ACP Sessions**.
+It delegates placement and target startup to **SessionRegistry**.
 
 ### Tabpage scope
 
