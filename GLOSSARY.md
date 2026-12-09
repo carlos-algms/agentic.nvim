@@ -53,9 +53,8 @@ session-picker entries and never sent to the Provider. _Avoid_: bare "title".
 SessionManager; owns session registration, placement, replacement, and the
 resolution entry points. See ADR 0008.
 
-**SessionRestore**: Restores a Provider session selected by the user. Lists
-Provider sessions, reuses the new-session lifecycle choice, and delegates target
-startup to SessionRegistry.
+**SessionRestore**: Opens live chats and restores saved ACP Sessions. Delegates
+placement and target startup to SessionRegistry.
 
 **Multiple sessions**: Several independent SessionManagers sharing one
 AgentInstance per Provider. _Avoid_: multiple agents.

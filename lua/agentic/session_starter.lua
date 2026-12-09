@@ -128,7 +128,7 @@ function SessionStartAttempt:start(spec, handlers, callback)
             self._replaying = true
             self._agent:load_session(
                 spec.session_id,
-                vim.fn.getcwd(),
+                spec.project_cwd or vim.fn.getcwd(),
                 {},
                 handlers,
                 function(response, err)

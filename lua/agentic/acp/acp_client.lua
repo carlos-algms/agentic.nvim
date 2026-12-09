@@ -1123,7 +1123,8 @@ end
 
 --- @param cwd string
 --- @param callback fun(result: agentic.acp.SessionListResponse|nil, err: agentic.acp.ACPError|nil)
-function ACPClient:list_sessions(cwd, callback)
+--- @param cursor string|nil
+function ACPClient:list_sessions(cwd, callback, cursor)
     local caps = self.agent_capabilities
     if
         not caps
@@ -1142,13 +1143,14 @@ function ACPClient:list_sessions(cwd, callback)
 
     self:_send_request("session/list", {
         cwd = cwd,
+        cursor = cursor,
     }, function(result, err)
         if err then
             callback(nil, err)
             return
         end
 
-        if type(result) ~= "table" or not result.sessions then
+        if type(result) ~= "table" or not vim.islist(result.sessions) then
             callback(
                 nil,
                 self:__create_error(
