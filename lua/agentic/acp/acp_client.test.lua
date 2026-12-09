@@ -513,6 +513,14 @@ describe("ACPClient", function()
             assert.equal("/tmp", decoded.params.cwd)
         end)
 
+        it("sends an opaque cursor with the project filter", function()
+            local client = create_ready_client(LIST_CAPS)
+
+            client:list_sessions("/tmp", function() end, "next-page")
+            local sent = vim.json.decode(transport_send_stub.calls[1][2])
+            assert.same({ cwd = "/tmp", cursor = "next-page" }, sent.params)
+        end)
+
         it("callback receives SessionListResponse on success", function()
             local client = create_ready_client(LIST_CAPS)
 

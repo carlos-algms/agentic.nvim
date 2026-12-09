@@ -178,6 +178,7 @@ end
 --- @field prepare? fun(source: agentic.SessionManager, target: agentic.SessionManager): boolean?
 --- @field retain_source? boolean
 --- @field show_opts? agentic.ui.ChatWidget.ShowOpts
+--- @field tabpage? integer Destination for a source-less restore
 
 --- @param source agentic.SessionManager|nil
 --- @param provider_name agentic.UserConfig.ProviderName
@@ -245,7 +246,20 @@ commit_replacement = function(source, target, opts, destroy_target_on_rollback)
         -- A source-less start has no continuity donor, even if unrelated hidden
         -- sessions remain registered.
         target.widget.size = target.widget.size or {}
-        SessionRegistry.show_session(target_key, opts.show_opts)
+        local tabpage = opts.tabpage
+        if not tabpage or tabpage == vim.api.nvim_get_current_tabpage() then
+            SessionRegistry.show_session(target_key, opts.show_opts)
+        elseif vim.api.nvim_tabpage_is_valid(tabpage) then
+            local winid = vim.api.nvim_tabpage_get_win(tabpage)
+            local show_opts = vim.tbl_extend(
+                "force",
+                opts.show_opts or {},
+                { focus_prompt = false }
+            )
+            vim.api.nvim_win_call(winid, function()
+                SessionRegistry.show_session(target_key, show_opts)
+            end)
+        end
         return true
     end
 

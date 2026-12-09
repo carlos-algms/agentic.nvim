@@ -241,7 +241,7 @@ function Agentic.stop_generation()
     session.status_animation:stop()
 end
 
---- show a selector to restore a previous session
+--- Show live chats and saved sessions from installed providers.
 function Agentic.restore_session()
     SessionRestore.show_picker()
 end
