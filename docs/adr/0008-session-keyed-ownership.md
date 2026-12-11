@@ -1,7 +1,7 @@
 # 0008. Session-keyed ownership
 
 - Status: accepted
-- Last updated: 2026-12-07
+- Last updated: 2026-12-10
 - Related: PR #283, PR #261, issue #282, issue #302
 
 ## Context
@@ -49,13 +49,13 @@ current tabpage; `current()` adds a `_most_recent` fallback;
 sites reached for a short `resolve` and each silently spawned a provider
 subprocess.
 
-**Toggle stays in the current tab.** The tab remembers the last session shown
-there so a hidden chat can reopen after activity in another tab.
+**Toggle stays in the current tab.**
+`SessionRegistry.resolve_or_create` uses that tab's chat history to reopen its most recent available session.
+Destroying a chat or losing it to a startup failure lets toggle fall back to an earlier one.
+Moving a chat to another tab transfers its history entry.
 When the tab has no chat to reopen, toggle starts a fresh one.
-If a newly shown chat fails to start, its tab remembers the previous chat when that chat is still hidden and available to the tab.
-Regression: `tests/integration/test_multi_session.lua::"reopens the previous chat after a new chat fails to start"`.
-The general recency fallback made a toggle in an empty tab move another tab's
-chat, as reported in issue #302.
+The general recency fallback made a toggle in an empty tab move another tab's chat, as reported in issue #302.
+Regression: `tests/integration/test_multi_session.lua::"reopens the previous chat in the tab after destroying its chat"`.
 
 **`show_session` is the only path that SWITCHES a session between tabpages.** It
 hides every other session in the current tabpage, hides the target if visible in
@@ -170,6 +170,7 @@ prompt to label `select_session` rows.
 | Keep `vim.t` for diff and header state                           | Returns copies, so nested mutation silently did not persist, and tab-scoped storage cannot follow a session that moves or runs in none.                                                    |
 | Weak-valued `sessions` table                                     | Once `cancel_session` drops the subscriber the registry is the only strong reference, so a wanted background session would be collected.                                                   |
 | Resolve toggle through global recency                            | An empty tab could take another tab's visible chat.                                                                                                                                        |
+| Remember only the most recent session per tab                    | Destroying that session made toggle start a fresh chat while older chats from the tab were still live.                                                                                     |
 | Automatic source replacement for restore or `/new`               | A successful target destroyed a live source without an explicit lifecycle choice.                                                                                                          |
 | Reuse widget, buffers or `config_options` on provider switch     | Providers declare different options; inherited state can be invalid.                                                                                                                       |
 | Reuse a `SessionManager` for `session/new` or `session/load`     | Reset paths retain manager-owned UI and state.                                                                                                                                             |
@@ -190,6 +191,7 @@ prompt to label `select_session` rows.
 | 2026-08-09 | Replaced additive restore with atomic one-shot session replacement.                          |
 | 2026-08-21 | Made restore and `/new` ask for source lifecycle and require explicit destruction.           |
 | 2026-12-07 | Scoped toggle to the current tab's chat.                                                     |
+| 2026-12-10 | Let toggle reopen an earlier chat from the same tab after destruction.                       |
 
 ## Sources
 

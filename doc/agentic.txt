@@ -468,7 +468,8 @@ exists. |agentic.select_session()| lists every live session.
 
                                                       *agentic.toggle()*
 agentic.toggle({opts})
-  Hide the chat in the current tab or reopen the one last shown there.
+  Hide the chat in the current tab or reopen its most recent live chat.
+  After destroying that chat, toggle can reopen an earlier one from the tab.
   If the tab has no chat to reopen, start a new one. Use
   |agentic.select_session()| to open a different live session.
 

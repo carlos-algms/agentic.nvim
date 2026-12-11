@@ -88,9 +88,11 @@ storage.
   options. An invalid option name in `vim.bo` / `vim.wo` throws.
 - Write window-local options through `vim.wo[winid][0]` — see "Banned calls".
 - Prefer buffer-local autocommands.
-- `vim.t[tabpage].agentic_last_session_key` is a tab-local reference for the
-  toggle action. Session ownership and visible placement remain derived from
-  the registry and widget.
+- `vim.t[tabpage].agentic_session_keys` records the tab's chat history for
+  toggle. Moving a session to another tab removes it from the former tab's
+  history, including when it is hidden again.
+  Regression:
+  `tests/integration/test_multi_session.lua::"skips a previous chat moved to another tab after destroying its chat"`.
 
 ## Logger
 
