@@ -31,8 +31,9 @@ describe("SessionRestore", function()
             self.failure_callback = on_failure
         end
 
-        function agent:list_sessions(_cwd, callback)
+        function agent:list_sessions(cwd, callback)
             self.list_calls = self.list_calls + 1
+            self.list_cwd = cwd
             callback(self.list_result or { sessions = {} }, self.list_error)
         end
 
@@ -496,6 +497,25 @@ describe("SessionRestore", function()
         )
         assert.equal("source widget", source.widget)
         assert.equal("source title", source.chat_history.title)
+    end)
+
+    it("restores a listed session in the CWD the provider reported", function()
+        local agent = new_agent()
+        agent.list_result = {
+            sessions = {
+                { sessionId = "one", cwd = "/workspace", title = "One" },
+            },
+        }
+        select_stub:invokes(function(values, _opts, callback)
+            callback(values[1])
+        end)
+
+        use_context(agent, nil)
+        SessionRestore.show_picker()
+        agent.ready_callback(agent)
+
+        assert.is_nil(agent.list_cwd)
+        assert.equal("/workspace", replace_stub.calls[1][3].listed_cwd)
     end)
 
     it(

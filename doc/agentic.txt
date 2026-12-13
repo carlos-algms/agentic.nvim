@@ -344,11 +344,14 @@ provider_switcher ~
 acp_configs ~
   Type: `table`
 
-  `session_cwd`  Global callback for new ACP sessions. Receives Neovim's
+  `session_cwd`  Global callback for the ACP session CWD. Receives Neovim's
                        current CWD and must return an absolute path or nil.
                        The per-call `cwd` callback takes precedence. If it
                        returns no valid path, Agentic tries this global callback,
-                       then falls back to Neovim's current CWD. Default: `nil`.
+                       then falls back to Neovim's current CWD. It also picks
+                       the directory for listing saved sessions, and a
+                       restored session loads in the directory its provider
+                       listed. Default: `nil`.
 
                                           *agentic-config-hooks*
 hooks ~

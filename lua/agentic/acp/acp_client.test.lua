@@ -567,6 +567,62 @@ describe("ACPClient", function()
         end)
     end)
 
+    describe("list and load cwd", function()
+        local cases = {
+            {
+                name = "lists in the configured session CWD",
+                method = "session/list",
+                global = "/workspace",
+                expected = "/workspace",
+            },
+            {
+                name = "lists in the current CWD without a session CWD",
+                method = "session/list",
+            },
+            {
+                name = "loads in the configured session CWD",
+                method = "session/load",
+                global = "/workspace",
+                expected = "/workspace",
+            },
+            {
+                name = "loads in the current CWD without a session CWD",
+                method = "session/load",
+            },
+            {
+                name = "loads in an explicit CWD over the session CWD",
+                method = "session/load",
+                cwd = "/saved",
+                global = "/workspace",
+                expected = "/saved",
+            },
+        }
+
+        for _, case in ipairs(cases) do
+            it(case.name, function()
+                local client = create_ready_client(LIST_CAPS)
+                local sent = capture_sent()
+                if case.global then
+                    Config.acp_configs.session_cwd = function()
+                        return case.global
+                    end
+                end
+
+                if case.method == "session/list" then
+                    client:list_sessions(nil, function() end)
+                else
+                    client:load_session("sid-1", case.cwd, {}, NOOP_HANDLERS)
+                end
+
+                assert.equal(case.method, sent[1].method)
+                assert.equal(
+                    case.expected or vim.fn.getcwd(),
+                    sent[1].params.cwd
+                )
+            end)
+        end
+    end)
+
     describe("load_session", function()
         it("returns the standard load response on success", function()
             local client = create_ready_client(LOAD_CAPS)

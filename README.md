@@ -762,8 +762,9 @@ require("agentic").new_session({
 
 The callback receives Neovim's current CWD and must return an absolute path or
 `nil`. A per-call callback overrides the global default. Invalid results fall
-back to the global callback, then Neovim's current CWD. This affects new ACP
-sessions only.
+back to the global callback, then Neovim's current CWD. The global callback
+also picks the directory for listing saved sessions, and a restored session
+loads in the directory the provider listed for it.
 
 `destroy_session(opts)` takes a **session** field naming the key to destroy.
 Without it, it destroys the session visible in the current tab, falling back to

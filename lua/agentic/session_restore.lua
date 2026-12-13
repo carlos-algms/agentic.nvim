@@ -57,13 +57,15 @@ end
 
 --- @param context agentic.SessionRestoreContext
 --- @param session_id string
+--- @param cwd string|nil
 --- @param title string|nil
 --- @param timestamp string|integer|nil
-local function restore(context, session_id, title, timestamp)
+local function restore(context, session_id, cwd, title, timestamp)
     --- @type agentic.SessionStartSpec
     local start_spec = {
         kind = "load",
         session_id = session_id,
+        listed_cwd = cwd,
         title = title,
         timestamp = timestamp,
     }
@@ -109,9 +111,8 @@ function SessionRestore.show_picker()
         return
     end
 
-    local cwd = vim.fn.getcwd()
     context.agent:when_ready(function()
-        context.agent:list_sessions(cwd, function(result, err)
+        context.agent:list_sessions(nil, function(result, err)
             if err or not result then
                 Logger.notify(
                     "Failed to list sessions: "
@@ -143,6 +144,7 @@ function SessionRestore.show_picker()
                         title
                     ),
                     session_id = session.sessionId,
+                    cwd = session.cwd,
                     title = session.title,
                     updated_at = session.updatedAt,
                 }
@@ -157,6 +159,7 @@ function SessionRestore.show_picker()
                         restore(
                             context,
                             choice.session_id,
+                            choice.cwd,
                             choice.title,
                             choice.updated_at
                         )
@@ -175,7 +178,7 @@ function SessionRestore.restore_by_id(session_id)
     end
 
     context.agent:when_ready(function()
-        restore(context, session_id, nil, nil)
+        restore(context, session_id, nil, nil, nil)
     end, notify_readiness_failure("restore session"))
 end
 
