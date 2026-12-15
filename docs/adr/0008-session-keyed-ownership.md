@@ -24,7 +24,8 @@ failures:
 
 ## Current decision
 
-Sessions own; tabpages only place. Nothing stores a tabpage handle.
+Sessions own their state. The chat window determines where the session is visible.
+A tab remembers one session key to reopen.
 
 **Identity.** `SessionRegistry.sessions` is a strong table keyed by an
 incrementing integer. `create` assigns `session_key` _after_
@@ -49,13 +50,13 @@ current tabpage; `current()` adds a `_most_recent` fallback;
 sites reached for a short `resolve` and each silently spawned a provider
 subprocess.
 
-**Toggle stays in the current tab.**
-`SessionRegistry.resolve_or_create` uses that tab's chat history to reopen its most recent available session.
-Destroying a chat or losing it to a startup failure lets toggle fall back to an earlier one.
-Moving a chat to another tab transfers its history entry.
-When the tab has no chat to reopen, toggle starts a fresh one.
-The general recency fallback made a toggle in an empty tab move another tab's chat, as reported in issue #302.
-Regression: `tests/integration/test_multi_session.lua::"reopens the previous chat in the tab after destroying its chat"`.
+**Opening a chat defaults to the current tab.**
+With `settings.new_session_per_tab`, `SessionRegistry.resolve_or_create` uses the visible chat, the remembered chat, or a fresh chat.
+Disabling the setting restores the global recency fallback.
+The fallback moved another tab's chat when opening a chat in an empty tab (#302).
+The `new_session()` prompt and implicit destruction use only the current tab, independently of the setting.
+When a new chat fails to start, the prior chat stays available through toggle.
+Regressions: `tests/integration/test_multi_session.lua::"recovers the previous chat when overlapping starts fail"` and `tests/integration/test_multi_session.lua::"reopens the current tab's hidden chat after using another tab"`.
 
 **`show_session` is the only path that SWITCHES a session between tabpages.** It
 hides every other session in the current tabpage, hides the target if visible in
@@ -98,6 +99,7 @@ timestamp are optional local metadata.
 cross-module read of an underscore field fails `make luals` — public is required
 here, not preferred. These are real tables, not `vim.t` copies, so the old
 write-back rule is deleted.
+The remembered session key is the only value held in `vim.t` and is read as a scalar.
 
 **Window lookups span tabpages.**
 `BufHelpers.find_visible_win(bufnr, preferred_winid, tabpage)` replaced every
@@ -167,10 +169,9 @@ prompt to label `select_session` rows.
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Tabpage-keyed registry with `TabClosed` destroy (prior decision) | One conversation per tab, `:tabclose` destroyed a generating session with its provider state, and sessions could never be reopened elsewhere.                                              |
 | Store the tabpage on the session or widget                       | A stored handle diverges from reality the moment a widget is hidden, moved, or its tab closes. `get_visible_tab_id()` cannot go stale.                                                     |
-| Keep `vim.t` for diff and header state                           | Returns copies, so nested mutation silently did not persist, and tab-scoped storage cannot follow a session that moves or runs in none.                                                    |
+| Keep `vim.t` for diff and header state                           | Nested mutation failed to persist. The remembered session key is the only tab-local value.                                                                                                 |
 | Weak-valued `sessions` table                                     | Once `cancel_session` drops the subscriber the registry is the only strong reference, so a wanted background session would be collected.                                                   |
 | Resolve toggle through global recency                            | An empty tab could take another tab's visible chat.                                                                                                                                        |
-| Remember only the most recent session per tab                    | Destroying that session made toggle start a fresh chat while older chats from the tab were still live.                                                                                     |
 | Automatic source replacement for restore or `/new`               | A successful target destroyed a live source without an explicit lifecycle choice.                                                                                                          |
 | Reuse widget, buffers or `config_options` on provider switch     | Providers declare different options; inherited state can be invalid.                                                                                                                       |
 | Reuse a `SessionManager` for `session/new` or `session/load`     | Reset paths retain manager-owned UI and state.                                                                                                                                             |
@@ -190,8 +191,7 @@ prompt to label `select_session` rows.
 | 2026-07-30 | Clarified that the buffer-name key suffix is published per header render, not retroactively. |
 | 2026-08-09 | Replaced additive restore with atomic one-shot session replacement.                          |
 | 2026-08-21 | Made restore and `/new` ask for source lifecycle and require explicit destruction.           |
-| 2026-12-07 | Scoped toggle to the current tab's chat.                                                     |
-| 2026-12-10 | Let toggle reopen an earlier chat from the same tab after destruction.                       |
+| 2026-12-15 | Scoped chat commands to the current tab by default and guarded implicit destruction.         |
 
 ## Sources
 

@@ -189,6 +189,8 @@ describe("agentic.SessionRegistry", function()
     end
 
     before_each(function()
+        vim.t.agentic_last_session_key = nil
+        config_mock.settings = { new_session_per_tab = true }
         widget_events = {}
         show_opts = {}
         create_session_stub = nil
@@ -227,6 +229,7 @@ describe("agentic.SessionRegistry", function()
     end)
 
     after_each(function()
+        vim.t.agentic_last_session_key = nil
         if SessionRegistry and SessionRegistry.sessions then
             for k in pairs(SessionRegistry.sessions) do
                 SessionRegistry.sessions[k] = nil
@@ -453,21 +456,19 @@ describe("agentic.SessionRegistry", function()
             end
         )
 
-        it(
-            "returns _most_recent when no session is visible in the current tab",
-            function()
-                local first = create_mock_session()
-                local second = create_mock_session()
-                first.session_key = 1
-                second.session_key = 2
+        it("returns _most_recent when tab-local lookup is disabled", function()
+            config_mock.settings.new_session_per_tab = false
+            local first = create_mock_session()
+            local second = create_mock_session()
+            first.session_key = 1
+            second.session_key = 2
 
-                SessionRegistry.sessions[1] = first
-                SessionRegistry.sessions[2] = second
-                SessionRegistry._most_recent = second
+            SessionRegistry.sessions[1] = first
+            SessionRegistry.sessions[2] = second
+            SessionRegistry._most_recent = second
 
-                assert.equal(second, SessionRegistry.resolve_or_create())
-            end
-        )
+            assert.equal(second, SessionRegistry.resolve_or_create())
+        end)
 
         it("creates a session when the registry is empty", function()
             local session = SessionRegistry.resolve_or_create()
@@ -1055,7 +1056,7 @@ describe("agentic.SessionRegistry", function()
             assert.is_nil(SessionRegistry.sessions[2])
         end)
 
-        it("destroys the most recent session when none is visible", function()
+        it("keeps the most recent session when none is visible", function()
             local first = create_mock_session()
             local second = create_mock_session()
             first.session_key = 1
@@ -1067,7 +1068,7 @@ describe("agentic.SessionRegistry", function()
             SessionRegistry.destroy_current()
 
             assert.equal(first, SessionRegistry.sessions[1])
-            assert.is_nil(SessionRegistry.sessions[2])
+            assert.equal(second, SessionRegistry.sessions[2])
         end)
 
         it("destroys nothing when current cannot resolve", function()
@@ -1169,6 +1170,23 @@ describe("agentic.SessionRegistry", function()
     end)
 
     describe("show_session", function()
+        local test_tab
+        local original_tab
+
+        before_each(function()
+            original_tab = vim.api.nvim_get_current_tabpage()
+            vim.cmd("tabnew")
+            test_tab = vim.api.nvim_get_current_tabpage()
+        end)
+
+        after_each(function()
+            if vim.api.nvim_tabpage_is_valid(test_tab) then
+                vim.api.nvim_set_current_tabpage(test_tab)
+                vim.cmd("tabclose!")
+            end
+            vim.api.nvim_set_current_tabpage(original_tab)
+        end)
+
         it("hides the outgoing session before showing the target", function()
             local current_tab = vim.api.nvim_get_current_tabpage()
             local outgoing = create_mock_session(current_tab, "outgoing")
@@ -1615,6 +1633,7 @@ describe("agentic.SessionRegistry one-shot lifecycle", function()
         SessionRegistry._start_attempts = {}
         scheduled = {}
         baseline_current_tab = vim.api.nvim_get_current_tabpage()
+        vim.t[baseline_current_tab].agentic_last_session_key = nil
         baseline_tabs = {}
         for _, tabpage in ipairs(vim.api.nvim_list_tabpages()) do
             baseline_tabs[tabpage] = true
@@ -1644,6 +1663,7 @@ describe("agentic.SessionRegistry one-shot lifecycle", function()
             end
         end
         if vim.api.nvim_tabpage_is_valid(baseline_current_tab) then
+            vim.t[baseline_current_tab].agentic_last_session_key = nil
             vim.api.nvim_set_current_tabpage(baseline_current_tab)
         end
         for key in pairs(SessionRegistry.sessions) do

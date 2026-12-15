@@ -48,34 +48,54 @@ local function remember_most_recent(session)
     SessionRegistry._most_recent = session
 end
 
---- @param tabpage integer
---- @return integer[]
-local function remembered_sessions(tabpage)
-    return vim.t[tabpage].agentic_session_keys or {}
-end
-
 --- @param session_key integer
 --- @return integer|nil tabpage
---- @return integer[]|nil keys
---- @return integer|nil index
 local function find_remembered_session(session_key)
     local tabs = vim.api.nvim_list_tabpages()
     for _, tabpage in ipairs(tabs) do
-        local keys = remembered_sessions(tabpage)
-        for index, key in ipairs(keys) do
-            if key == session_key then
-                return tabpage, keys, index
-            end
+        if vim.t[tabpage].agentic_last_session_key == session_key then
+            return tabpage
         end
     end
 end
 
+--- @param session agentic.SessionManager
+--- @return integer|nil key
+local function startup_fallback(session)
+    local key = session.startup_fallback_key
+    local fallback = key and SessionRegistry.get(key)
+    if
+        key
+        and fallback
+        and not fallback.widget:get_visible_tab_id()
+        and not find_remembered_session(key)
+    then
+        return key
+    end
+end
+
+--- @param session agentic.SessionManager
 --- @param session_key integer
-local function forget_session(session_key)
-    local tabpage, keys, index = find_remembered_session(session_key)
-    if tabpage and keys and index then
-        table.remove(keys, index)
-        vim.t[tabpage].agentic_session_keys = keys
+local function bypass_startup_fallback(session, session_key)
+    -- A start attempt can finish before its scheduled failure handler runs.
+    for _, candidate in pairs(SessionRegistry.sessions) do
+        if candidate.startup_fallback_key == session_key then
+            candidate.startup_fallback_key = session.startup_fallback_key
+        end
+    end
+end
+
+--- @return agentic.SessionManager|nil session
+local function session_in_current_tab()
+    local visible = SessionRegistry.visible_here()
+    if visible then
+        return visible
+    end
+
+    local key = vim.t.agentic_last_session_key
+    local remembered = key and SessionRegistry.get(key)
+    if remembered and not remembered.widget:get_visible_tab_id() then
+        return remembered
     end
 end
 
@@ -132,10 +152,19 @@ function SessionRegistry.create(provider_name, start_spec, agent)
     SessionRegistry.sessions[session_key] = session
     session.widget.session_key = session_key
 
-    session:on_session_ready(function() end, function()
-        if SessionRegistry.sessions[session_key] == session then
-            SessionRegistry.destroy(session_key)
+    session:on_session_ready(function()
+        session.startup_fallback_key = nil
+    end, function()
+        if SessionRegistry.sessions[session_key] ~= session then
+            return
         end
+
+        local tabpage = find_remembered_session(session_key)
+        if tabpage then
+            vim.t[tabpage].agentic_last_session_key = startup_fallback(session)
+        end
+        bypass_startup_fallback(session, session_key)
+        SessionRegistry.destroy(session_key)
     end)
     local attempt
     local spec = start_spec or { kind = "new" }
@@ -209,6 +238,7 @@ end
 --- @field prepare? fun(source: agentic.SessionManager, target: agentic.SessionManager): boolean?
 --- @field retain_source? boolean
 --- @field show_opts? agentic.ui.ChatWidget.ShowOpts
+--- @field fallback_tabpage? integer
 
 --- @param source agentic.SessionManager|nil
 --- @param provider_name agentic.UserConfig.ProviderName
@@ -348,28 +378,19 @@ commit_replacement = function(source, target, opts, destroy_target_on_rollback)
         end
     else
         SessionRegistry.set_most_recent(target_key)
-        local tabpage, keys, index = find_remembered_session(source_key)
-        if tabpage and keys and index then
-            local target_tab, _, target_index =
-                find_remembered_session(target_key)
+        if not find_remembered_session(target_key) then
+            local tabpage = find_remembered_session(source_key)
+            local fallback_tabpage = opts.fallback_tabpage
             if
-                not target_tab
-                or (
-                    target_tab == tabpage
-                    and target_index
-                    and target_index < index
-                )
+                not tabpage
+                and fallback_tabpage
+                and vim.api.nvim_tabpage_is_valid(fallback_tabpage)
+                and not vim.t[fallback_tabpage].agentic_last_session_key
             then
-                if target_index then
-                    table.remove(keys, target_index)
-                    index = index - 1
-                end
-                if opts.retain_source then
-                    table.insert(keys, index + 1, target_key)
-                else
-                    keys[index] = target_key
-                end
-                vim.t[tabpage].agentic_session_keys = keys
+                tabpage = fallback_tabpage
+            end
+            if tabpage then
+                vim.t[tabpage].agentic_last_session_key = target_key
             end
         end
     end
@@ -441,28 +462,21 @@ end
 
 --- Resolve a session, creating one if needed.
 --- @param callback fun(session: agentic.SessionManager)|nil
---- @param current_tab_only boolean|nil
 --- @return agentic.SessionManager|nil
-function SessionRegistry.resolve_or_create(callback, current_tab_only)
+function SessionRegistry.resolve_or_create(callback)
     local instance
-    if current_tab_only then
-        instance = SessionRegistry.visible_here()
-        if not instance then
-            local keys = remembered_sessions(vim.api.nvim_get_current_tabpage())
-            for index = #keys, 1, -1 do
-                local last_shown = SessionRegistry.get(keys[index])
-                if
-                    last_shown and not last_shown.widget:get_visible_tab_id()
-                then
-                    instance = last_shown
-                    break
-                end
-            end
-        end
+    local per_tab = Config.settings.new_session_per_tab
+    if per_tab then
+        instance = session_in_current_tab()
     else
         instance = SessionRegistry.current()
     end
-    instance = instance or SessionRegistry.create(nil, { kind = "new" })
+    if not instance then
+        instance = SessionRegistry.create(nil, { kind = "new" })
+        if instance and per_tab then
+            vim.t.agentic_last_session_key = instance.session_key
+        end
+    end
 
     -- Not done in `create`, which must leave `_most_recent` on the previous
     -- session while the new widget reads its size.
@@ -514,7 +528,7 @@ function SessionRegistry.create_with_current_session_guard(
     provider_name,
     cwd_callback
 )
-    local current = SessionRegistry.current()
+    local current = session_in_current_tab()
 
     --- @param destroy_current boolean
     local function create(destroy_current)
@@ -552,7 +566,10 @@ function SessionRegistry.destroy(session_key)
 
     SessionRegistry.sessions[session_key] = nil
 
-    forget_session(session_key)
+    local tabpage = find_remembered_session(session_key)
+    if tabpage then
+        vim.t[tabpage].agentic_last_session_key = nil
+    end
 
     if SessionRegistry._most_recent == session then
         remember_most_recent(SessionRegistry.list()[1])
@@ -581,9 +598,9 @@ function SessionRegistry.destroy(session_key)
     require("agentic.ui.window_decoration").refresh_buffer_names()
 end
 
---- Destroys the visible session in this tab, else the most recently visible one.
+--- Destroys the session visible in this tab.
 function SessionRegistry.destroy_current()
-    local session = SessionRegistry.current()
+    local session = SessionRegistry.visible_here()
     local session_key = session and session.session_key
 
     if session_key then
@@ -660,10 +677,22 @@ function SessionRegistry.show_session(session_key, opts)
     target.widget:show(opts)
 
     if target.widget:get_visible_tab_id() == current_tab then
-        forget_session(session_key)
-        local keys = remembered_sessions(current_tab)
-        keys[#keys + 1] = session_key
-        vim.t[current_tab].agentic_session_keys = keys
+        local previous_tab = find_remembered_session(session_key)
+        if previous_tab and previous_tab ~= current_tab then
+            vim.t[previous_tab].agentic_last_session_key =
+                startup_fallback(target)
+        end
+
+        local tab_state = vim.t[current_tab]
+        local previous_key = tab_state.agentic_last_session_key
+        if
+            previous_key ~= session_key
+            and SessionRegistry._start_attempts[target]
+        then
+            bypass_startup_fallback(target, session_key)
+            target.startup_fallback_key = previous_key
+        end
+        tab_state.agentic_last_session_key = session_key
     end
 end
 

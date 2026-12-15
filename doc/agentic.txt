@@ -328,6 +328,11 @@ windows ~
 settings ~
   Type: `table`
 
+  `new_session_per_tab`  Open, toggle, and context commands reopen this tab's
+                       chat or start a new one. Set to `false` to reuse the
+                       most recent chat when the current tab has none visible.
+                       Default: `true`.
+
   `move_cursor_to_chat_on_submit`  Automatically move cursor to chat
                        window after submitting a prompt.
                        Default: `true`.
@@ -457,8 +462,7 @@ small integer assigned at creation and stable for its whole life.
 
 |agentic.destroy_session()| takes a `session` field naming the key to
 destroy. An unknown key reports that no matching session exists.
-Without a key, it destroys the session visible in the current tab,
-falling back to the most recently opened one.
+Without a key, it acts only on the session visible in the current tab.
 >lua
   -- Destroy session 2 without opening it
   require("agentic").destroy_session({ session = 2 })
@@ -468,10 +472,10 @@ exists. |agentic.select_session()| lists every live session.
 
                                                       *agentic.toggle()*
 agentic.toggle({opts})
-  Hide the chat in the current tab or reopen its most recent live chat.
-  After destroying that chat, toggle can reopen an earlier one from the tab.
-  If the tab has no chat to reopen, start a new one. Use
-  |agentic.select_session()| to open a different live session.
+  Hide the chat in the current tab or open it again. With `new_session_per_tab`
+  enabled, a tab without a chat starts a new one. A chat moved to another tab
+  stays there. Use |agentic.select_session()| to choose a different live chat.
+  See |agentic-config-settings|.
 
   Parameters: ~
     {opts}  (table|nil)  Optional fields:
@@ -483,8 +487,8 @@ agentic.toggle({opts})
                                                         *agentic.open()*
 agentic.open({opts})
   Open a chat session in the current tab. Keeps it open if already
-  visible. Accepts the same {opts} as |agentic.toggle()|.
-  See |agentic-sessions|.
+  visible. Follows the same `new_session_per_tab` setting and accepts the same
+  {opts} as |agentic.toggle()|.
 
                                                        *agentic.close()*
 agentic.close()
@@ -551,10 +555,9 @@ agentic.add_buffer_diagnostics({opts})
 
                                                  *agentic.new_session()*
 agentic.new_session({opts})
-  Create and show a new session. When a current session exists, show
-  a picker to keep it running in the background or destroy it after
-  the new target is ready. Cancelling creates nothing. See
-  |agentic-sessions|.
+  Create and show a new session. If the current tab has a chat, a picker asks
+  whether to keep it running in the background or destroy it after the new
+  session is ready. Cancelling the picker leaves the chat as it was.
 
   Parameters: ~
     {opts}  (table|nil)  Optional fields:
@@ -577,8 +580,8 @@ agentic.destroy_session({opts})
   Parameters: ~
     {opts}  (table|nil)  Optional fields:
       `session`  (integer)  Session key to destroy. Defaults to the
-                            session visible in this tab, else the
-                            most recently opened one.
+                            session visible in this tab. An empty tab
+                            leaves all sessions running.
 
                                               *agentic.select_session()*
 agentic.select_session()

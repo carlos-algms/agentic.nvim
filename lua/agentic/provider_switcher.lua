@@ -109,7 +109,9 @@ local function apply_provider_switch(provider_name)
     end
 
     --- @type agentic.SessionReplacementOpts
-    local replacement_opts = {}
+    local replacement_opts = {
+        fallback_tabpage = vim.api.nvim_get_current_tabpage(),
+    }
 
     if source then
         replacement_opts.prepare = function(live_source, target)
