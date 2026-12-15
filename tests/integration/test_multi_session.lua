@@ -388,6 +388,46 @@ end)()
         end
     )
 
+    it(
+        "keeps the visible chat when a failure hook navigates to a failed chat",
+        function()
+            stub_new_sessions()
+            child.lua([[ require("agentic").open() ]])
+            child.flush()
+            local first_tab = child.api.nvim_get_current_tabpage()
+
+            start_failing_session()
+            start_failing_session()
+            assert.equal(3, visible_key())
+            child.cmd("tabnew")
+            child.lua([[ require("agentic.session_registry").show_session(2) ]])
+            child.flush()
+            assert.equal(2, visible_key())
+
+            child.lua(([[
+            require("agentic.config").hooks.on_create_session_response = function(data)
+                if data.session_key == 2 and data.err then
+                    vim.api.nvim_set_current_tabpage(%d)
+                    require("agentic").prev_session()
+                    local visible = require("agentic.session_registry").visible_here()
+                    _G.visible_after_failure_hook = visible and visible.session_key
+                end
+            end
+            _G.failed_starts[1]()
+        ]]):format(first_tab))
+            child.flush()
+            assert.equal(3, child.lua_get("_G.visible_after_failure_hook"))
+
+            child.lua([[
+            _G.failed_starts[2]()
+        ]])
+            child.flush()
+            child.lua([[ require("agentic").toggle() ]])
+            child.flush()
+            assert.equal(1, visible_key())
+        end
+    )
+
     it("closes only the session visible in the current tab", function()
         child.lua([[ require("agentic").open() ]])
         child.flush()

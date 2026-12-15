@@ -3082,7 +3082,7 @@ describe("agentic.SessionManager one-shot lifecycle", function()
             local session = {
                 _destroyed = false,
                 _start_prepared = false,
-                _session_creation_failed = false,
+                session_creation_failed = false,
                 _session_ready_callbacks = {},
                 session_key = 3,
                 session_id = nil,

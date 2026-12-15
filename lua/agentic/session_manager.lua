@@ -32,9 +32,9 @@ local Hooks = require("agentic.utils.hooks")
 --- @field todo_list agentic.ui.TodoList
 --- @field chat_history agentic.ui.ChatHistory
 --- @field history_to_send agentic.ui.ChatHistory.Message[]|nil
+--- @field session_creation_failed boolean
 --- @field _connection_error boolean
 --- @field _destroyed boolean Async callbacks must re-check this at RUN time, not capture it
---- @field _session_creation_failed boolean
 --- @field _start_prepared boolean
 --- @field _on_new_session fun(session: agentic.SessionManager)
 --- @field _session_ready_callbacks fun(succeeded: boolean)[]
@@ -86,7 +86,7 @@ function SessionManager:new(agent, provider_name, on_new_session)
         is_generating = false,
         _connection_error = false,
         _destroyed = false,
-        _session_creation_failed = false,
+        session_creation_failed = false,
         _start_prepared = false,
         _on_new_session = on_new_session,
         history_to_send = nil,
@@ -197,7 +197,7 @@ function SessionManager:_handle_connection_error()
     end
 
     self._connection_error = true
-    self._session_creation_failed = true
+    self.session_creation_failed = true
     SessionManager._resolve_session_ready_callbacks(self, false)
     self.is_generating = false
     self.status_animation:stop()
@@ -250,7 +250,7 @@ function SessionManager:on_session_ready(callback, on_failure)
         return
     end
 
-    if self._connection_error or self._session_creation_failed then
+    if self._connection_error or self.session_creation_failed then
         if on_failure then
             vim.schedule(function()
                 if not self._destroyed then
@@ -833,7 +833,7 @@ function SessionManager:prepare_start(spec, is_replaying)
     end
 
     self._start_prepared = true
-    self._session_creation_failed = false
+    self.session_creation_failed = false
     self.status_animation:start("busy")
 
     if spec.kind == "load" then
@@ -872,7 +872,7 @@ function SessionManager:complete_start(spec, result, err, callback)
 
     if err or not result then
         self.session_id = nil
-        self._session_creation_failed = true
+        self.session_creation_failed = true
         if spec.kind == "new" then
             --- @type agentic.UserConfig.CreateSessionResponseData
             local hook_data = {

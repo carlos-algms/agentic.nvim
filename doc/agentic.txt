@@ -472,9 +472,10 @@ exists. |agentic.select_session()| lists every live session.
 
                                                       *agentic.toggle()*
 agentic.toggle({opts})
-  Hide the chat in the current tab or open it again. With `new_session_per_tab`
-  enabled, a tab without a chat starts a new one. A chat moved to another tab
-  stays there. Use |agentic.select_session()| to choose a different live chat.
+  Hide the chat in the current tab or open it again. With
+  `new_session_per_tab` enabled, a tab without a chat starts a new one. A chat
+  moved to another tab stays there. Use |agentic.select_session()| to choose a
+  different live chat.
   See |agentic-config-settings|.
 
   Parameters: ~

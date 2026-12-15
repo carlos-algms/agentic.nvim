@@ -56,6 +56,10 @@ Worked examples:
   Regressions:
   `tests/integration/test_multi_session.lua::"does not destroy another tab's chat from an empty tab"`
   and `::"starts a new session in an empty tab without asking to destroy another"`.
+- `SessionRegistry.show_session` must check for a failed startup before changing windows.
+  The creation-response hook can navigate while deferred failure cleanup still holds the failed chat in the registry.
+  Regression:
+  `tests/integration/test_multi_session.lua::"keeps the visible chat when a failure hook navigates to a failed chat"`.
 - `SessionNavigation.next` and `SessionNavigation.previous` use `current()` as the starting point for global navigation.
 - Clipboard paste closure — resolves a widget through `WidgetRegistry`, then
   uses `get(session_key)`. Runs on every `vim.paste` and must not create

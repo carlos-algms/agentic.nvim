@@ -651,7 +651,9 @@ end
 function SessionRegistry.show_session(session_key, opts)
     local target = SessionRegistry.sessions[session_key]
 
-    if not target then
+    if
+        not target or (target.session_creation_failed and not target.session_id)
+    then
         return
     end
 

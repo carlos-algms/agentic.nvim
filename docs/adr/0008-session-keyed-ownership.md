@@ -55,7 +55,7 @@ With `settings.new_session_per_tab`, `SessionRegistry.resolve_or_create` uses th
 Disabling the setting restores the global recency fallback.
 The fallback moved another tab's chat when opening a chat in an empty tab (#302).
 The `new_session()` prompt and implicit destruction use only the current tab, independently of the setting.
-When a new chat fails to start, the prior chat stays available through toggle.
+With tab-local resolution enabled, toggle can reopen the prior chat after a startup failure if it still belongs to that tab.
 Regressions: `tests/integration/test_multi_session.lua::"recovers the previous chat when overlapping starts fail"` and `tests/integration/test_multi_session.lua::"reopens the current tab's hidden chat after using another tab"`.
 
 **`show_session` is the only path that SWITCHES a session between tabpages.** It

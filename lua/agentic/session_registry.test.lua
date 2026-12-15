@@ -1171,12 +1171,14 @@ describe("agentic.SessionRegistry", function()
 
     describe("show_session", function()
         local test_tab
+        local test_bufnr
         local original_tab
 
         before_each(function()
             original_tab = vim.api.nvim_get_current_tabpage()
             vim.cmd("tabnew")
             test_tab = vim.api.nvim_get_current_tabpage()
+            test_bufnr = vim.api.nvim_get_current_buf()
         end)
 
         after_each(function()
@@ -1185,6 +1187,9 @@ describe("agentic.SessionRegistry", function()
                 vim.cmd("tabclose!")
             end
             vim.api.nvim_set_current_tabpage(original_tab)
+            if vim.api.nvim_buf_is_valid(test_bufnr) then
+                vim.api.nvim_buf_delete(test_bufnr, { force = true })
+            end
         end)
 
         it("hides the outgoing session before showing the target", function()
