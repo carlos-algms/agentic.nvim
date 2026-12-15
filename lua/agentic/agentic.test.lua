@@ -187,8 +187,7 @@ describe("agentic: switch_provider", function()
         assert.spy(show_warning_stub).was.called(1)
     end)
 
-    --- Creates a registered, fully initialized session and makes it the one
-    --- `SessionRegistry.resolve_or_create` returns, without opening any window.
+    --- Creates a hidden session and makes it the globally most recent session.
     --- @return agentic.SessionManager
     local function create_session()
         local session = SessionRegistry.create() --[[@as agentic.SessionManager]]
@@ -224,6 +223,7 @@ describe("agentic: switch_provider", function()
         SessionRegistry._previous_most_recent = nil
 
         if vim.api.nvim_tabpage_is_valid(initial_tab_id) then
+            vim.t[initial_tab_id].agentic_last_session_key = nil
             vim.api.nvim_set_current_tabpage(initial_tab_id)
         end
         for _, tp in ipairs(vim.api.nvim_list_tabpages()) do
@@ -481,14 +481,11 @@ describe("agentic: switch_provider", function()
         local replacement = SessionRegistry.sessions[2] --[[@as agentic.SessionManager]]
         assert.is_not_nil(replacement)
 
-        -- The switch must repoint `_most_recent`, closed widget or not: otherwise
-        -- `resolve_or_create` finds nothing and `open` spawns a THIRD session,
-        -- leaving the replayed history reachable only through the picker.
         Agentic.open()
         flush_schedule()
 
         assert.is_nil(SessionRegistry.sessions[3])
-        assert.equal(replacement, SessionRegistry.resolve_or_create())
+        assert.equal(replacement, SessionRegistry.visible_here())
     end)
 
     it("blocks switch when session is initializing", function()

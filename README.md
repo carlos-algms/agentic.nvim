@@ -644,7 +644,7 @@ Negative values are clamped to 0. Diff tool calls keep full header-only titles.
 
 | Function                                                     | Description                                                       |
 | ------------------------------------------------------------ | ----------------------------------------------------------------- |
-| `:lua require("agentic").toggle()`                           | Toggle chat sidebar                                               |
+| `:lua require("agentic").toggle()`                           | Toggle the current tab's chat sidebar                             |
 | `:lua require("agentic").open(opts)`                         | Open chat sidebar (keep open if already visible)                  |
 | `:lua require("agentic").close()`                            | Hide chat sidebar (session keeps running; nothing is destroyed)   |
 | `:lua require("agentic").add_selection()`                    | Add visual selection to context                                   |
@@ -734,8 +734,10 @@ assigned at creation and stable for its whole life.
   any other tab. At most one session is visible per tab
 - Use `destroy_session()` to end a session directly
 
-With a current session present, `new_session()` asks whether to keep it running in
-the background or destroy it after the new target session is ready.
+With `settings.new_session_per_tab = true` (the default), `open()`, `toggle()`, and context commands reopen the current tab's remembered chat or start a new one.
+Set it to `false` to reuse the most recent chat when the current tab has none visible.
+
+If the current tab has a chat, `new_session()` asks whether to keep it running in the background or destroy it after the new session is ready.
 
 Choose one callback location for a new ACP session. Use the global callback
 for a default:
@@ -766,8 +768,7 @@ back to the global callback, then Neovim's current CWD. This affects new ACP
 sessions only.
 
 `destroy_session(opts)` takes a **session** field naming the key to destroy.
-Without it, it destroys the session visible in the current tab, falling back to
-the most recently opened one.
+Without it, the command acts only on the session visible in the current tab.
 
 ```lua
 -- Destroy session 2 without opening it

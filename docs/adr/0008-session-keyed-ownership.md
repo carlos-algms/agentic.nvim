@@ -1,8 +1,8 @@
 # 0008. Session-keyed ownership
 
 - Status: accepted
-- Last updated: 2026-08-21
-- Related: PR #283, PR #261, issue #282
+- Last updated: 2026-12-10
+- Related: PR #283, PR #261, issue #282, issue #302
 
 ## Context
 
@@ -24,7 +24,8 @@ failures:
 
 ## Current decision
 
-Sessions own; tabpages only place. Nothing stores a tabpage handle.
+Sessions own their state. The chat window determines where the session is visible.
+A tab remembers one session key to reopen.
 
 **Identity.** `SessionRegistry.sessions` is a strong table keyed by an
 incrementing integer. `create` assigns `session_key` _after_
@@ -48,6 +49,14 @@ current tabpage; `current()` adds a `_most_recent` fallback;
 `resolve_or_create()` adds creation. The verbose name is load-bearing: four call
 sites reached for a short `resolve` and each silently spawned a provider
 subprocess.
+
+**Opening a chat defaults to the current tab.**
+With `settings.new_session_per_tab`, `SessionRegistry.resolve_or_create` uses the visible chat, the remembered chat, or a fresh chat.
+Disabling the setting restores the global recency fallback.
+The fallback moved another tab's chat when opening a chat in an empty tab (#302).
+The `new_session()` prompt and implicit destruction use only the current tab, independently of the setting.
+With tab-local resolution enabled, toggle can reopen the prior chat after a startup failure if it still belongs to that tab.
+Regressions: `tests/integration/test_multi_session.lua::"recovers the previous chat when overlapping starts fail"` and `tests/integration/test_multi_session.lua::"reopens the current tab's hidden chat after using another tab"`.
 
 **`show_session` is the only path that SWITCHES a session between tabpages.** It
 hides every other session in the current tabpage, hides the target if visible in
@@ -90,6 +99,7 @@ timestamp are optional local metadata.
 cross-module read of an underscore field fails `make luals` — public is required
 here, not preferred. These are real tables, not `vim.t` copies, so the old
 write-back rule is deleted.
+The remembered session key is the only value held in `vim.t` and is read as a scalar.
 
 **Window lookups span tabpages.**
 `BufHelpers.find_visible_win(bufnr, preferred_winid, tabpage)` replaced every
@@ -159,8 +169,9 @@ prompt to label `select_session` rows.
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Tabpage-keyed registry with `TabClosed` destroy (prior decision) | One conversation per tab, `:tabclose` destroyed a generating session with its provider state, and sessions could never be reopened elsewhere.                                              |
 | Store the tabpage on the session or widget                       | A stored handle diverges from reality the moment a widget is hidden, moved, or its tab closes. `get_visible_tab_id()` cannot go stale.                                                     |
-| Keep `vim.t` for diff and header state                           | Returns copies, so nested mutation silently did not persist, and tab-scoped storage cannot follow a session that moves or runs in none.                                                    |
+| Keep `vim.t` for diff and header state                           | Nested mutation failed to persist. The remembered session key is the only tab-local value.                                                                                                 |
 | Weak-valued `sessions` table                                     | Once `cancel_session` drops the subscriber the registry is the only strong reference, so a wanted background session would be collected.                                                   |
+| Resolve toggle through global recency                            | An empty tab could take another tab's visible chat.                                                                                                                                        |
 | Automatic source replacement for restore or `/new`               | A successful target destroyed a live source without an explicit lifecycle choice.                                                                                                          |
 | Reuse widget, buffers or `config_options` on provider switch     | Providers declare different options; inherited state can be invalid.                                                                                                                       |
 | Reuse a `SessionManager` for `session/new` or `session/load`     | Reset paths retain manager-owned UI and state.                                                                                                                                             |
@@ -180,6 +191,7 @@ prompt to label `select_session` rows.
 | 2026-07-30 | Clarified that the buffer-name key suffix is published per header render, not retroactively. |
 | 2026-08-09 | Replaced additive restore with atomic one-shot session replacement.                          |
 | 2026-08-21 | Made restore and `/new` ask for source lifecycle and require explicit destruction.           |
+| 2026-12-15 | Scoped chat commands to the current tab by default and guarded implicit destruction.         |
 
 ## Sources
 
