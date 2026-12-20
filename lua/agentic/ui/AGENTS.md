@@ -71,10 +71,14 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on an existing-file preview"`.
   A suggestion buffer also carries a persistent per-tool-call owner; accepting
   it clears the active preview ID, so cleanup and replacement must check the
-  stored owner, not only active preview state. Cleanup without a displayed path
-  falls back to the latest provider target before rendered diff data.
-  Regressions:
-  `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's accepted suggestion after active preview clears"`
+  stored owner, not only active preview state, on both acceptance and rejection
+  paths. An accepted suggestion's path stays recorded separately until terminal
+  cleanup even when a later update retargets the call; cleanup without an
+  accepted or displayed path falls back to the latest provider target before
+  rendered diff data. Regressions:
+  `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's accepted suggestion after active preview clears"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"remembers the displayed path for completion cleanup after acceptance"`,
+  `lua/agentic/session_manager.test.lua::"cleans accepted suggestion path after retargeting"`,
   and
   `lua/agentic/session_manager.test.lua::"cleans latest suggestion path after retargeting without a displayed preview"`.
 - Permission previews and hooks read latest provider state, not the frozen
@@ -110,8 +114,9 @@ Chat-buffer content, tool-call blocks, permissions: skill
   both inline and split layouts. Split retirement is a handled outcome distinct
   from split failure, so `show_diff` stops instead of falling back to inline
   rendering of the last hunk. Disk-read lines are normalized at their input
-  boundary; the retirement check compares composed arrays directly so a
-  meaningful trailing blank line keeps the split visible. Regressions:
+  boundary; the retirement check compares composed arrays directly, converting
+  only a zero-line result to `{ "" }` for an empty buffer, so a meaningful
+  trailing blank line keeps the split visible. Regressions:
   `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
   `::"composes inline diffs after an empty-old full replacement"`,
   `::"keeps a trailing blank line in a composed inline preview"`,
@@ -122,6 +127,7 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`,
   `lua/agentic/ui/diff_split_view.test.lua::"retires a split when an appended diff restores original lines"`,
   `lua/agentic/ui/diff_split_view.test.lua::"keeps split when composition adds a meaningful trailing blank line"`,
+  `lua/agentic/ui/diff_split_view.test.lua::"retires a split when composition restores an empty file"`,
   and
   `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`.
 

@@ -87,7 +87,8 @@ for every changed file.
     foreign-owned preview is never reported as displayed or allowed to fall
     through to another layout, and refusal warns with owner and requester IDs.
     Compare composed arrays directly; normalize disk-read lines at their input
-    boundary so meaningful trailing blank lines survive
+    boundary so meaningful trailing blank lines survive; only a zero-line
+    composed result becomes `{ "" }` to match an empty buffer
 15. **Repeated events.** For live updates that can repeat (completion,
     permission updates), make each side effect idempotent per request and file,
     not just per event. Repeated terminal updates must not enqueue hooks twice;
@@ -99,8 +100,12 @@ for every changed file.
     its displayed path. Retarget and ownership gates read the effective stored
     state, not only the incoming payload. Suggestion buffers keep a persistent
     per-tool-call owner check after acceptance clears active preview state, and
-    cleanup falls back to the latest provider target before rendered data. Hook
-    dispatch is delivery success; callback retry belongs to the hook
+    cleanup falls back to the latest provider target before rendered data, and an
+    accepted suggestion's path is retained separately until terminal cleanup even
+    after later retargets. The persistent suggestion owner gates rejection too.
+    Duplicate permission-origin updates are skipped before message rendering, not
+    painted then rolled back. Hook dispatch is delivery success; callback retry
+    belongs to the hook
 
 ## Output
 

@@ -424,7 +424,12 @@ end
 
 --- @param tool_call_update agentic.ui.MessageWriter.ToolCallBlock
 --- @param replaying boolean|nil
-function SessionManager:_on_tool_call_update(tool_call_update, replaying)
+--- @param from_permission_request boolean|nil
+function SessionManager:_on_tool_call_update(
+    tool_call_update,
+    replaying,
+    from_permission_request
+)
     if
         not self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
     then
@@ -463,6 +468,16 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
             ) or nil,
             history = history_before,
         }
+        if
+            from_permission_request
+            and self.permission_manager
+            and self.permission_manager.has_pending_request
+            and self.permission_manager:has_pending_request(
+                tool_call_update.tool_call_id
+            )
+        then
+            return
+        end
         self.message_writer:update_tool_call_block(tool_call_update)
 
         local merged =
@@ -496,6 +511,11 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
                 tool_call_update.tool_call_id
             )
         or nil
+    local accepted_path = self.diff_coordinator.get_accepted_path
+            and self.diff_coordinator:get_accepted_path(
+                tool_call_update.tool_call_id
+            )
+        or nil
     local is_terminal = tool_call_update.status == "completed"
         or tool_call_update.status == "failed"
     if is_terminal then
@@ -512,7 +532,7 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
         and tracker.kind
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
     then
-        local path = displayed_path
+        local path = accepted_path or displayed_path
         if
             not path
             and type(tracker.latest_file_path) == "string"
@@ -542,6 +562,12 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
                 tool_call_update.tool_call_id
             )
         end
+    end
+
+    if is_terminal and self.diff_coordinator.forget_accepted_path then
+        self.diff_coordinator:forget_accepted_path(
+            tool_call_update.tool_call_id
+        )
     end
 
     -- Terminal status: clear the inline permission buttons.
@@ -825,12 +851,19 @@ function SessionManager:_build_handlers(is_replaying)
             self:_on_tool_call(tool_call, is_replaying())
         end,
 
-        on_tool_call_update = function(tool_call_update)
+        on_tool_call_update = function(
+            tool_call_update,
+            from_permission_request
+        )
             if self._destroyed then
                 return
             end
 
-            self:_on_tool_call_update(tool_call_update, is_replaying())
+            self:_on_tool_call_update(
+                tool_call_update,
+                is_replaying(),
+                from_permission_request
+            )
         end,
 
         on_request_permission = function(request, callback)

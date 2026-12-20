@@ -182,11 +182,11 @@ ask often.
   instead of treating one as a fallback for the other; keep per-file diff
   identities when a multi-file update carries only locations. Regressions:
   `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
+  `lua/agentic/acp/acp_client.test.lua::"keeps rawInput target independent of locations"`,
   `lua/agentic/ui/message_writer.test.lua::"clears location paths when an explicit empty list replaces them"`,
   `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"keeps a retained pathless diff path when empty locations clear"`,
   `::"keeps rawInput target independent of diff and locations"`,
-  `lua/agentic/acp/acp_client.test.lua::"keeps rawInput target independent of locations"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,
@@ -198,9 +198,13 @@ ask often.
   must not reach later hooks. Restore the pre-update provider snapshot when
   rejecting the duplicate: tracker rendered and latest diffs/file paths, raw
   target, path collections, and the chat-history record, so cancelled metadata
-  cannot survive in handoff history. Regressions:
+  cannot survive in handoff history. Permission-origin tool updates for a
+  pending request are skipped before message rendering, so rejected duplicate
+  diffs never paint visible rows. Regressions:
   `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`,
   `lua/agentic/session_manager.test.lua::"restores provider state when rejecting duplicate permission metadata"`,
+  `lua/agentic/session_manager.test.lua::"skips duplicate permission updates before rendering"`,
+  `lua/agentic/acp/acp_client.test.lua::"marks permission tool-call updates as permission-origin"`,
   and
   `lua/agentic/ui/permission_manager.test.lua::"reports pending requests by tool call id"`.
 - Cleanup targets the instance actually displayed for a request, not the latest
@@ -209,6 +213,7 @@ ask often.
   `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
   `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
   `lua/agentic/session_manager.test.lua::"cleans latest suggestion path after retargeting without a displayed preview"`,
+  `lua/agentic/session_manager.test.lua::"cleans accepted suggestion path after retargeting"`,
   and
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`.
   Hook dispatch is recorded as delivery before the scheduled callback runs; a

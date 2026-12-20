@@ -696,6 +696,15 @@ function M.clear_diff(buf, is_rejection, state, tool_call_id)
         return
     end
 
+    local is_suggestion = vim.b[bufnr]._agentic_suggestion_for ~= nil
+    if
+        is_suggestion
+        and tool_call_id ~= nil
+        and vim.b[bufnr]._agentic_suggestion_tool_call_id ~= tool_call_id
+    then
+        return
+    end
+
     if
         state
         and state.preview_bufnr == bufnr
@@ -708,8 +717,6 @@ function M.clear_diff(buf, is_rejection, state, tool_call_id)
     if vim.b[bufnr]._agentic_inline_diff_owner ~= owner_for(state) then
         return
     end
-
-    local is_suggestion = vim.b[bufnr]._agentic_suggestion_for ~= nil
 
     HunkNavigation.restore_keymaps(bufnr, state)
     if state and state.preview_bufnr == bufnr then

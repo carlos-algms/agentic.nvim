@@ -362,6 +362,41 @@ describe("DiffSplitView", function()
             end
         )
 
+        it("retires a split when composition restores an empty file", function()
+            stub_file_content({ "" })
+            local original_bufnr = vim.fn.bufadd(test_file_path)
+            vim.fn.bufload(original_bufnr)
+            vim.bo[original_bufnr].modifiable = true
+            vim.api.nvim_buf_set_lines(original_bufnr, 0, -1, false, {})
+            local first_ok = show_split({
+                file_path = test_file_path,
+                diff = { old = {}, new = { "a" } },
+                tool_call_id = "t1",
+                get_winid = function()
+                    return vim.api.nvim_get_current_win()
+                end,
+            })
+            assert.is_true(first_ok)
+
+            local second_ok, retired = show_split({
+                file_path = test_file_path,
+                diff = { old = { "a" }, new = {} },
+                append = true,
+                tool_call_id = "t1",
+                get_winid = function()
+                    return vim.api.nvim_get_current_win()
+                end,
+            })
+
+            local abs_path = FileSystem.to_absolute_path(test_file_path)
+            assert.is_false(second_ok)
+            assert.is_true(retired)
+            assert.is_nil(
+                diff_state.split_state and diff_state.split_state[abs_path]
+            )
+            assert.is_true(vim.bo[original_bufnr].modifiable)
+        end)
+
         it(
             "keeps split when composition adds a meaningful trailing blank line",
             function()

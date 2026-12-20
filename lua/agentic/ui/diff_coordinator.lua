@@ -18,6 +18,7 @@ local ToolCallDiff = require("agentic.ui.tool_call_diff")
 --- @field _widget agentic.ui.ChatWidget
 --- @field _message_writer agentic.ui.MessageWriter
 --- @field _displayed_paths table<string, string> Path shown for each tool call
+--- @field _accepted_paths table<string, string> Accepted preview path for completion cleanup
 --- @field diff_state agentic.ui.DiffState
 local DiffCoordinator = {}
 DiffCoordinator.__index = DiffCoordinator
@@ -33,6 +34,7 @@ function DiffCoordinator:new(widget, message_writer)
         _widget = widget,
         _message_writer = message_writer,
         _displayed_paths = {},
+        _accepted_paths = {},
         diff_state = diff_state,
     }, self)
 
@@ -129,6 +131,17 @@ function DiffCoordinator:get_displayed_path(tool_call_id)
 end
 
 --- @param tool_call_id string
+--- @return string|nil path
+function DiffCoordinator:get_accepted_path(tool_call_id)
+    return self._accepted_paths[tool_call_id]
+end
+
+--- @param tool_call_id string
+function DiffCoordinator:forget_accepted_path(tool_call_id)
+    self._accepted_paths[tool_call_id] = nil
+end
+
+--- @param tool_call_id string
 --- @param is_rejection boolean|nil
 function DiffCoordinator:clear(tool_call_id, is_rejection)
     local tracker = self:_edit_tracker(tool_call_id)
@@ -136,8 +149,12 @@ function DiffCoordinator:clear(tool_call_id, is_rejection)
         return
     end
 
+    local displayed = self._displayed_paths[tool_call_id]
+    if not is_rejection and displayed then
+        self._accepted_paths[tool_call_id] = displayed
+    end
     --- @type string|nil
-    local file_path = self._displayed_paths[tool_call_id]
+    local file_path = displayed or self._accepted_paths[tool_call_id]
     if not file_path then
         local diff = tracker.diffs[1]
         file_path = ToolCallDiff.resolve_path(diff, tracker)

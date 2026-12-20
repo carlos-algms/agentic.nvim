@@ -1976,6 +1976,9 @@ describe("diff_preview owner isolation", function()
             DiffPreview.clear_diff(path, false, state, "t2")
             assert.is_nil(state.preview_bufnr)
 
+            DiffPreview.clear_diff(path, true, state, "t1")
+            assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
+
             DiffPreview.cleanup_suggestion_buffer(path, state, "t1")
             show_new(path, state, "successor", nil, "t1")
 

@@ -398,8 +398,13 @@ function M.show_split_diff(opts)
                 false
             )
         end
+        local comparable_modified = modified_lines
+        if #comparable_modified == 0 then
+            comparable_modified = { "" }
+        end
         if
-            original_lines and vim.deep_equal(modified_lines, original_lines)
+            original_lines
+            and vim.deep_equal(comparable_modified, original_lines)
         then
             M.clear_split_diff(opts.state, abs_path)
             return false, true

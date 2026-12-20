@@ -324,6 +324,22 @@ describe("agentic.ui.DiffCoordinator", function()
         end)
 
         it(
+            "remembers the displayed path for completion cleanup after acceptance",
+            function()
+                local c = make_coordinator({ t1 = edit_block() })
+                show_diff_stub:returns(true)
+
+                c:show("t1")
+                c:clear("t1", false)
+
+                assert.is_nil(c:get_displayed_path("t1"))
+                assert.equal("/tmp/a.lua", c:get_accepted_path("t1"))
+                c:forget_accepted_path("t1")
+                assert.is_nil(c:get_accepted_path("t1"))
+            end
+        )
+
+        it(
             "clears the displayed path after later updates retarget the preview",
             function()
                 local block = edit_block()

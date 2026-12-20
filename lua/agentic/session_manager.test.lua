@@ -1255,6 +1255,41 @@ describe("agentic.SessionManager", function()
             assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
         end)
 
+        it("cleans accepted suggestion path after retargeting", function()
+            local session = make_session({
+                ["tc-1"] = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = "/tmp/rendered.lua",
+                    latest_file_path = "/tmp/retarget.lua",
+                    diffs = {
+                        {
+                            path = "/tmp/rendered.lua",
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                    },
+                },
+            })
+            session.diff_coordinator.get_accepted_path = function()
+                return "/tmp/accepted.lua"
+            end
+            local forget_spy = spy.new(function() end)
+            session.diff_coordinator.forget_accepted_path = forget_spy
+
+            SessionManager._on_tool_call_update(
+                session,
+                { tool_call_id = "tc-1", status = "completed" }
+            )
+
+            assert.spy(cleanup_suggestion_buffer_stub).was.called(1)
+            assert.equal(
+                "/tmp/accepted.lua",
+                cleanup_suggestion_buffer_stub.calls[1][1]
+            )
+            assert.spy(forget_spy).was.called(1)
+        end)
+
         it(
             "cleans latest suggestion path after retargeting without a displayed preview",
             function()
@@ -2377,6 +2412,74 @@ describe("agentic.SessionManager", function()
                 assert.same(original_diffs, tracker.latest_diffs)
                 assert.equal("/tmp/a.lua", history_messages[1].file_path)
                 assert.same(original_diffs, history_messages[1].diffs)
+            end
+        )
+
+        it("skips duplicate permission updates before rendering", function()
+            local update_spy = spy.new(function() end)
+            local history_spy = spy.new(function() end)
+            local original_diffs = {
+                { path = "/tmp/a.lua", old = { "a" }, new = { "b" } },
+            }
+            local tracker = {
+                tool_call_id = "tc-1",
+                kind = "edit",
+                status = "in_progress",
+                file_path = "/tmp/a.lua",
+                diffs = original_diffs,
+                latest_file_path = "/tmp/a.lua",
+                latest_diffs = original_diffs,
+                latest_paths = { "/tmp/a.lua" },
+                file_paths = { "/tmp/a.lua" },
+            }
+            local duplicate_session = {
+                message_writer = {
+                    update_tool_call_block = update_spy,
+                    tool_call_blocks = { ["tc-1"] = tracker },
+                },
+                chat_history = {
+                    update_tool_call = history_spy,
+                    add_message = function() end,
+                },
+                permission_manager = {
+                    has_pending_request = function()
+                        return true
+                    end,
+                },
+                diff_coordinator = { clear = function() end },
+                _pre_update_snapshots = {},
+            } --[[@as agentic.SessionManager]]
+
+            SessionManager._on_tool_call_update(duplicate_session, {
+                tool_call_id = "tc-1",
+                status = "in_progress",
+                file_path = "/tmp/b.lua",
+                diffs = {
+                    { path = "/tmp/b.lua", old = { "x" }, new = { "y" } },
+                },
+            }, false, true)
+
+            assert.spy(update_spy).was.called(0)
+            assert.spy(history_spy).was.called(0)
+            assert.equal("/tmp/a.lua", tracker.file_path)
+            assert.same(original_diffs, tracker.diffs)
+            assert.same(original_diffs, tracker.latest_diffs)
+        end)
+
+        it(
+            "forwards permission-origin tool updates to the update handler",
+            function()
+                local update_spy = spy.new(function() end)
+                session._on_tool_call_update = update_spy
+                local handlers = session:_build_handlers()
+                local update = { tool_call_id = "tc-1" }
+
+                handlers.on_tool_call_update(update, true)
+
+                assert.spy(update_spy).was.called(1)
+                assert.equal(update, update_spy.calls[1][2])
+                assert.is_false(update_spy.calls[1][3])
+                assert.is_true(update_spy.calls[1][4])
             end
         )
 

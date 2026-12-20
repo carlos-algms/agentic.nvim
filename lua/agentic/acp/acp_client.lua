@@ -773,7 +773,7 @@ function ACPClient:__handle_request_permission(message_id, request)
         -- `lua/agentic/acp/AGENTS.md`.
         local ok, err = pcall(function()
             local message = self:__build_tool_call_message(request.toolCall)
-            subscriber.on_tool_call_update(message)
+            subscriber.on_tool_call_update(message, true)
 
             subscriber.on_request_permission(request, answer)
         end)

@@ -377,7 +377,7 @@
 --- @field on_request_permission agentic.acp.ClientHandlers.on_request_permission
 --- @field on_error agentic.acp.ClientHandlers.on_error
 --- @field on_tool_call fun(tool_call: agentic.ui.MessageWriter.ToolCallBlock): nil
---- @field on_tool_call_update fun(tool_call: agentic.ui.MessageWriter.ToolCallBlock): nil
+--- @field on_tool_call_update fun(tool_call: agentic.ui.MessageWriter.ToolCallBlock, from_permission_request: boolean|nil): nil
 
 --- @class agentic.acp.ACPProviderConfig
 --- @field name? string Provider name

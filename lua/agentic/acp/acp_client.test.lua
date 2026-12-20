@@ -1683,6 +1683,33 @@ describe("ACPClient", function()
             }, sent[1].result)
         end)
 
+        it("marks permission tool-call updates as permission-origin", function()
+            local client = create_ready_client()
+            capture_sent()
+            local queue = queue_schedules()
+            local origins = {}
+
+            --- @type agentic.acp.ClientHandlers
+            local handlers = {
+                on_session_update = function() end,
+                on_error = function() end,
+                on_tool_call = function() end,
+                on_tool_call_update = function(_, from_permission_request)
+                    origins[#origins + 1] = from_permission_request
+                end,
+                on_request_permission = function(_, callback)
+                    callback("allow_once")
+                end,
+            }
+
+            client.subscribers["s1"] = handlers
+            --- @diagnostic disable-next-line: invisible
+            client:__handle_request_permission(11, REQUEST)
+            drain(queue)
+
+            assert.same({ true }, origins)
+        end)
+
         -- The subprocess is shared across every session, so a stranded `id`
         -- hangs all of them, not just this one.
         it("answers cancelled when on_request_permission throws", function()
