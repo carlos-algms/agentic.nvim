@@ -343,12 +343,18 @@ function M.show_split_diff(opts)
         return false
     end
 
-    -- Nothing to diff (e.g. Write tool initial call with empty content)
+    -- Nothing to diff (e.g. Write tool initial call with empty content).
+    -- An existing nonempty target still renders an empty replacement as a deletion.
     if
         ToolCallDiff.is_empty_lines(old_lines)
         and ToolCallDiff.is_empty_lines(new_lines)
     then
-        return false
+        local source_lines = existing_split
+                and split_source_lines(abs_path, opts.state)
+            or read_source_lines(abs_path)
+        if not source_lines or ToolCallDiff.is_empty_lines(source_lines) then
+            return false
+        end
     end
 
     local modified_lines
@@ -358,7 +364,7 @@ function M.show_split_diff(opts)
         local file_exists = (
             bufnr_check ~= -1 and vim.api.nvim_buf_is_loaded(bufnr_check)
         ) or vim.uv.fs_stat(abs_path) ~= nil
-        if not file_exists then
+        if not file_exists and not existing_split then
             -- Truly new file, fallback to inline mode
             Logger.debug("show_split_diff: new file, fallback to inline mode")
             return false

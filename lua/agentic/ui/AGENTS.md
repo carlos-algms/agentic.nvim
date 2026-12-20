@@ -56,14 +56,22 @@ Chat-buffer content, tool-call blocks, permissions: skill
   If a first hunk fails without a composed preview, the coordinator stops
   instead of applying a later hunk alone, and a thrown hunk also stops the
   sequence while keeping any earlier preview. A harmless empty hunk returns a
-  distinct no-op outcome and does not stop later hunks; an empty replacement on
-  an existing nonempty file stays a deletion preview, not a no-op. A suggestion
-  refresh resolves the target window before rewriting, keeps earlier content,
-  and returns incomplete when no window opens. Regressions:
+  distinct no-op outcome and does not stop later hunks, but classify it only
+  after consulting any composed preview: an existing nonempty target (disk file
+  or loaded buffer) renders an empty replacement as a deletion preview, and an
+  owned append replaces the composed preview (clearing content when empty) in
+  split, inline, and suggestion paths. Only a genuinely empty or nonexistent
+  target is a no-op. A suggestion refresh resolves the target window before
+  rewriting, keeps earlier content, and returns incomplete when no window opens.
+  Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"stops after a thrown hunk while keeping the earlier preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"continues after a harmless empty diff entry"`,
   `lua/agentic/ui/diff_preview.test.lua::"returns a no-change outcome for an empty diff"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps deletion preview for an empty replacement on an existing nonempty file"`,
+  `lua/agentic/ui/diff_preview.test.lua::"keeps deletion preview for a loaded buffer with no disk file"`,
+  `lua/agentic/ui/diff_preview.test.lua::"composes an empty full replacement in the split append sequence"`,
+  `lua/agentic/ui/diff_preview.test.lua::"composes an empty full replacement in the inline append sequence"`,
+  `lua/agentic/ui/diff_preview.test.lua::"clears a suggestion on empty full replacement and accepts a later replacement"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not open a later hunk alone when the first hunk fails"`,
   `lua/agentic/ui/diff_preview.test.lua::"preserves a same-owner suggestion when refresh cannot open"`,
   and

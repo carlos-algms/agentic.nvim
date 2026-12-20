@@ -93,10 +93,13 @@ for every changed file.
     outcome so callers stop applying later hunks instead of treating the
     partial preview as success; a failed or thrown first hunk stops the sequence
     instead of opening a later hunk alone, while a harmless empty hunk is a
-    distinct no-op outcome that keeps later hunks running. An empty replacement
-    on an existing nonempty file remains a deletion preview, not a no-op. Resolve
-    the window before rewriting an owned suggestion refresh so a nil window
-    keeps earlier content and marks it incomplete. A retirement is a handled outcome distinct from failure, so no
+    distinct no-op outcome that keeps later hunks running. Classify it only
+    after checking any composed preview: an existing nonempty target (disk file
+    or loaded buffer) renders an empty replacement as deletion, and owned
+    appends clear or replace composed split, inline, and suggestion previews;
+    only a genuinely empty target is a no-op. Resolve the window before
+    rewriting an owned suggestion refresh so a nil window keeps earlier content
+    and marks it incomplete. A retirement is a handled outcome distinct from failure, so no
     fallback renders a false edit. A
     foreign-owned preview is never reported as displayed or allowed to fall
     through to another layout, and refusal warns with owner and requester IDs.

@@ -329,6 +329,24 @@ end
 --- @field append? boolean Append another same-file diff to the existing preview: inline keeps its highlights, split rewrites its scratch buffer, and initial navigation is skipped
 --- @field tool_call_id? string Tool call that owns this preview; append requires matching owner
 
+--- @param abs_path string
+--- @return boolean
+local function has_loaded_file_buffer(abs_path)
+    for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+        if
+            vim.api.nvim_buf_is_valid(bufnr)
+            and vim.api.nvim_buf_is_loaded(bufnr)
+            and vim.b[bufnr]._agentic_suggestion_for == nil
+        then
+            local name = vim.api.nvim_buf_get_name(bufnr)
+            if name ~= "" and FileSystem.to_absolute_path(name) == abs_path then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 --- @param opts agentic.ui.DiffPreview.ShowOpts
 function M.show_diff(opts)
     -- Only show diff in normal mode to avoid disrupting user workflow
@@ -336,26 +354,6 @@ function M.show_diff(opts)
     if mode ~= "n" then
         Logger.debug("show_diff: skipped, not in normal mode:", mode)
         return false
-    end
-
-    if
-        ToolCallDiff.is_empty_lines(
-            ToolCallDiff.normalize_to_lines(opts.diff.old)
-        )
-        and ToolCallDiff.is_empty_lines(
-            ToolCallDiff.normalize_to_lines(opts.diff.new)
-        )
-    then
-        local abs_path = FileSystem.to_absolute_path(opts.file_path)
-        local has_existing_content = false
-        if vim.uv.fs_stat(abs_path) then
-            local original = FileSystem.read_from_buffer_or_disk(abs_path)
-            has_existing_content = original ~= nil
-                and not ToolCallDiff.is_empty_lines(original)
-        end
-        if not has_existing_content then
-            return false, nil, nil, true
-        end
     end
 
     local preview_bufnr = opts.state and opts.state.preview_bufnr
@@ -376,18 +374,15 @@ function M.show_diff(opts)
             local old_lines = ToolCallDiff.normalize_to_lines(opts.diff.old)
             local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
             if ToolCallDiff.is_empty_lines(old_lines) then
-                if not ToolCallDiff.is_empty_lines(new_lines) then
-                    local shown = M._show_new_file_diff(opts, new_lines)
-                    if
-                        not shown
-                        and opts.state
-                        and opts.state.preview_incomplete
-                    then
-                        return false, nil, true
-                    end
-                    return shown
+                local shown = M._show_new_file_diff(opts, new_lines)
+                if
+                    not shown
+                    and opts.state
+                    and opts.state.preview_incomplete
+                then
+                    return false, nil, true
                 end
-                return false
+                return shown
             end
             local current_lines =
                 vim.api.nvim_buf_get_lines(preview_bufnr, 0, -1, false)
@@ -419,6 +414,40 @@ function M.show_diff(opts)
                 return false, nil, true
             end
             return false
+        end
+    end
+
+    local diff_old_empty = ToolCallDiff.is_empty_lines(
+        ToolCallDiff.normalize_to_lines(opts.diff.old)
+    )
+    local diff_new_empty = ToolCallDiff.is_empty_lines(
+        ToolCallDiff.normalize_to_lines(opts.diff.new)
+    )
+    if diff_old_empty and diff_new_empty then
+        local abs_path = FileSystem.to_absolute_path(opts.file_path)
+        local has_existing_preview = false
+        if opts.state then
+            if
+                opts.state.preview_bufnr
+                and vim.api.nvim_buf_is_valid(opts.state.preview_bufnr)
+                and opts.state.preview_path == abs_path
+                and opts.state.preview_tool_call_id == opts.tool_call_id
+            then
+                has_existing_preview = true
+            end
+            local split = opts.state.split_state
+                and opts.state.split_state[abs_path]
+            if split and split.tool_call_id == opts.tool_call_id then
+                has_existing_preview = true
+            end
+        end
+        if not has_existing_preview then
+            local original = FileSystem.read_from_buffer_or_disk(abs_path)
+            local has_existing_content = original ~= nil
+                and not ToolCallDiff.is_empty_lines(original)
+            if not has_existing_content then
+                return false, nil, nil, true
+            end
         end
     end
 
@@ -457,18 +486,16 @@ function M.show_diff(opts)
         Logger.debug("show_diff: split view failed, falling back to inline")
     end
 
-    if
-        ToolCallDiff.is_empty_lines(
-            ToolCallDiff.normalize_to_lines(opts.diff.old)
-        )
-    then
+    if diff_old_empty then
         local abs_path = FileSystem.to_absolute_path(opts.file_path)
-        if not vim.uv.fs_stat(abs_path) then
+        local file_exists = has_loaded_file_buffer(abs_path)
+            or vim.uv.fs_stat(abs_path) ~= nil
+        if not file_exists then
             local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
             if not ToolCallDiff.is_empty_lines(new_lines) then
                 return M._show_new_file_diff(opts, new_lines)
             end
-            return false
+            return false, nil, nil, true
         end
     end
 
@@ -484,12 +511,17 @@ function M.show_diff(opts)
         ---@cast preview_lines string[]
         local old_lines = ToolCallDiff.normalize_to_lines(opts.diff.old)
         local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
-        local modified = ToolCallDiff.apply_diff(
-            preview_lines,
-            old_lines,
-            new_lines,
-            opts.diff.all
-        )
+        local modified
+        if ToolCallDiff.is_empty_lines(old_lines) then
+            modified = vim.deepcopy(new_lines)
+        else
+            modified = ToolCallDiff.apply_diff(
+                preview_lines,
+                old_lines,
+                new_lines,
+                opts.diff.all
+            )
+        end
         if not modified then
             opts.state.preview_incomplete = true
             return false, nil, true
