@@ -631,6 +631,9 @@ function SessionManager:_on_tool_call_update(
                     self._delivered_hook_paths[tool_call_update.tool_call_id] =
                         delivered
                 end
+                local session_id = self.session_id or ""
+                local session_key = self.session_key or 0
+                local tab_page_id = self.widget:get_visible_tab_id()
                 local paths = ToolCallDiff.resolve_latest_paths(tracker)
                 for _, path in ipairs(paths) do
                     local abs_path = FileSystem.to_absolute_path(path)
@@ -658,9 +661,9 @@ function SessionManager:_on_tool_call_update(
                             --- @type agentic.UserConfig.FileEditData
                             return {
                                 filepath = abs_path,
-                                session_id = self.session_id,
-                                session_key = self.session_key,
-                                tab_page_id = self.widget:get_visible_tab_id(),
+                                session_id = session_id,
+                                session_key = session_key,
+                                tab_page_id = tab_page_id,
                                 bufnr = bufnr,
                             }
                         end)

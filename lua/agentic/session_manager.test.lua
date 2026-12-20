@@ -2510,6 +2510,67 @@ describe("agentic.SessionManager", function()
             assert.same(original_diffs, tracker.latest_diffs)
         end)
 
+        it("captures session identity before the queued hook runs", function()
+            local capture_spy = spy.new(function() end)
+            Config.hooks = Config.hooks or {}
+            Config.hooks.on_file_edit = function(data)
+                capture_spy(data)
+            end
+            local queued = {}
+            schedule_stub:invokes(function(fn)
+                queued[#queued + 1] = fn
+            end)
+            local hook_session = {
+                session_id = "session-before",
+                session_key = 3,
+                message_writer = {
+                    update_tool_call_block = function() end,
+                    tool_call_blocks = {
+                        ["tc-1"] = {
+                            tool_call_id = "tc-1",
+                            kind = "edit",
+                            status = "in_progress",
+                            file_path = "/tmp/hook-capture.lua",
+                        },
+                    },
+                },
+                chat_history = { update_tool_call = function() end },
+                permission_manager = {
+                    has_pending = function()
+                        return false
+                    end,
+                    remove_request_by_tool_call_id = function() end,
+                },
+                status_animation = { start = function() end },
+                diff_coordinator = {
+                    clear = function() end,
+                    diff_state = {},
+                },
+                widget = {
+                    get_visible_tab_id = function()
+                        return 42
+                    end,
+                },
+                _start_spinner = function() end,
+                _delivered_hook_paths = {},
+            } --[[@as agentic.SessionManager]]
+
+            SessionManager._on_tool_call_update(hook_session, {
+                tool_call_id = "tc-1",
+                status = "completed",
+            })
+            hook_session.session_id = nil
+            for _, fn in ipairs(queued) do
+                fn()
+            end
+
+            assert.spy(capture_spy).was.called(1)
+            local data = capture_spy.calls[1][1]
+            assert.equal("session-before", data.session_id)
+            assert.equal(3, data.session_key)
+            assert.equal(42, data.tab_page_id)
+        end)
+
         it("revalidates hook buffer binding when the callback runs", function()
             local revalidate_spy = spy.new(function() end)
             Config.hooks = Config.hooks or {}

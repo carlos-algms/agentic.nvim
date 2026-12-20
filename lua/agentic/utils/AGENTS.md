@@ -31,10 +31,12 @@ Two contracts live in one table. `Hooks.invoke` is fire-and-forget: it defers
 through `vim.schedule`, and its return value is dropped. Its `data` may be a
 factory resolved inside the scheduled callback, so callers pass live editor
 state instead of stale pre-schedule values; revalidate the path-to-buffer
-binding there. Regressions:
-`lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`
+binding there. Capture stable request/session identity before scheduling so a
+late callback still reports the completed edit's session. Regressions:
+`lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,
+`lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
 and
-`lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`. `Hooks.invoke_sync`
+`lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`. `Hooks.invoke_sync`
 waits for the hook and returns its value, so only the hooks typed in
 `Hooks.SyncName` may use it. Calling `invoke` on a sync hook gives the caller
 `nil` and runs the hook after the prompt was already sent; calling `invoke_sync`

@@ -213,9 +213,11 @@ ask often.
 - Cleanup targets every accepted or displayed instance for a request, not the
   latest or rendered path. Retiring a preview clears its displayed record so it
   cannot be copied into accepted paths later. Completion hooks are idempotent
-  per tool call and path across repeated terminal updates. Hook payloads are
-  resolved inside the scheduled callback and revalidate the path-to-buffer
-  binding then; a buffer repurposed since completion is passed as nil. Regressions:
+  per tool call and path across repeated terminal updates. Hook payloads resolve
+  editor state inside the scheduled callback and revalidate the path-to-buffer
+  binding then; a buffer repurposed since completion is passed as nil, while
+  session identity is captured before scheduling so a late callback still has
+  the completed edit's session ID. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"retains every accepted path for completion cleanup"`,
@@ -224,6 +226,7 @@ ask often.
   `lua/agentic/session_manager.test.lua::"cleans accepted suggestion path after retargeting"`,
   `lua/agentic/session_manager.test.lua::"cleans all accepted and displayed suggestion paths"`,
   `lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
+  `lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`,
   `lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,
   and
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`.

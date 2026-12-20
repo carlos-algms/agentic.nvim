@@ -107,9 +107,10 @@ for every changed file.
     even after later retargets. The persistent suggestion owner gates rejection
     too, and rejection classification reads option kind not option ID. Duplicate
     permission-origin updates are skipped before message rendering, not painted
-    then rolled back. Hook payloads are resolved in the scheduled callback and
-    revalidate the path-to-buffer binding there. Hook dispatch is delivery
-    success; callback retry belongs to the hook
+    then rolled back. Hook payloads resolve editor state in the scheduled
+    callback and revalidate the path-to-buffer binding there, while stable
+    request/session identity is captured before scheduling. Hook dispatch is
+    delivery success; callback retry belongs to the hook
 
 ## Output
 
