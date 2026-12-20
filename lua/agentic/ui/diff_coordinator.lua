@@ -18,7 +18,7 @@ local ToolCallDiff = require("agentic.ui.tool_call_diff")
 --- @field _widget agentic.ui.ChatWidget
 --- @field _message_writer agentic.ui.MessageWriter
 --- @field _displayed_paths table<string, string> Path shown for each tool call
---- @field _accepted_paths table<string, string> Accepted preview path for completion cleanup
+--- @field _accepted_paths table<string, string[]> Accepted preview paths for completion cleanup
 --- @field diff_state agentic.ui.DiffState
 local DiffCoordinator = {}
 DiffCoordinator.__index = DiffCoordinator
@@ -99,9 +99,9 @@ function DiffCoordinator:show(tool_call_id)
         return winid
     end
 
-    local did_show = false
+    local last_action = nil
     for index, diff in ipairs(diffs) do
-        local ok, shown = pcall(DiffPreview.show_diff, {
+        local ok, shown, retired = pcall(DiffPreview.show_diff, {
             file_path = file_path,
             diff = diff,
             state = self.diff_state,
@@ -115,12 +115,16 @@ function DiffCoordinator:show(tool_call_id)
                 "Failed to show diff preview: " .. tostring(shown),
                 vim.log.levels.WARN
             )
+        elseif retired then
+            last_action = "retired"
         elseif shown then
-            did_show = true
+            last_action = "shown"
         end
     end
-    if did_show then
+    if last_action == "shown" then
         self._displayed_paths[tool_call_id] = file_path
+    elseif last_action == "retired" then
+        self._displayed_paths[tool_call_id] = nil
     end
 end
 
@@ -131,13 +135,21 @@ function DiffCoordinator:get_displayed_path(tool_call_id)
 end
 
 --- @param tool_call_id string
---- @return string|nil path
-function DiffCoordinator:get_accepted_path(tool_call_id)
-    return self._accepted_paths[tool_call_id]
+--- @return string[] paths
+function DiffCoordinator:get_accepted_paths(tool_call_id)
+    local accepted = self._accepted_paths[tool_call_id]
+    if not accepted then
+        return {}
+    end
+    local paths = {}
+    for i, path in ipairs(accepted) do
+        paths[i] = path
+    end
+    return paths
 end
 
 --- @param tool_call_id string
-function DiffCoordinator:forget_accepted_path(tool_call_id)
+function DiffCoordinator:forget_accepted_paths(tool_call_id)
     self._accepted_paths[tool_call_id] = nil
 end
 
@@ -151,10 +163,21 @@ function DiffCoordinator:clear(tool_call_id, is_rejection)
 
     local displayed = self._displayed_paths[tool_call_id]
     if not is_rejection and displayed then
-        self._accepted_paths[tool_call_id] = displayed
+        local accepted = self._accepted_paths[tool_call_id]
+        if not accepted then
+            accepted = {}
+            self._accepted_paths[tool_call_id] = accepted
+        end
+        if not vim.tbl_contains(accepted, displayed) then
+            accepted[#accepted + 1] = displayed
+        end
     end
     --- @type string|nil
-    local file_path = displayed or self._accepted_paths[tool_call_id]
+    local file_path = displayed
+    if not file_path then
+        local accepted = self._accepted_paths[tool_call_id]
+        file_path = accepted and accepted[#accepted] or nil
+    end
     if not file_path then
         local diff = tracker.diffs[1]
         file_path = ToolCallDiff.resolve_path(diff, tracker)

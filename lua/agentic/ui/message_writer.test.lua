@@ -1845,6 +1845,38 @@ describe("agentic.ui.MessageWriter", function()
             )
         end)
 
+        it(
+            "abandons raw target when a location update retargets a single-file edit",
+            function()
+                read_stub:returns({ "a" })
+                writer:write_tool_call_block({
+                    tool_call_id = "raw-retarget",
+                    status = "in_progress",
+                    kind = "edit",
+                    argument = "/raw.lua",
+                    file_path = "/raw.lua",
+                    raw_file_path = "/raw.lua",
+                    diffs = {
+                        { old = { "a" }, new = { "b" } },
+                    },
+                })
+
+                writer:update_tool_call_block({
+                    tool_call_id = "raw-retarget",
+                    status = "in_progress",
+                    file_path = "/new.lua",
+                    file_paths = { "/new.lua" },
+                })
+
+                local tracker = writer.tool_call_blocks["raw-retarget"]
+                assert.is_nil(tracker.raw_file_path)
+                assert.same({
+                    { path = "/new.lua", old = { "a" }, new = { "b" } },
+                }, tracker.latest_diffs)
+                assert.same({ "/new.lua" }, tracker.latest_paths)
+            end
+        )
+
         it("keeps rawInput target independent of diff and locations", function()
             read_stub:returns({ "a" })
             local ToolCallDiff = require("agentic.ui.tool_call_diff")

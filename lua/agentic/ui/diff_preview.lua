@@ -390,7 +390,7 @@ function M.show_diff(opts)
         elseif success then
             return true
         elseif retired then
-            return false
+            return false, true
         end
         local split_state = opts.state.split_state
         local existing_split = split_state
@@ -471,7 +471,7 @@ function M.show_diff(opts)
                         opts.state,
                         opts.tool_call_id
                     )
-                    return false
+                    return false, true
                 end
             end
         end

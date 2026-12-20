@@ -598,6 +598,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     else
         tracker.latest_file_path = previous_latest_file_path
     end
+    local did_retarget = false
     if has_incoming_file_path and not has_incoming_diff_paths then
         local diff_file_keys = {}
         local diff_file_count = 0
@@ -632,6 +633,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
             location_count = 1
         end
         if diff_file_count <= 1 and location_count <= 1 then
+            did_retarget = true
             local retargeted = {}
             for i, diff in ipairs(tracker.latest_diffs or {}) do
                 local copy = vim.deepcopy(diff)
@@ -642,6 +644,9 @@ function MessageWriter:update_tool_call_block(tool_call_block)
                 tracker.latest_diffs = retargeted
             end
         end
+    end
+    if did_retarget and not has_incoming_raw_file_path then
+        tracker.raw_file_path = nil
     end
     if has_incoming_diff_paths or has_incoming_file_path then
         tracker.latest_paths = ToolCallDiff.resolve_paths({

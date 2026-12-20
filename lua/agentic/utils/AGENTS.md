@@ -28,7 +28,13 @@ normalized fields (`session_id`, `session_key`, ...). Both are there on purpose;
 do not remove one as a duplicate.
 
 Two contracts live in one table. `Hooks.invoke` is fire-and-forget: it defers
-through `vim.schedule`, and its return value is dropped. `Hooks.invoke_sync`
+through `vim.schedule`, and its return value is dropped. Its `data` may be a
+factory resolved inside the scheduled callback, so callers pass live editor
+state instead of stale pre-schedule values; revalidate the path-to-buffer
+binding there. Regressions:
+`lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`
+and
+`lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`. `Hooks.invoke_sync`
 waits for the hook and returns its value, so only the hooks typed in
 `Hooks.SyncName` may use it. Calling `invoke` on a sync hook gives the caller
 `nil` and runs the hook after the prompt was already sent; calling `invoke_sync`

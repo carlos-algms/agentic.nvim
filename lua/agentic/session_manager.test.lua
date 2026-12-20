@@ -1271,11 +1271,11 @@ describe("agentic.SessionManager", function()
                     },
                 },
             })
-            session.diff_coordinator.get_accepted_path = function()
-                return "/tmp/accepted.lua"
+            session.diff_coordinator.get_accepted_paths = function()
+                return { "/tmp/accepted.lua" }
             end
             local forget_spy = spy.new(function() end)
-            session.diff_coordinator.forget_accepted_path = forget_spy
+            session.diff_coordinator.forget_accepted_paths = forget_spy
 
             SessionManager._on_tool_call_update(
                 session,
@@ -1288,6 +1288,50 @@ describe("agentic.SessionManager", function()
                 cleanup_suggestion_buffer_stub.calls[1][1]
             )
             assert.spy(forget_spy).was.called(1)
+        end)
+
+        it("cleans all accepted and displayed suggestion paths", function()
+            local session = make_session({
+                ["tc-1"] = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = "/tmp/rendered.lua",
+                    latest_file_path = "/tmp/retarget.lua",
+                    diffs = {
+                        {
+                            path = "/tmp/rendered.lua",
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                    },
+                },
+            })
+            session.diff_coordinator.get_accepted_paths = function()
+                return { "/tmp/accepted-a.lua", "/tmp/accepted-b.lua" }
+            end
+            session.diff_coordinator.get_displayed_path = function()
+                return "/tmp/displayed.lua"
+            end
+            session.diff_coordinator.forget_accepted_paths = function() end
+
+            SessionManager._on_tool_call_update(
+                session,
+                { tool_call_id = "tc-1", status = "completed" }
+            )
+
+            assert.spy(cleanup_suggestion_buffer_stub).was.called(3)
+            assert.equal(
+                "/tmp/accepted-a.lua",
+                cleanup_suggestion_buffer_stub.calls[1][1]
+            )
+            assert.equal(
+                "/tmp/accepted-b.lua",
+                cleanup_suggestion_buffer_stub.calls[2][1]
+            )
+            assert.equal(
+                "/tmp/displayed.lua",
+                cleanup_suggestion_buffer_stub.calls[3][1]
+            )
         end)
 
         it(
@@ -2464,6 +2508,127 @@ describe("agentic.SessionManager", function()
             assert.equal("/tmp/a.lua", tracker.file_path)
             assert.same(original_diffs, tracker.diffs)
             assert.same(original_diffs, tracker.latest_diffs)
+        end)
+
+        it("revalidates hook buffer binding when the callback runs", function()
+            local revalidate_spy = spy.new(function() end)
+            Config.hooks = Config.hooks or {}
+            Config.hooks.on_file_edit = function(data)
+                revalidate_spy(data)
+            end
+            local first_path = "/tmp/agentic-hook-first-"
+                .. tostring(vim.loop.hrtime())
+                .. ".lua"
+            local second_path = "/tmp/agentic-hook-second-"
+                .. tostring(vim.loop.hrtime())
+                .. ".lua"
+            local buffer = vim.api.nvim_create_buf(false, true)
+            vim.api.nvim_buf_set_name(buffer, second_path)
+            local queued = {}
+            schedule_stub:invokes(function(fn)
+                queued[#queued + 1] = fn
+            end)
+            local hook_session = {
+                message_writer = {
+                    update_tool_call_block = function() end,
+                    tool_call_blocks = {
+                        ["tc-1"] = {
+                            tool_call_id = "tc-1",
+                            kind = "edit",
+                            status = "in_progress",
+                            file_path = first_path,
+                            latest_paths = { first_path, second_path },
+                        },
+                    },
+                },
+                chat_history = { update_tool_call = function() end },
+                permission_manager = {
+                    has_pending = function()
+                        return false
+                    end,
+                    remove_request_by_tool_call_id = function() end,
+                },
+                status_animation = { start = function() end },
+                diff_coordinator = {
+                    clear = function() end,
+                    diff_state = {},
+                },
+                widget = session.widget,
+                _start_spinner = function() end,
+                _delivered_hook_paths = {},
+            } --[[@as agentic.SessionManager]]
+
+            SessionManager._on_tool_call_update(hook_session, {
+                tool_call_id = "tc-1",
+                status = "completed",
+            })
+            assert.spy(revalidate_spy).was.called(0)
+            vim.api.nvim_buf_set_name(buffer, second_path .. ".renamed")
+            for _, fn in ipairs(queued) do
+                fn()
+            end
+
+            assert.spy(revalidate_spy).was.called(2)
+            assert.equal(first_path, revalidate_spy.calls[1][1].filepath)
+            assert.is_nil(revalidate_spy.calls[1][1].bufnr)
+            assert.equal(second_path, revalidate_spy.calls[2][1].filepath)
+            assert.is_nil(revalidate_spy.calls[2][1].bufnr)
+            pcall(vim.api.nvim_buf_delete, buffer, { force = true })
+        end)
+
+        it("classifies rejection by option kind, not option id", function()
+            session._start_spinner = function() end
+            local cases = {
+                {
+                    option_id = "custom-deny",
+                    kind = "reject_once",
+                    expected = true,
+                },
+                {
+                    option_id = "reject_once",
+                    kind = "allow_once",
+                    expected = false,
+                },
+            }
+            for index, case in ipairs(cases) do
+                local captured_callback
+                local clear_calls = {}
+                session.permission_manager.add_request = function(
+                    _self,
+                    _request,
+                    callback
+                )
+                    captured_callback = callback
+                end
+                session.diff_coordinator.clear = function(
+                    _self,
+                    tool_call_id,
+                    is_rejection
+                )
+                    clear_calls[#clear_calls + 1] = {
+                        id = tool_call_id,
+                        is_rejection = is_rejection,
+                    }
+                end
+                local handlers = session:_build_handlers()
+                handlers.on_request_permission({
+                    sessionId = "test-session-123",
+                    toolCall = { toolCallId = "tc-kind-" .. index },
+                    options = {
+                        {
+                            optionId = case.option_id,
+                            name = "Option",
+                            kind = case.kind,
+                        },
+                    },
+                }, function() end)
+                assert.is_not_nil(captured_callback)
+                captured_callback(case.option_id)
+
+                assert.equal(1, #clear_calls)
+                assert.equal("tc-kind-" .. index, clear_calls[1].id)
+                assert.equal(case.expected, clear_calls[1].is_rejection)
+            end
         end)
 
         it(

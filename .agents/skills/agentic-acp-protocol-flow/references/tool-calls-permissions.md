@@ -65,11 +65,12 @@ Phase 3: terminal update
   per-file diff paths only when the call is unambiguously single-file. Keep
   `raw_file_path` as independent provenance even when a content diff also sets
   `file_path`, and retain it when an explicit empty locations list clears
-  locations. Tests:
+  locations. A single-file location retarget abandons the stale raw target. Tests:
   `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
   `::"keeps all location paths for hooks"`,
   `::"keeps rawInput target independent of locations"`,
   `lua/agentic/ui/message_writer.test.lua::"keeps rawInput target independent of diff and locations"`,
+  `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`,
   and
@@ -127,6 +128,9 @@ Phase 3: terminal update
   `lua/agentic/acp/acp_client.test.lua::"marks permission tool-call updates as permission-origin"`.
 - Missing tracker requests route through first render.
 - Missing fields default to `other(Pending)` and `pending`.
+- Permission rejection classification uses the selected option's `kind`
+  (`reject_once`/`reject_always`), never the option ID. Regression:
+  `lua/agentic/session_manager.test.lua::"classifies rejection by option kind, not option id"`.
 - `PermissionManager:add_request` stores pending requests by `tool_call_id` and
   preserves insertion order.
 - Focus tracks the oldest pending request; new arrivals do not steal focus.

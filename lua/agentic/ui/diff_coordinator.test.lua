@@ -333,11 +333,31 @@ describe("agentic.ui.DiffCoordinator", function()
                 c:clear("t1", false)
 
                 assert.is_nil(c:get_displayed_path("t1"))
-                assert.equal("/tmp/a.lua", c:get_accepted_path("t1"))
-                c:forget_accepted_path("t1")
-                assert.is_nil(c:get_accepted_path("t1"))
+                assert.same({ "/tmp/a.lua" }, c:get_accepted_paths("t1"))
+                c:forget_accepted_paths("t1")
+                assert.same({}, c:get_accepted_paths("t1"))
             end
         )
+
+        it("retains every accepted path for completion cleanup", function()
+            local block = edit_block()
+            local c = make_coordinator({ t1 = block })
+            show_diff_stub:returns(true)
+
+            c:show("t1")
+            c:clear("t1", false)
+            block.latest_file_path = "/tmp/b.lua"
+            block.latest_diffs = {
+                { path = "/tmp/b.lua", old = { "x" }, new = { "y" } },
+            }
+            c:show("t1")
+            c:clear("t1", false)
+
+            assert.same(
+                { "/tmp/a.lua", "/tmp/b.lua" },
+                c:get_accepted_paths("t1")
+            )
+        end)
 
         it(
             "clears the displayed path after later updates retarget the preview",
@@ -654,6 +674,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
 
             assert.is_nil(coordinator.diff_state.split_state)
             assert.is_nil(coordinator.diff_state.preview_bufnr)
+            assert.is_nil(coordinator:get_displayed_path("t1"))
             local bufnr = vim.fn.bufnr(FileSystem.to_absolute_path(target_path))
             if bufnr ~= -1 then
                 local marks = vim.api.nvim_buf_get_extmarks(

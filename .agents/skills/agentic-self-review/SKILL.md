@@ -74,7 +74,8 @@ for every changed file.
     state; omitted keeps prior. Merge independent sources for union effects
     instead of fallback-only; a pathless surviving diff uses the stored latest
     path only while diffs exist. Raw-input targets are independent provenance,
-    not a fallback suppressed by locations or diff presence. A location-only
+    not a fallback suppressed by locations or diff presence, but a single-file
+    location retarget abandons the stale raw target. A location-only
     update, an empty collection, or a replayed/copied tool-call ID is a boundary
     case
 14. **Layout and boundary parity.** When both inline and split layouts
@@ -86,7 +87,8 @@ for every changed file.
     outcome distinct from failure, so no fallback renders a false edit. A
     foreign-owned preview is never reported as displayed or allowed to fall
     through to another layout, and refusal warns with owner and requester IDs.
-    Compare composed arrays directly; normalize disk-read lines at their input
+    Retiring a preview clears its displayed record so it is not later stored as
+    accepted. Compare composed arrays directly; normalize disk-read lines at their input
     boundary so meaningful trailing blank lines survive; only a zero-line
     composed result becomes `{ "" }` to match an empty buffer
 15. **Repeated events.** For live updates that can repeat (completion,
@@ -100,12 +102,14 @@ for every changed file.
     its displayed path. Retarget and ownership gates read the effective stored
     state, not only the incoming payload. Suggestion buffers keep a persistent
     per-tool-call owner check after acceptance clears active preview state, and
-    cleanup falls back to the latest provider target before rendered data, and an
-    accepted suggestion's path is retained separately until terminal cleanup even
-    after later retargets. The persistent suggestion owner gates rejection too.
-    Duplicate permission-origin updates are skipped before message rendering, not
-    painted then rolled back. Hook dispatch is delivery success; callback retry
-    belongs to the hook
+    cleanup falls back to the latest provider target before rendered data, and
+    every accepted suggestion path is retained as a set until terminal cleanup
+    even after later retargets. The persistent suggestion owner gates rejection
+    too, and rejection classification reads option kind not option ID. Duplicate
+    permission-origin updates are skipped before message rendering, not painted
+    then rolled back. Hook payloads are resolved in the scheduled callback and
+    revalidate the path-to-buffer binding there. Hook dispatch is delivery
+    success; callback retry belongs to the hook
 
 ## Output
 

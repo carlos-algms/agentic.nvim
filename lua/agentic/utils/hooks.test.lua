@@ -43,6 +43,33 @@ describe("agentic.utils.Hooks", function()
         assert.equal(payload, hook_spy.calls[1][1])
     end)
 
+    it("resolves a data factory when the scheduled callback runs", function()
+        local hook_spy = spy.new(function() end)
+        Config.hooks = Config.hooks or {}
+        Config.hooks.on_prompt_submit = function(data)
+            hook_spy(data)
+        end
+        local queued = {}
+        schedule_stub:invokes(function(fn)
+            queued[#queued + 1] = fn
+        end)
+        local prompt = "before"
+        Hooks.invoke("on_prompt_submit", function()
+            return {
+                prompt = prompt,
+                session_id = "s1",
+                session_key = 1,
+            }
+        end --[[@as any]])
+        assert.spy(hook_spy).was.called(0)
+
+        prompt = "after"
+        queued[1]()
+
+        assert.spy(hook_spy).was.called(1)
+        assert.equal("after", hook_spy.calls[1][1].prompt)
+    end)
+
     it("is a no-op when no hook is configured", function()
         Config.hooks = Config.hooks or {}
         Config.hooks.on_prompt_submit = nil

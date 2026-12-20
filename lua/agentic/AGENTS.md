@@ -187,6 +187,7 @@ ask often.
   `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"keeps a retained pathless diff path when empty locations clear"`,
   `::"keeps rawInput target independent of diff and locations"`,
+  `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,
@@ -200,20 +201,30 @@ ask often.
   target, path collections, and the chat-history record, so cancelled metadata
   cannot survive in handoff history. Permission-origin tool updates for a
   pending request are skipped before message rendering, so rejected duplicate
-  diffs never paint visible rows. Regressions:
+  diffs never paint visible rows. Permission rejection classification reads the
+  chosen option's `kind`, never literal option IDs. Regressions:
   `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`,
   `lua/agentic/session_manager.test.lua::"restores provider state when rejecting duplicate permission metadata"`,
   `lua/agentic/session_manager.test.lua::"skips duplicate permission updates before rendering"`,
+  `lua/agentic/session_manager.test.lua::"classifies rejection by option kind, not option id"`,
   `lua/agentic/acp/acp_client.test.lua::"marks permission tool-call updates as permission-origin"`,
   and
   `lua/agentic/ui/permission_manager.test.lua::"reports pending requests by tool call id"`.
-- Cleanup targets the instance actually displayed for a request, not the latest
-  or rendered path. Completion hooks are idempotent per tool call and path
-  across repeated terminal updates. Regressions:
+- Cleanup targets every accepted or displayed instance for a request, not the
+  latest or rendered path. Retiring a preview clears its displayed record so it
+  cannot be copied into accepted paths later. Completion hooks are idempotent
+  per tool call and path across repeated terminal updates. Hook payloads are
+  resolved inside the scheduled callback and revalidate the path-to-buffer
+  binding then; a buffer repurposed since completion is passed as nil. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"retains every accepted path for completion cleanup"`,
   `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
   `lua/agentic/session_manager.test.lua::"cleans latest suggestion path after retargeting without a displayed preview"`,
   `lua/agentic/session_manager.test.lua::"cleans accepted suggestion path after retargeting"`,
+  `lua/agentic/session_manager.test.lua::"cleans all accepted and displayed suggestion paths"`,
+  `lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
+  `lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,
   and
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`.
   Hook dispatch is recorded as delivery before the scheduled callback runs; a

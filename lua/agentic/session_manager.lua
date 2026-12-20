@@ -67,6 +67,25 @@ local function title_from_prompt(prompt)
     return title
 end
 
+--- @param request agentic.acp.RequestPermission
+--- @param option_id string|nil
+--- @return boolean is_rejection
+local function option_is_rejection(request, option_id)
+    if option_id == nil then
+        return true
+    end
+    local options = request and request.options
+    if type(options) == "table" then
+        for _, option in ipairs(options) do
+            if option and option.optionId == option_id then
+                return option.kind == "reject_once"
+                    or option.kind == "reject_always"
+            end
+        end
+    end
+    return option_id == "reject_once" or option_id == "reject_always"
+end
+
 --- @param agent agentic.acp.ACPClient
 --- @param provider_name agentic.UserConfig.ProviderName
 --- @param on_new_session fun(session: agentic.SessionManager)
@@ -511,11 +530,11 @@ function SessionManager:_on_tool_call_update(
                 tool_call_update.tool_call_id
             )
         or nil
-    local accepted_path = self.diff_coordinator.get_accepted_path
-            and self.diff_coordinator:get_accepted_path(
+    local accepted_paths = self.diff_coordinator.get_accepted_paths
+            and self.diff_coordinator:get_accepted_paths(
                 tool_call_update.tool_call_id
             )
-        or nil
+        or {}
     local is_terminal = tool_call_update.status == "completed"
         or tool_call_update.status == "failed"
     if is_terminal then
@@ -532,30 +551,43 @@ function SessionManager:_on_tool_call_update(
         and tracker.kind
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
     then
-        local path = accepted_path or displayed_path
-        if
-            not path
-            and type(tracker.latest_file_path) == "string"
-            and tracker.latest_file_path ~= ""
-        then
-            path = tracker.latest_file_path
+        local cleanup_paths = {}
+        local seen_paths = {}
+        local function add_cleanup_path(path)
+            if type(path) == "string" and path ~= "" then
+                local key = FileSystem.to_absolute_path(path)
+                if not seen_paths[key] then
+                    seen_paths[key] = true
+                    cleanup_paths[#cleanup_paths + 1] = path
+                end
+            end
         end
-        if
-            not path
-            and tracker.latest_diffs
-            and tracker.latest_diffs[1]
-            and type(tracker.latest_diffs[1].path) == "string"
-            and tracker.latest_diffs[1].path ~= ""
-        then
-            path = tracker.latest_diffs[1].path
+        for _, path in ipairs(accepted_paths) do
+            add_cleanup_path(path)
         end
-        if not path then
-            path = ToolCallDiff.resolve_path(
-                tracker.diffs and tracker.diffs[1],
-                tracker
-            )
+        add_cleanup_path(displayed_path)
+        if #cleanup_paths == 0 then
+            if
+                type(tracker.latest_file_path) == "string"
+                and tracker.latest_file_path ~= ""
+            then
+                add_cleanup_path(tracker.latest_file_path)
+            elseif
+                tracker.latest_diffs
+                and tracker.latest_diffs[1]
+                and type(tracker.latest_diffs[1].path) == "string"
+            then
+                add_cleanup_path(tracker.latest_diffs[1].path)
+            else
+                add_cleanup_path(
+                    ToolCallDiff.resolve_path(
+                        tracker.diffs and tracker.diffs[1],
+                        tracker
+                    )
+                )
+            end
         end
-        if path then
+        for _, path in ipairs(cleanup_paths) do
             DiffPreview.cleanup_suggestion_buffer(
                 path,
                 self.diff_coordinator.diff_state,
@@ -564,8 +596,8 @@ function SessionManager:_on_tool_call_update(
         end
     end
 
-    if is_terminal and self.diff_coordinator.forget_accepted_path then
-        self.diff_coordinator:forget_accepted_path(
+    if is_terminal and self.diff_coordinator.forget_accepted_paths then
+        self.diff_coordinator:forget_accepted_paths(
             tool_call_update.tool_call_id
         )
     end
@@ -604,20 +636,34 @@ function SessionManager:_on_tool_call_update(
                     local abs_path = FileSystem.to_absolute_path(path)
                     if not delivered[abs_path] then
                         delivered[abs_path] = true
-                        local raw_bufnr = vim.fn.bufnr(abs_path)
-                        local is_loaded = raw_bufnr ~= -1
-                            and vim.api.nvim_buf_is_loaded(raw_bufnr)
-                        --- @type number|nil
-                        local bufnr = is_loaded and raw_bufnr or nil
-                        --- @type agentic.UserConfig.FileEditData
-                        local hook_data = {
-                            filepath = abs_path,
-                            session_id = self.session_id,
-                            session_key = self.session_key,
-                            tab_page_id = self.widget:get_visible_tab_id(),
-                            bufnr = bufnr,
-                        }
-                        Hooks.invoke("on_file_edit", hook_data)
+                        Hooks.invoke("on_file_edit", function()
+                            local raw_bufnr = vim.fn.bufnr(abs_path)
+                            local binding_matches = false
+                            if
+                                raw_bufnr ~= -1
+                                and vim.api.nvim_buf_is_valid(raw_bufnr)
+                            then
+                                local buf_name =
+                                    vim.api.nvim_buf_get_name(raw_bufnr)
+                                binding_matches = buf_name ~= ""
+                                    and FileSystem.to_absolute_path(
+                                            buf_name
+                                        )
+                                        == abs_path
+                            end
+                            local is_loaded = binding_matches
+                                and vim.api.nvim_buf_is_loaded(raw_bufnr)
+                            --- @type number|nil
+                            local bufnr = is_loaded and raw_bufnr or nil
+                            --- @type agentic.UserConfig.FileEditData
+                            return {
+                                filepath = abs_path,
+                                session_id = self.session_id,
+                                session_key = self.session_key,
+                                tab_page_id = self.widget:get_visible_tab_id(),
+                                bufnr = bufnr,
+                            }
+                        end)
                     end
                 end
             end
@@ -929,8 +975,7 @@ function SessionManager:_build_handlers(is_replaying)
             local function wrapped_callback(option_id)
                 callback(option_id)
 
-                local is_rejection = option_id == "reject_once"
-                    or option_id == "reject_always"
+                local is_rejection = option_is_rejection(request, option_id)
                 self.diff_coordinator:clear(
                     request.toolCall.toolCallId,
                     is_rejection
