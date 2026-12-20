@@ -1703,6 +1703,62 @@ describe("agentic.ui.MessageWriter", function()
             )
         end)
 
+        it("retargets latest paths on a location-only update", function()
+            read_stub:returns({ "old" })
+            local ToolCallDiff = require("agentic.ui.tool_call_diff")
+            writer:write_tool_call_block({
+                tool_call_id = "location-only",
+                status = "in_progress",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            })
+
+            writer:update_tool_call_block({
+                tool_call_id = "location-only",
+                status = "completed",
+                file_path = "/two.lua",
+            })
+
+            local tracker = writer.tool_call_blocks["location-only"]
+            assert.same({
+                { path = "/one.lua", old = { "old" }, new = { "new" } },
+            }, tracker.diffs)
+            assert.equal("/one.lua", tracker.file_path)
+            assert.equal("/two.lua", tracker.latest_file_path)
+            assert.same({ "/two.lua" }, tracker.latest_paths)
+            assert.same(
+                { { path = "/two.lua", old = { "old" }, new = { "new" } } },
+                tracker.latest_diffs
+            )
+            assert.same(
+                { "/two.lua" },
+                ToolCallDiff.resolve_latest_paths(tracker)
+            )
+        end)
+
+        it("resolves all location paths when diffs are absent", function()
+            read_stub:returns({ "old" })
+            local ToolCallDiff = require("agentic.ui.tool_call_diff")
+            writer:write_tool_call_block({
+                tool_call_id = "locations-only",
+                status = "in_progress",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                file_paths = { "/one.lua", "/two.lua" },
+            })
+
+            local tracker = writer.tool_call_blocks["locations-only"]
+            assert.same(
+                { "/one.lua", "/two.lua" },
+                ToolCallDiff.resolve_latest_paths(tracker)
+            )
+        end)
+
         it("replaces latest diffs without deep-merging list entries", function()
             read_stub:returns({ "old" })
             writer:write_tool_call_block({
@@ -1777,6 +1833,7 @@ describe("agentic.ui.MessageWriter", function()
                     { path = "/two.lua", old = { "x" }, new = { "y" } },
                 }, tracker.latest_diffs)
                 assert.equal("/two.lua", tracker.latest_file_path)
+                assert.same({}, tracker.latest_paths)
             end
         )
     end)

@@ -215,6 +215,29 @@ describe("DiffSplitView", function()
             assert.is_nil(diff_state.split_state)
         end)
 
+        it("preserves a meaningful trailing blank line", function()
+            stub_file_content({ "a", "tail" })
+            local ok = show_split({
+                file_path = test_file_path,
+                diff = {
+                    old = { "a", "" },
+                    new = { "b", "", "" },
+                },
+                get_winid = function()
+                    return vim.api.nvim_get_current_win()
+                end,
+            })
+            assert.is_true(ok)
+            local abs_path = FileSystem.to_absolute_path(test_file_path)
+            local split = diff_state.split_state[abs_path]
+            assert.is_not_nil(split)
+            if split then
+                local lines =
+                    vim.api.nvim_buf_get_lines(split.new_bufnr, 0, -1, false)
+                assert.same({ "b", "", "tail" }, lines)
+            end
+        end)
+
         it("appends a same-file diff into the existing split", function()
             stub_file_content({ "local x = 1", "print(x)", "" })
             local first_ok = show_split({

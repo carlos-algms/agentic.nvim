@@ -57,7 +57,8 @@ Phase 3: terminal update
 ## Design rules
 
 - Updates patch scalar fields but replace `content` and `locations`
-  collections wholesale.
+  collections wholesale. Keep every path from `locations` in `file_paths`; never
+  reduce the collection to its first entry when hooks need all touched files.
 - Normalize collection replacement explicitly: present `content` with no diff
   blocks emits an empty diff list; omitted `content` emits no diff field. Empty
   lists still allow independent `rawInput` diff and body fallbacks; structured
@@ -66,17 +67,25 @@ Phase 3: terminal update
   consumers (hooks, completion) read the latest state, not the frozen render
   snapshot. Keep resolved latest paths separately from the diff list so an
   explicit clear without replacement paths still notifies every prior file.
+  Permission previews and hooks read latest provider state, not the frozen
+  render snapshot; a location-only update retargets latest diffs and paths.
   History records use latest provider data for their rendered fields so
   provider handoff replays the final state; replay itself preserves supplied
-  latest metadata and renders supplied rendered fields. Regressions:
+  latest metadata, renders supplied rendered fields, and must not dispatch
+  inherited hooks. Provider handoff strips latest provider hook fields from
+  copied tool calls. Regressions:
   `lua/agentic/acp/acp_client.test.lua::"emits empty diffs when content replaces diffs with none"`,
   `lua/agentic/acp/acp_client.test.lua::"uses rawInput diff when content has no diff entries"`,
   `lua/agentic/acp/acp_client.test.lua::"uses rawInput body when content has no diffs"`,
+  `lua/agentic/acp/acp_client.test.lua::"keeps all location paths for hooks"`,
   `lua/agentic/ui/message_writer.test.lua::"replaces latest diffs with an explicit empty list"`,
+  `::"retargets latest paths on a location-only update"`,
+  `::"resolves all location paths when diffs are absent"`,
   `::"keeps all latest paths when a clear omits paths"`,
   `::"keeps supplied latest metadata and rendered fields on replay"`,
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
+  `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,
   and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
 - Body accumulates across changed body updates.
 - Range extmark in `NS_TOOL_BLOCKS` is the block position source of truth.

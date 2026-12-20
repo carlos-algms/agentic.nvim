@@ -2540,6 +2540,27 @@ describe("ACPClient", function()
             assert.same({ "List files" }, message.body)
         end)
 
+        it("keeps all location paths for hooks", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                locations = {
+                    { path = "/tmp/first.lua" },
+                    { path = "/tmp/second.lua" },
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal("/tmp/first.lua", message.file_path)
+            assert.same(
+                { "/tmp/first.lua", "/tmp/second.lua" },
+                message.file_paths
+            )
+        end)
+
         it("omits diffs when content is absent", function()
             local client = create_ready_client()
 

@@ -134,13 +134,19 @@ clear thinking state first or the next thought extends the wrong extmark.
   field keeps the prior latest value. A partial-merge freeze preserves only
   values that were already set, so a later resolved value replaces a missing
   one. Keep resolved latest paths separately from the diff list so clearing
-  diffs without replacement paths still notifies every prior file. History
-  records use latest provider data for their rendered fields so provider
-  handoff replays the final state; replay itself preserves supplied latest
-  metadata and renders supplied rendered fields. Regressions:
+  diffs without replacement paths still notifies every prior file; preserve all
+  provider `locations` paths in `file_paths`. Permission previews and hooks read
+  latest provider state, not the frozen render snapshot; a location-only update
+  retargets latest diffs and replaces latest paths. History records use latest
+  provider data for their rendered fields so provider handoff replays the final
+  state; replay itself preserves supplied latest metadata, renders supplied
+  rendered fields, and clears latest hook paths so replayed IDs never dispatch
+  inherited hooks. Regressions:
   `lua/agentic/ui/message_writer.test.lua::"keeps rendered diffs after an update carries new diffs"`,
   `::"keeps latest provider data when an update omits it"`,
   `::"replaces latest diffs with an explicit empty list"`,
+  `::"retargets latest paths on a location-only update"`,
+  `::"resolves all location paths when diffs are absent"`,
   `::"keeps all latest paths when a clear omits paths"`,
   `::"keeps supplied latest metadata and rendered fields on replay"`,
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,

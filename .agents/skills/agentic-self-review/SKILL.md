@@ -60,6 +60,20 @@ for every changed file.
     gave for free (`'wrap'`, fold level, `'scrolloff'`, conceal, syntax) and
     prove the new one matches. Any loss is a tradeoff: stop and ask the user
     before implementing it
+12. **All access paths.** For shared state or a shared buffer with an owner,
+    enumerate every path that reads, mutates, or clears it (first diff vs
+    append, suggestion vs existing file, split vs inline, clear vs cleanup,
+    preview vs hooks). Guard each path; an ownership check on one branch is not
+    enough. Compare identity keys only after canonicalizing them with the same
+    helper used to store or tear down the state
+13. **Latest vs rendered.** Permission previews, hooks, and handoff are side
+    effects: check they read latest provider state and complete path
+    collections, not the frozen render snapshot. A location-only update, an
+    empty collection, or a replayed/copied tool-call ID is a boundary case
+14. **Layout and boundary parity.** When both inline and split layouts
+    implement a feature, check both. Test empty results, meaningful trailing
+    blank lines, one-shot normalization, and duplicate path spellings; they are
+    where regressions survive
 
 ## Output
 

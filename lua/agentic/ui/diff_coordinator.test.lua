@@ -138,6 +138,38 @@ describe("agentic.ui.DiffCoordinator", function()
             assert.is_true(state1 ~= state2)
         end)
 
+        it(
+            "previews latest provider state instead of frozen render data",
+            function()
+                local block = edit_block()
+                block.file_path = "/tmp/rendered.lua"
+                block.diffs = {
+                    {
+                        path = "/tmp/rendered.lua",
+                        old = { "old" },
+                        new = { "new" },
+                    },
+                }
+                block.latest_file_path = "/tmp/latest.lua"
+                block.latest_diffs = {
+                    {
+                        path = "/tmp/latest.lua",
+                        old = { "a" },
+                        new = { "b" },
+                    },
+                }
+                block.latest_paths = { "/tmp/latest.lua" }
+                local c = make_coordinator({ t1 = block })
+
+                c:show("t1")
+
+                assert.spy(show_diff_stub).was.called(1)
+                local opts = show_diff_stub.calls[1][1]
+                assert.equal("/tmp/latest.lua", opts.file_path)
+                assert.equal("/tmp/latest.lua", opts.diff.path)
+            end
+        )
+
         it("does nothing for a non-edit tracker", function()
             local block = edit_block()
             block.kind = "read"
@@ -494,13 +526,13 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
             -1,
             { details = true }
         )
-        local virt_line_marks = 0
+        local virt_line_count = 0
         for _, mark in ipairs(marks) do
             if mark[4].virt_lines then
-                virt_line_marks = virt_line_marks + 1
+                virt_line_count = virt_line_count + #mark[4].virt_lines
             end
         end
-        assert.equal(2, virt_line_marks)
+        assert.equal(2, virt_line_count)
     end)
 
     it("previews only the first file's diffs in split layout", function()

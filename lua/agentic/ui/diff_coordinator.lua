@@ -9,6 +9,8 @@ local ToolCallDiff = require("agentic.ui.tool_call_diff")
 --- @field preview_bufnr? integer
 --- @field preview_winid? integer Window the diff was painted in
 --- @field preview_tool_call_id? string Tool call owning the inline preview
+--- @field preview_lines? string[] Virtual content after composed inline diffs
+--- @field preview_path? string Absolute path for the active inline preview
 --- @field split_state? table<string, agentic.ui.DiffSplitView.State>
 
 --- Coordinates edit-diff previews for one session.
@@ -65,7 +67,13 @@ function DiffCoordinator:show(tool_call_id)
         return
     end
 
-    local file_path, diffs = ToolCallDiff.first_path_group(tracker)
+    local preview_tracker = {
+        tool_call_id = tracker.tool_call_id,
+        diffs = tracker.latest_diffs or tracker.diffs,
+        file_path = tracker.latest_file_path or tracker.file_path,
+        file_paths = tracker.file_paths,
+    }
+    local file_path, diffs = ToolCallDiff.first_path_group(preview_tracker)
     if not file_path then
         return
     end

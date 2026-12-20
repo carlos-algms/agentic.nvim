@@ -346,6 +346,25 @@ describe("agentic.ProviderSwitcher", function()
         assert.same({ "draft prompt", "second line" }, target_input)
     end)
 
+    it("strips inherited hook state from copied tool calls", function()
+        local stored = source.chat_history.messages[2] ---@type table
+        stored.latest_diffs = {
+            { path = "/tmp/old.lua", old = { "a" }, new = { "b" } },
+        }
+        stored.latest_file_path = "/tmp/old.lua"
+        stored.latest_paths = { "/tmp/old.lua", "/tmp/other.lua" }
+        stored.file_paths = { "/tmp/old.lua" }
+
+        switch_provider()
+        replacement_opts.prepare(source, target)
+
+        local copied = target.chat_history.messages[2] ---@type table
+        assert.is_nil(copied.latest_diffs)
+        assert.is_nil(copied.latest_file_path)
+        assert.is_nil(copied.latest_paths)
+        assert.is_nil(copied.file_paths)
+    end)
+
     it("does not transfer prior-provider or manager-owned state", function()
         local target_options = target.config_options
         local target_state = target.session_state

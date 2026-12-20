@@ -650,10 +650,22 @@ function ACPClient:__build_tool_call_message(update)
         message.file_path = raw_input.file_path or raw_input.filePath
     end
 
-    if not message.file_path and type(update.locations) == "table" then
-        local first_location = update.locations[1]
-        if first_location and first_location.path then
-            message.file_path = first_location.path
+    if type(update.locations) == "table" then
+        local location_paths = {}
+        for _, location in ipairs(update.locations) do
+            if
+                location
+                and type(location.path) == "string"
+                and location.path ~= ""
+            then
+                location_paths[#location_paths + 1] = location.path
+            end
+        end
+        if #location_paths > 0 then
+            message.file_paths = location_paths
+            if not message.file_path then
+                message.file_path = location_paths[1]
+            end
         end
     end
 

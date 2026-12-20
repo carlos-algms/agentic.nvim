@@ -383,14 +383,13 @@ end
 
 --- Apply one diff entry to source lines, replacing all or the first match.
 --- @param source_lines string[]
---- @param old_lines string[]|nil
---- @param new_lines string[]|nil
+--- @param old_lines string[] Old text, already normalized by the caller
+--- @param new_lines string[] New text, already normalized by the caller
 --- @param replace_all boolean|nil
 --- @return string[]|nil modified_lines
 function M.apply_diff(source_lines, old_lines, new_lines, replace_all)
-    local old = M.normalize_to_lines(old_lines)
-    local new = M.normalize_to_lines(new_lines)
-    local blocks = M.match_or_substring_fallback(source_lines, old, new)
+    local blocks =
+        M.match_or_substring_fallback(source_lines, old_lines, new_lines)
     if not blocks or #blocks == 0 then
         return nil
     end
@@ -529,6 +528,19 @@ function M.resolve_paths(tracker)
     local paths = {}
     for _, group in ipairs(group_diffs_by_path(tracker)) do
         paths[#paths + 1] = group.path
+    end
+
+    if #paths == 0 then
+        local seen = {}
+        for _, path in ipairs(tracker.file_paths or {}) do
+            if type(path) == "string" and path ~= "" then
+                local key = FileSystem.to_absolute_path(path)
+                if not seen[key] then
+                    seen[key] = true
+                    paths[#paths + 1] = path
+                end
+            end
+        end
     end
 
     if #paths == 0 then

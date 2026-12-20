@@ -33,22 +33,39 @@ Chat-buffer content, tool-call blocks, permissions: skill
   keep the preview already shown for that file; never fall back to a path that
   clears or replaces it. Regression:
   `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`.
-- Preview ownership is per tool call: append hunks only to the preview owned by
-  the same tool call; a later hunk from another request must leave the existing
-  preview untouched, not attach to or replace it. Ownership also gates terminal
-  clear and suggestion cleanup, and suggestion refresh before rewriting an
-  existing buffer. Regressions:
+- Preview ownership is per tool call and gates every path that reads, mutates,
+  or clears a shared preview buffer: first diff and append, suggestion and
+  existing-file previews, split and inline, clear and suggestion cleanup. An
+  ownership check on the append path alone is not enough. Compare paths after
+  canonicalizing with `FileSystem.to_absolute_path`; never compare raw provider
+  spellings or key a state map before normalizing it. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"does not append a later hunk to another tool call's split"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not append a later hunk to another tool call's inline preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not clear another tool call's preview on terminal cleanup"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's new-file suggestion on append"`,
+  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on a suggestion"`,
+  `lua/agentic/ui/diff_preview.test.lua::"rejects an aliased-path suggestion append from another tool call"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's preview when clear owner differs"`,
+  `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's suggestion when cleanup owner differs"`,
   and
-  `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's suggestion when cleanup owner differs"`.
-- New-file suggestions compose same-call diffs against the active suggestion
-  buffer; a later entry whose old text matches only the suggestion must update
-  it, not fail against the absent file. Regression:
-  `lua/agentic/ui/diff_preview.test.lua::"composes same-call diffs on a new-file suggestion"`.
+  `lua/agentic/ui/diff_preview.test.lua::"normalizes split path before ownership check"`.
+- Permission previews and hooks read latest provider state, not the frozen
+  render snapshot. A location-only update retargets latest paths and diffs;
+  all `locations` paths stay available for hooks. Regressions:
+  `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
+  `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
+  and
+  `lua/agentic/ui/message_writer.test.lua::"resolves all location paths when diffs are absent"`.
+- Inline and split layouts compose same-file diffs: each later entry may depend
+  on text introduced by an earlier entry. New-file suggestions compose against
+  the active suggestion buffer; an empty composed result stays valid and
+  read-only. Normalize diff text once, in the caller or the helper, never both.
+  Regressions:
+  `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
+  `lua/agentic/ui/diff_preview.test.lua::"composes same-call diffs on a new-file suggestion"`,
+  `lua/agentic/ui/diff_preview.test.lua::"renders an empty composed suggestion as read-only"`,
+  and
+  `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`.
 
 ## Window and layout hard rules
 

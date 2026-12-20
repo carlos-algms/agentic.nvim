@@ -53,6 +53,7 @@ local TITLE_FENCE = "`````"
 --- @field latest_diffs? agentic.ui.MessageWriter.ToolCallDiff[] Latest provider diffs; hooks and history use this
 --- @field latest_file_path? string Latest provider file path; hooks and history use this
 --- @field latest_paths? string[] Latest resolved provider paths; hooks use this
+--- @field file_paths? string[] Provider location paths when content diffs are absent
 --- @field has_fold? boolean
 --- @field permission? agentic.ui.MessageWriter.PermissionState
 --- @field rendered_button_count? integer Rendered button-row count; lags `permission` state until the next `repaint_status_row`.
@@ -433,7 +434,8 @@ function MessageWriter:_apply_scroll(bufnr)
 end
 
 --- @param tool_call_block agentic.ui.MessageWriter.ToolCallBlock
-function MessageWriter:write_tool_call_block(tool_call_block)
+--- @param is_replay boolean|nil Replaying saved history, not a live provider call
+function MessageWriter:write_tool_call_block(tool_call_block, is_replay)
     tool_call_block.kind = tool_call_block.kind or "other"
     tool_call_block.argument = tool_call_block.argument or "Pending"
     tool_call_block.status = tool_call_block.status or "pending"
@@ -443,11 +445,14 @@ function MessageWriter:write_tool_call_block(tool_call_block)
     if tool_call_block.latest_file_path == nil then
         tool_call_block.latest_file_path = tool_call_block.file_path
     end
-    if tool_call_block.latest_paths == nil then
+    if is_replay then
+        tool_call_block.latest_paths = {}
+    elseif tool_call_block.latest_paths == nil then
         tool_call_block.latest_paths = ToolCallDiff.resolve_paths({
             tool_call_id = tool_call_block.tool_call_id,
             diffs = tool_call_block.latest_diffs,
             file_path = tool_call_block.latest_file_path,
+            file_paths = tool_call_block.file_paths,
         })
     end
 
@@ -551,14 +556,23 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     if previous_latest_file_path == nil then
         previous_latest_file_path = tracker.file_path
     end
+    local previous_file_paths = tracker.file_paths
     local incoming_diffs = tool_call_block.diffs
     local incoming_file_path = tool_call_block.file_path
+    local incoming_file_paths = tool_call_block.file_paths
     local has_incoming_diff_paths = incoming_diffs ~= nil
         and #incoming_diffs > 0
     local has_incoming_file_path = type(incoming_file_path) == "string"
         and incoming_file_path ~= ""
+    local has_incoming_file_paths = incoming_file_paths ~= nil
+        and #incoming_file_paths > 0
 
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
+    if has_incoming_file_paths then
+        tracker.file_paths = incoming_file_paths
+    else
+        tracker.file_paths = previous_file_paths
+    end
 
     -- Latest provider data drives hooks and history; rendered data stays
     -- frozen once shown for previews and clears. Collection fields replace
@@ -573,17 +587,37 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     else
         tracker.latest_file_path = previous_latest_file_path
     end
-    if has_incoming_diff_paths or has_incoming_file_path then
+    if has_incoming_file_path and not has_incoming_diff_paths then
+        local retargeted = {}
+        for i, diff in ipairs(tracker.latest_diffs or {}) do
+            local copy = vim.deepcopy(diff)
+            copy.path = incoming_file_path
+            retargeted[i] = copy
+        end
+        if #retargeted > 0 then
+            tracker.latest_diffs = retargeted
+        end
+    end
+    if has_incoming_diff_paths then
         tracker.latest_paths = ToolCallDiff.resolve_paths({
             tool_call_id = tracker.tool_call_id,
             diffs = tracker.latest_diffs,
             file_path = tracker.latest_file_path,
+            file_paths = tracker.file_paths,
         })
+    elseif has_incoming_file_paths then
+        tracker.latest_paths = ToolCallDiff.resolve_paths({
+            tool_call_id = tracker.tool_call_id,
+            file_paths = incoming_file_paths,
+        })
+    elseif has_incoming_file_path then
+        tracker.latest_paths = { incoming_file_path }
     elseif tracker.latest_paths == nil then
         tracker.latest_paths = ToolCallDiff.resolve_paths({
             tool_call_id = tracker.tool_call_id,
             diffs = previous_latest_diffs,
             file_path = previous_latest_file_path,
+            file_paths = previous_file_paths,
         })
     end
     if already_has_diff then
@@ -1186,7 +1220,7 @@ function MessageWriter:replay_history_messages(messages)
                 self:_set_thinking_extmark(start_line, end_line)
             end
         elseif msg.type == "tool_call" then
-            self:write_tool_call_block(msg)
+            self:write_tool_call_block(msg, true)
         end
     end
 

@@ -155,6 +155,25 @@ ask often.
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
   and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
+- Permission previews and hooks read latest provider state, not frozen render
+  data. A location-only update retargets latest diffs and paths; preserve every
+  path from provider collection fields (`locations`) for hooks. Replay blocks
+  must not dispatch inherited hooks, and provider handoff strips latest provider
+  hook fields from copied tool calls. Regressions:
+  `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
+  `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
+  `lua/agentic/ui/message_writer.test.lua::"resolves all location paths when diffs are absent"`,
+  `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,
+  and `lua/agentic/ui/message_writer.test.lua::"keeps supplied latest metadata and rendered fields on replay"`.
+- Shared preview state is keyed by canonical path and owned per tool call.
+  Gate every access path, not only append; compare paths after canonicalizing.
+  Inline and split layout behavior must match when both implement a preview
+  feature. Regressions:
+  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on a suggestion"`,
+  `lua/agentic/ui/diff_preview.test.lua::"rejects an aliased-path suggestion append from another tool call"`,
+  `lua/agentic/ui/diff_preview.test.lua::"normalizes split path before ownership check"`,
+  `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
+  and `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`.
 
 ## Banned calls
 
