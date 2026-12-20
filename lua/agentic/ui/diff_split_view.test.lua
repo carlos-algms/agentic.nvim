@@ -319,6 +319,67 @@ describe("DiffSplitView", function()
         )
 
         it(
+            "marks a split incomplete when an appended diff cannot match and clears it on a later match",
+            function()
+                stub_file_content({ "local x = 1", "print(x)", "" })
+                local first_ok = show_split({
+                    file_path = test_file_path,
+                    diff = {
+                        old = { "local x = 1" },
+                        new = { "local x = 2" },
+                    },
+                    tool_call_id = "t1",
+                    get_winid = function()
+                        return vim.api.nvim_get_current_win()
+                    end,
+                })
+                assert.is_true(first_ok)
+                local abs_path = FileSystem.to_absolute_path(test_file_path)
+                local split = diff_state.split_state[abs_path]
+
+                local failed_ok, retired, incomplete = show_split({
+                    file_path = test_file_path,
+                    diff = {
+                        old = { "missing" },
+                        new = { "replacement" },
+                    },
+                    append = true,
+                    tool_call_id = "t1",
+                    get_winid = function()
+                        return vim.api.nvim_get_current_win()
+                    end,
+                })
+
+                assert.is_false(failed_ok)
+                assert.is_nil(retired)
+                assert.is_true(incomplete)
+                assert.is_true(split.incomplete)
+
+                local second_ok, second_retired, second_incomplete =
+                    show_split({
+                        file_path = test_file_path,
+                        diff = {
+                            old = { "local x = 2" },
+                            new = { "local x = 4" },
+                        },
+                        append = true,
+                        tool_call_id = "t1",
+                        get_winid = function()
+                            return vim.api.nvim_get_current_win()
+                        end,
+                    })
+
+                assert.is_true(second_ok)
+                assert.is_nil(second_retired)
+                assert.is_nil(second_incomplete)
+                assert.is_nil(split.incomplete)
+                local lines =
+                    vim.api.nvim_buf_get_lines(split.new_bufnr, 0, -1, false)
+                assert.same({ "local x = 4", "print(x)", "" }, lines)
+            end
+        )
+
+        it(
             "retires a split when an appended diff restores original lines",
             function()
                 stub_file_content({ "a" })

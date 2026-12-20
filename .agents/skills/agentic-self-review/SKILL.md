@@ -84,8 +84,12 @@ for every changed file.
     blank lines, one-shot normalization, and duplicate path spellings; they are
     where regressions survive. Derived line arrays must not be normalized again
     and a successful no-change composition retires the preview instead of
-    falling back to a failed match, in every layout. A retirement is a handled
-    outcome distinct from failure, so no fallback renders a false edit. A
+    falling back to a failed match, in every layout. A failed same-file append
+    keeps the preview already shown for that file, never clears it or falls
+    back to a path that replaces it; a split left showing an earlier prefix
+    carries an explicit incomplete outcome so callers stop applying later hunks
+    instead of treating the partial preview as success. A retirement is a
+    handled outcome distinct from failure, so no fallback renders a false edit. A
     foreign-owned preview is never reported as displayed or allowed to fall
     through to another layout, and refusal warns with owner and requester IDs.
     Retiring a preview clears its displayed record so it is not later stored as
@@ -111,8 +115,9 @@ for every changed file.
     permission-origin updates are skipped before message rendering, not painted
     then rolled back. Hook payloads resolve editor state in the scheduled
     callback, but entity identity is captured before scheduling: the edit hook
-    captures its bound loaded buffer and only revalidates that handle in the
-    callback, never resolving a replacement buffer loaded later at the same
+    captures its bound loaded buffer, then the callback revalidates that
+    captured handle and its path binding, passing nil when the binding no longer
+    holds and never resolving a replacement buffer loaded later at the same
     path. Stable request/session identity is also captured before scheduling.
     Hook dispatch is delivery success; callback retry belongs to the hook
 

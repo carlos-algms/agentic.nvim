@@ -101,7 +101,7 @@ function DiffCoordinator:show(tool_call_id)
 
     local last_action = nil
     for index, diff in ipairs(diffs) do
-        local ok, shown, retired = pcall(DiffPreview.show_diff, {
+        local ok, shown, retired, incomplete = pcall(DiffPreview.show_diff, {
             file_path = file_path,
             diff = diff,
             state = self.diff_state,
@@ -117,11 +117,14 @@ function DiffCoordinator:show(tool_call_id)
             )
         elseif retired then
             last_action = "retired"
+        elseif incomplete then
+            last_action = "incomplete"
+            break
         elseif shown then
             last_action = "shown"
         end
     end
-    if last_action == "shown" then
+    if last_action == "shown" or last_action == "incomplete" then
         self._displayed_paths[tool_call_id] = file_path
     elseif last_action == "retired" then
         self._displayed_paths[tool_call_id] = nil

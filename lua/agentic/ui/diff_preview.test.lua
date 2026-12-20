@@ -726,7 +726,7 @@ describe("diff_preview", function()
                 assert.is_not_nil(first_split)
                 local scratch_bufnr = first_split and first_split.new_bufnr
 
-                DiffPreview.show_diff({
+                local shown, retired, incomplete = DiffPreview.show_diff({
                     file_path = test_path,
                     diff = {
                         old = { "local x = 1" },
@@ -737,11 +737,15 @@ describe("diff_preview", function()
                     get_winid = get_winid_spy --[[@as function]],
                 })
 
+                assert.is_false(shown)
+                assert.is_nil(retired)
+                assert.is_true(incomplete)
                 local kept_split = state.split_state
                     and state.split_state[abs_path]
                 assert.is_not_nil(kept_split)
                 if kept_split then
                     assert.equal(scratch_bufnr, kept_split.new_bufnr)
+                    assert.is_true(kept_split.incomplete)
                     local lines = vim.api.nvim_buf_get_lines(
                         kept_split.new_bufnr,
                         0,

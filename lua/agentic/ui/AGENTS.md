@@ -31,8 +31,15 @@ Chat-buffer content, tool-call blocks, permissions: skill
   and `lua/agentic/ui/diff_coordinator.test.lua::"previews only the first file's diffs in split layout"`
 - Live previews are non-destructive on failure: a failed same-file append must
   keep the preview already shown for that file; never fall back to a path that
-  clears or replaces it. Regression:
-  `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`.
+  clears or replaces it. A split that keeps an earlier prefix after an append
+  cannot match is marked `incomplete` and reported as a distinct handled
+  outcome; callers must stop applying later hunks and keep its displayed path,
+  not treat the partial preview as success. A later successful append clears
+  the incomplete flag. Regressions:
+  `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`,
+  `lua/agentic/ui/diff_split_view.test.lua::"marks a split incomplete when an appended diff cannot match and clears it on a later match"`,
+  and
+  `lua/agentic/ui/diff_coordinator.test.lua::"stops and keeps the displayed path when an append is incomplete"`.
 - Preview ownership is per tool call and gates every path that reads, mutates,
   or clears a shared preview buffer: first diff and append, suggestion and
   existing-file previews, split and inline, clear and suggestion cleanup. An

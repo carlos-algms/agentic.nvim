@@ -32,7 +32,8 @@ through `vim.schedule`, and its return value is dropped. Its `data` may be a
 factory resolved inside the scheduled callback, so callers pass live editor
 state instead of stale pre-schedule values. Capture entity identity before
 scheduling, not only session identity: an edit hook captures its bound loaded
-buffer before scheduling and only revalidates that handle in the callback, never
+buffer before scheduling, then the callback revalidates that captured handle
+and its path binding, passing `nil` when the binding no longer holds and never
 resolving a replacement buffer loaded later at the same path. Regressions:
 `lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,
 `lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,

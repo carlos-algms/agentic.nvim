@@ -381,7 +381,8 @@ function M.show_diff(opts)
     end
 
     if Config.diff_preview.layout == "split" and opts.state then
-        local ok, success, retired = pcall(DiffSplitView.show_split_diff, opts)
+        local ok, success, retired, incomplete =
+            pcall(DiffSplitView.show_split_diff, opts)
         if not ok then
             Logger.notify(
                 "Split diff preview failed: " .. tostring(success),
@@ -391,6 +392,8 @@ function M.show_diff(opts)
             return true
         elseif retired then
             return false, true
+        elseif incomplete then
+            return false, nil, true
         end
         local split_state = opts.state.split_state
         local existing_split = split_state
@@ -404,9 +407,10 @@ function M.show_diff(opts)
         end
         if opts.append and existing_split then
             Logger.debug(
-                "show_diff: keeping existing split preview after append failure"
+                "show_diff: keeping incomplete split preview after append failure"
             )
-            return true
+            existing_split.incomplete = true
+            return false, nil, true
         end
         Logger.debug("show_diff: split view failed, falling back to inline")
     end

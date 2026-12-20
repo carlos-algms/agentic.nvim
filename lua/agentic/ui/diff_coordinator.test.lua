@@ -260,6 +260,32 @@ describe("agentic.ui.DiffCoordinator", function()
             )
         end)
 
+        it(
+            "stops and keeps the displayed path when an append is incomplete",
+            function()
+                local block = edit_block()
+                block.diffs = {
+                    { path = "/tmp/one.lua", old = { "a" }, new = { "b" } },
+                    { path = "/tmp/one.lua", old = { "c" }, new = { "d" } },
+                    { path = "/tmp/one.lua", old = { "e" }, new = { "f" } },
+                }
+                local attempts = 0
+                show_diff_stub:invokes(function()
+                    attempts = attempts + 1
+                    if attempts == 1 then
+                        return true
+                    end
+                    return false, nil, true
+                end)
+                local c = make_coordinator({ t1 = block })
+
+                c:show("t1")
+
+                assert.equal("/tmp/one.lua", c:get_displayed_path("t1"))
+                assert.spy(show_diff_stub).was.called(2)
+            end
+        )
+
         it("does nothing for an unknown tool_call_id", function()
             local c = make_coordinator({})
 

@@ -17,6 +17,7 @@ local M = {}
 --- @field file_path string Path to file being diffed
 --- @field close_original_win? boolean Close an isolation split during teardown
 --- @field tool_call_id? string Tool call that owns this split
+--- @field incomplete? boolean True when a later append could not be composed; scratch shows an earlier prefix
 
 --- Clean up any existing suggestion buffer for the given path to avoid E95
 --- @param suggestion_name string
@@ -283,6 +284,7 @@ local function update_existing_split(abs_path, modified_lines, diff_state)
     vim.bo[scratch_bufnr].modifiable = true
     vim.api.nvim_buf_set_lines(scratch_bufnr, 0, -1, false, modified_lines)
     vim.bo[scratch_bufnr].modifiable = false
+    existing_split.incomplete = nil
     return true
 end
 
@@ -322,6 +324,7 @@ end
 --- @param opts agentic.ui.DiffPreview.ShowOpts
 --- @return boolean success
 --- @return boolean|nil retired True when no-change composition closed the split
+--- @return boolean|nil incomplete True when append failed and the earlier split stays as a partial preview
 function M.show_split_diff(opts)
     if not opts.state then
         return false
@@ -383,6 +386,10 @@ function M.show_split_diff(opts)
             Logger.notify(
                 "show_split_diff: could not match diff in file, the agent will most likely fail and retry"
             )
+            if existing_split and opts.append then
+                existing_split.incomplete = true
+                return false, nil, true
+            end
             return false
         end
         modified_lines = reconstructed
