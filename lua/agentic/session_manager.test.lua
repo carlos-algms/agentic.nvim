@@ -1219,7 +1219,7 @@ describe("agentic.SessionManager", function()
                 .called_with("/tmp/owned.lua", session.diff_coordinator.diff_state)
         end)
 
-        it("cleans suggestion buffers for every diff path", function()
+        it("cleans only the first diff's suggestion buffer", function()
             local session = make_session({
                 ["tc-1"] = {
                     kind = "edit",
@@ -1245,61 +1245,40 @@ describe("agentic.SessionManager", function()
                 { tool_call_id = "tc-1", status = "completed" }
             )
 
-            assert.spy(cleanup_suggestion_buffer_stub).was.called(2)
+            assert.spy(cleanup_suggestion_buffer_stub).was.called(1)
             assert.equal(
                 "/tmp/first.lua",
                 cleanup_suggestion_buffer_stub.calls[1][1]
             )
-            assert.equal(
-                "/tmp/second.lua",
-                cleanup_suggestion_buffer_stub.calls[2][1]
-            )
         end)
 
         it("dedupes diff paths and skips empty fallbacks", function()
-            local session = make_session({
-                ["tc-1"] = {
-                    kind = "edit",
-                    status = "in_progress",
-                    file_path = "/tmp/fallback.lua",
-                    diffs = {
-                        {
-                            path = "/tmp/dup.lua",
-                            old = { "a" },
-                            new = { "b" },
-                        },
-                        {
-                            path = "/tmp/dup.lua",
-                            old = { "c" },
-                            new = { "d" },
-                        },
-                        {
-                            path = "",
-                            old = { "e" },
-                            new = { "f" },
-                        },
-                        {
-                            old = { "g" },
-                            new = { "h" },
-                        },
+            local paths = SessionManager._tool_call_paths({}, {
+                file_path = "/tmp/fallback.lua",
+                diffs = {
+                    {
+                        path = "/tmp/dup.lua",
+                        old = { "a" },
+                        new = { "b" },
+                    },
+                    {
+                        path = "/tmp/dup.lua",
+                        old = { "c" },
+                        new = { "d" },
+                    },
+                    {
+                        path = "",
+                        old = { "e" },
+                        new = { "f" },
+                    },
+                    {
+                        old = { "g" },
+                        new = { "h" },
                     },
                 },
             })
 
-            SessionManager._on_tool_call_update(
-                session,
-                { tool_call_id = "tc-1", status = "completed" }
-            )
-
-            assert.spy(cleanup_suggestion_buffer_stub).was.called(2)
-            assert.equal(
-                "/tmp/dup.lua",
-                cleanup_suggestion_buffer_stub.calls[1][1]
-            )
-            assert.equal(
-                "/tmp/fallback.lua",
-                cleanup_suggestion_buffer_stub.calls[2][1]
-            )
+            assert.same({ "/tmp/dup.lua", "/tmp/fallback.lua" }, paths)
         end)
 
         it("keeps the diff preview for in-progress updates", function()

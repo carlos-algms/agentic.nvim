@@ -463,8 +463,11 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
         and tracker.kind
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
     then
-        local paths = self:_tool_call_paths(tracker)
-        for _, path in ipairs(paths) do
+        local path = ToolCallDiff.resolve_path(
+            tracker.diffs and tracker.diffs[1],
+            tracker
+        )
+        if path then
             DiffPreview.cleanup_suggestion_buffer(
                 path,
                 self.diff_coordinator.diff_state

@@ -811,16 +811,12 @@ end
 --- Also skips known-special filetypes (EXCLUDED_FILETYPES: fugitive, oil,
 --- qf, ...) that never make a suitable destination for a foreign buffer.
 --- @param tabpage integer|nil Overrides the derived placement, for a caller holding a tabpage captured before an async boundary
---- @param filter (fun(winid: number): boolean)|nil Optional predicate a candidate window must satisfy
 --- @return number|nil winid
-function ChatWidget:find_first_non_widget_window(tabpage, filter)
+function ChatWidget:find_first_non_widget_window(tabpage)
     local other_wins = non_agentic_windows(tabpage or self:get_visible_tab_id())
     for _, winid in ipairs(other_wins) do
         local bufnr = vim.api.nvim_win_get_buf(winid)
-        if
-            not EXCLUDED_FILETYPES[vim.bo[bufnr].filetype]
-            and (not filter or filter(winid))
-        then
+        if not EXCLUDED_FILETYPES[vim.bo[bufnr].filetype] then
             return winid
         end
     end

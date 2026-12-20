@@ -248,60 +248,6 @@ describe("hunk_navigation", function()
             assert.equal(1, vim.api.nvim_win_get_cursor(foreign_win)[1])
         end)
 
-        it("uses a tracked non-primary preview window", function()
-            vim.cmd("tabnew")
-            local owner_win = vim.api.nvim_get_current_win()
-            vim.api.nvim_win_set_buf(owner_win, test_bufnr)
-            vim.api.nvim_win_set_cursor(owner_win, { 1, 0 })
-
-            vim.cmd("tabnew")
-            local foreign_win = vim.api.nvim_get_current_win()
-            vim.api.nvim_win_set_buf(foreign_win, test_bufnr)
-            vim.api.nvim_win_set_cursor(foreign_win, { 1, 0 })
-            add_hunk(test_bufnr, test_ns, 10)
-            local primary_bufnr = vim.api.nvim_create_buf(false, true)
-
-            HunkNavigation.navigate_next(test_bufnr, {
-                preview_bufnr = primary_bufnr,
-                preview_winid = foreign_win,
-                preview_bufnrs = {
-                    [primary_bufnr] = foreign_win,
-                    [test_bufnr] = owner_win,
-                },
-            })
-            local deleted =
-                pcall(vim.api.nvim_buf_delete, primary_bufnr, { force = true })
-            assert.is_true(deleted)
-
-            assert.equal(11, vim.api.nvim_win_get_cursor(owner_win)[1])
-            assert.equal(1, vim.api.nvim_win_get_cursor(foreign_win)[1])
-        end)
-
-        it(
-            "falls back to a same-tab window when the painted window shows another buffer",
-            function()
-                vim.cmd("tabnew")
-                local painted_win = vim.api.nvim_get_current_win()
-                local other_buf = vim.api.nvim_create_buf(false, true)
-                vim.api.nvim_win_set_buf(painted_win, other_buf)
-
-                vim.cmd("split")
-                local target_win = vim.api.nvim_get_current_win()
-                vim.api.nvim_win_set_buf(target_win, test_bufnr)
-                vim.api.nvim_win_set_cursor(target_win, { 1, 0 })
-                add_hunk(test_bufnr, test_ns, 10)
-
-                HunkNavigation.navigate_next(test_bufnr, {
-                    preview_bufnrs = { [test_bufnr] = painted_win },
-                })
-
-                assert.equal(11, vim.api.nvim_win_get_cursor(target_win)[1])
-                local deleted =
-                    pcall(vim.api.nvim_buf_delete, other_buf, { force = true })
-                assert.is_true(deleted)
-            end
-        )
-
         it(
             "does not navigate a buffer unowned by the provided state",
             function()
