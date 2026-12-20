@@ -71,40 +71,43 @@ function DiffCoordinator:show(tool_call_id)
         return
     end
 
-    local diff = tracker.diffs[1]
-    local file_path = self:_diff_path(tracker, diff)
+    local file_path, diffs = ToolCallDiff.first_path_group(tracker)
     if not file_path then
         return
     end
 
-    local ok, err = pcall(DiffPreview.show_diff, {
-        file_path = file_path,
-        diff = diff,
-        state = self.diff_state,
-        tabpage = tabpage,
-        get_winid = function(bufnr)
-            local winid = self._widget:find_first_non_widget_window()
-            if not winid then
-                return self._widget:open_editor_window(bufnr)
-            end
-            local set_ok, set_err =
-                pcall(vim.api.nvim_win_set_buf, winid, bufnr)
+    local function get_winid(bufnr)
+        local winid = self._widget:find_first_non_widget_window()
+        if not winid then
+            return self._widget:open_editor_window(bufnr)
+        end
+        local set_ok, set_err = pcall(vim.api.nvim_win_set_buf, winid, bufnr)
 
-            if not set_ok then
-                Logger.notify(
-                    "Failed to set buffer in window: " .. tostring(set_err),
-                    vim.log.levels.WARN
-                )
-                return nil
-            end
-            return winid
-        end,
-    })
-    if not ok then
-        Logger.notify(
-            "Failed to show diff preview: " .. tostring(err),
-            vim.log.levels.WARN
-        )
+        if not set_ok then
+            Logger.notify(
+                "Failed to set buffer in window: " .. tostring(set_err),
+                vim.log.levels.WARN
+            )
+            return nil
+        end
+        return winid
+    end
+
+    for index, diff in ipairs(diffs) do
+        local ok, err = pcall(DiffPreview.show_diff, {
+            file_path = file_path,
+            diff = diff,
+            state = self.diff_state,
+            tabpage = tabpage,
+            get_winid = get_winid,
+            append = index > 1,
+        })
+        if not ok then
+            Logger.notify(
+                "Failed to show diff preview: " .. tostring(err),
+                vim.log.levels.WARN
+            )
+        end
     end
 end
 

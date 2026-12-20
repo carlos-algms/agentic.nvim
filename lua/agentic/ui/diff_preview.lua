@@ -299,6 +299,7 @@ end
 --- @field get_winid fun(bufnr: number): number|nil Called when buffer is not already visible, should return a winid
 --- @field state? agentic.ui.DiffState
 --- @field tabpage? integer
+--- @field append? boolean Add another hunk of the same file without replacing earlier highlights
 
 --- @param opts agentic.ui.DiffPreview.ShowOpts
 function M.show_diff(opts)
@@ -378,8 +379,13 @@ function M.show_diff(opts)
         return
     end
 
-    retire_previous_inline_preview(opts.state, bufnr)
-    M.clear_diff(bufnr, nil, opts.state)
+    local appending = opts.append
+        and opts.state
+        and opts.state.preview_bufnr == bufnr
+    if not appending then
+        retire_previous_inline_preview(opts.state, bufnr)
+        M.clear_diff(bufnr, nil, opts.state)
+    end
 
     for _, block in ipairs(diff_blocks) do
         local old_count = #block.old_lines
@@ -448,7 +454,9 @@ function M.show_diff(opts)
         end
 
         -- Make buffer read-only to prevent edits while diff is visible
-        vim.b[bufnr]._agentic_prev_modifiable = vim.bo[bufnr].modifiable
+        if vim.b[bufnr]._agentic_prev_modifiable == nil then
+            vim.b[bufnr]._agentic_prev_modifiable = vim.bo[bufnr].modifiable
+        end
         vim.bo[bufnr].modifiable = false
 
         HunkNavigation.setup_keymaps(bufnr, opts.state)

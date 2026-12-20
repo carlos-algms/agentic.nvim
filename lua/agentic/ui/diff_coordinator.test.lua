@@ -157,26 +157,38 @@ describe("agentic.ui.DiffCoordinator", function()
             assert.spy(show_diff_stub).was.called(0)
         end)
 
-        it("shows only the first diff when a tool call has several", function()
+        it("merges same-file diffs into the first diff's preview", function()
             local block = edit_block()
             block.diffs = {
                 {
                     path = "/tmp/one.lua",
-                    old = { "one" },
-                    new = { "ONE" },
+                    old = { "first" },
+                    new = { "FIRST" },
                 },
                 {
                     path = "/tmp/two.lua",
-                    old = { "two" },
-                    new = { "TWO" },
+                    old = { "other" },
+                    new = { "OTHER" },
+                },
+                {
+                    path = "/tmp/one.lua",
+                    old = { "second" },
+                    new = { "SECOND" },
                 },
             }
             local c = make_coordinator({ t1 = block })
 
             c:show("t1")
 
-            assert.spy(show_diff_stub).was.called(1)
-            assert.equal("/tmp/one.lua", show_diff_stub.calls[1][1].file_path)
+            assert.spy(show_diff_stub).was.called(2)
+            local first = show_diff_stub.calls[1][1]
+            local second = show_diff_stub.calls[2][1]
+            assert.equal("/tmp/one.lua", first.file_path)
+            assert.equal("/tmp/one.lua", second.file_path)
+            assert.equal("first", first.diff.old[1])
+            assert.equal("second", second.diff.old[1])
+            assert.is_false(first.append)
+            assert.is_true(second.append)
         end)
 
         it("does nothing for an unknown tool_call_id", function()
@@ -386,7 +398,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         end
     end)
 
-    it("previews only the first diff in one tool call", function()
+    it("merges same-file diffs for the first path only", function()
         local second_path = vim.fn.tempname() .. ".lua"
         vim.fn.writefile(FILE_LINES, second_path)
         widget:show({ focus_prompt = false })
@@ -401,6 +413,10 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
                 old = { "print(x)" },
                 new = { "print(x + 2)" },
             },
+            {
+                old = { "local x = 1" },
+                new = { "local x = 2" },
+            },
         }
 
         coordinator:show("t1")
@@ -408,6 +424,20 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         local first_bufnr = vim.fn.bufnr(FileSystem.to_absolute_path(file_path))
         assert.equal(first_bufnr, armed_bufnr())
         assert.equal(-1, vim.fn.bufnr(FileSystem.to_absolute_path(second_path)))
+        local marks = vim.api.nvim_buf_get_extmarks(
+            first_bufnr,
+            HunkNavigation.NS_DIFF,
+            0,
+            -1,
+            { details = true }
+        )
+        local virt_line_marks = 0
+        for _, mark in ipairs(marks) do
+            if mark[4].virt_lines then
+                virt_line_marks = virt_line_marks + 1
+            end
+        end
+        assert.equal(2, virt_line_marks)
         os.remove(second_path)
     end)
 

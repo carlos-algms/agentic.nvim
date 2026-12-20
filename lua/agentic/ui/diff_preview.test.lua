@@ -411,6 +411,57 @@ describe("diff_preview", function()
         )
 
         it(
+            "appends a same-file diff without clearing earlier highlights",
+            function()
+                local test_path = "/tmp/test_append_inline.lua"
+                --- @type agentic.ui.DiffState
+                local state = {}
+                local bufnr =
+                    show_existing_diff(test_path, state, "local x = 2")
+                local before = vim.api.nvim_buf_get_extmarks(
+                    bufnr,
+                    HunkNavigation.NS_DIFF,
+                    0,
+                    -1,
+                    {}
+                )
+
+                fs_stat_stub:returns({ type = "file" })
+                read_stub:invokes(function()
+                    return { "local x = 1", "print(x)", "" }, nil
+                end)
+                local winid = vim.api.nvim_get_current_win()
+                DiffPreview.show_diff({
+                    file_path = test_path,
+                    diff = {
+                        old = { "print(x)" },
+                        new = { "print(x + 1)" },
+                    },
+                    state = state,
+                    append = true,
+                    get_winid = function(target)
+                        vim.api.nvim_win_set_buf(winid, target)
+                        return winid
+                    end,
+                })
+
+                local after = vim.api.nvim_buf_get_extmarks(
+                    bufnr,
+                    HunkNavigation.NS_DIFF,
+                    0,
+                    -1,
+                    {}
+                )
+                assert.is_true(#after > #before)
+                assert.equal(
+                    tostring(state),
+                    vim.b[bufnr]._agentic_inline_diff_owner
+                )
+                assert.is_false(vim.bo[bufnr].modifiable)
+            end
+        )
+
+        it(
             "does NOT create suggestion buffer when file exists"
                 .. " (Write tool overwrite)",
             function()

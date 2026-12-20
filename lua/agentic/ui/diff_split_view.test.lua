@@ -137,6 +137,44 @@ describe("DiffSplitView", function()
             assert.is_nil(diff_state.split_state)
         end)
 
+        it("appends a same-file diff into the existing split", function()
+            stub_file_content({ "local x = 1", "print(x)", "" })
+            local first_ok = show_split({
+                file_path = test_file_path,
+                diff = {
+                    old = { "local x = 1" },
+                    new = { "local x = 2" },
+                },
+                get_winid = function()
+                    return vim.api.nvim_get_current_win()
+                end,
+            })
+            assert.is_true(first_ok)
+            local abs_path = FileSystem.to_absolute_path(test_file_path)
+            local scratch_bufnr = diff_state.split_state[abs_path].new_bufnr
+
+            local append_ok = show_split({
+                file_path = test_file_path,
+                diff = {
+                    old = { "print(x)" },
+                    new = { "print(x + 1)" },
+                },
+                append = true,
+                get_winid = function()
+                    return vim.api.nvim_get_current_win()
+                end,
+            })
+
+            assert.is_true(append_ok)
+            assert.equal(
+                scratch_bufnr,
+                diff_state.split_state[abs_path].new_bufnr
+            )
+            local lines =
+                vim.api.nvim_buf_get_lines(scratch_bufnr, 0, -1, false)
+            assert.same({ "local x = 2", "print(x + 1)", "" }, lines)
+        end)
+
         it(
             "should fallback to inline mode for new files (empty old, file does not exist)",
             function()

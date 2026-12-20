@@ -431,6 +431,32 @@ function M.resolve_path(diff, tracker)
     return nil
 end
 
+--- Diffs targeting the same file as the first diff, in array order.
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @return string|nil path
+--- @return agentic.ui.MessageWriter.ToolCallDiff[] diffs
+function M.first_path_group(tracker)
+    local diffs = tracker.diffs or {}
+    local first = diffs[1]
+    if not first then
+        return nil, {}
+    end
+    local target_path = M.resolve_path(first, tracker)
+    if not target_path then
+        return nil, {}
+    end
+    local target_key = FileSystem.to_absolute_path(target_path)
+    --- @type agentic.ui.MessageWriter.ToolCallDiff[]
+    local group = {}
+    for _, diff in ipairs(diffs) do
+        local path = M.resolve_path(diff, tracker)
+        if path and FileSystem.to_absolute_path(path) == target_key then
+            group[#group + 1] = diff
+        end
+    end
+    return target_path, group
+end
+
 --- Unique file paths touched by a tool call's diffs, normalized for dedup.
 --- @param tracker agentic.ui.MessageWriter.ToolCallBlock
 --- @return string[] paths
