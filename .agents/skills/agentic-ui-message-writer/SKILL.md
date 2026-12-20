@@ -159,6 +159,7 @@ clear thinking state first or the next thought extends the wrong extmark.
   `lua/agentic/ui/message_writer.test.lua::"clears location paths when an explicit empty list replaces them"`,
   `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"keeps a retained pathless diff path when empty locations clear"`,
+  `::"keeps rawInput target independent of diff and locations"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,
@@ -166,7 +167,9 @@ clear thinking state first or the next thought extends the wrong extmark.
 - Duplicate permission requests hit the pending map before hooks, preview show,
   or duplicate-callback clear; reject them and restore the pre-update provider
   snapshot so the cancelled request's extra paths cannot reach later hooks.
-  The pending original keeps its displayed path and split. Tests:
+  The pending original keeps its displayed path and split. Tracker rendered and
+  latest fields, raw target, and the chat-history record all roll back to the
+  pre-update snapshot. Tests:
   `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`,
   `lua/agentic/session_manager.test.lua::"restores provider state when rejecting duplicate permission metadata"`,
   and `lua/agentic/ui/permission_manager.test.lua::"reports pending requests by tool call id"`.

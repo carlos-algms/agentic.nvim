@@ -613,7 +613,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         if first_split then
             local lines =
                 vim.api.nvim_buf_get_lines(first_split.new_bufnr, 0, -1, false)
-            assert.same({ "local x = 2", "print(x + 1)", "" }, lines)
+            assert.same({ "local x = 2", "print(x + 1)" }, lines)
         end
     end)
 
@@ -690,7 +690,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
             assert.equal(scratch_bufnr, split_after.new_bufnr)
             local lines =
                 vim.api.nvim_buf_get_lines(split_after.new_bufnr, 0, -1, false)
-            assert.same({ "local x = 1", "print(x + 1)", "" }, lines)
+            assert.same({ "local x = 1", "print(x + 1)" }, lines)
         end
         assert.is_nil(coordinator:get_displayed_path("t2"))
         local warned_owner = false
@@ -745,7 +745,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
             assert.equal(scratch_bufnr, split_after.new_bufnr)
             local lines =
                 vim.api.nvim_buf_get_lines(split_after.new_bufnr, 0, -1, false)
-            assert.same({ "local x = 1", "print(x + 1)", "" }, lines)
+            assert.same({ "local x = 1", "print(x + 1)" }, lines)
         end
     end)
 

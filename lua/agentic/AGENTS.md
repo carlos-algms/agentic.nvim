@@ -185,6 +185,8 @@ ask often.
   `lua/agentic/ui/message_writer.test.lua::"clears location paths when an explicit empty list replaces them"`,
   `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"keeps a retained pathless diff path when empty locations clear"`,
+  `::"keeps rawInput target independent of diff and locations"`,
+  `lua/agentic/acp/acp_client.test.lua::"keeps rawInput target independent of locations"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,
@@ -194,8 +196,9 @@ ask often.
   hook dispatch: no show can overwrite the pending original's displayed path,
   no duplicate callback can clear its preview, and rejected duplicate metadata
   must not reach later hooks. Restore the pre-update provider snapshot when
-  rejecting the duplicate so extra paths from the cancelled request disappear.
-  Regressions:
+  rejecting the duplicate: tracker rendered and latest diffs/file paths, raw
+  target, path collections, and the chat-history record, so cancelled metadata
+  cannot survive in handoff history. Regressions:
   `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`,
   `lua/agentic/session_manager.test.lua::"restores provider state when rejecting duplicate permission metadata"`,
   and
@@ -205,8 +208,12 @@ ask often.
   across repeated terminal updates. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
   `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
+  `lua/agentic/session_manager.test.lua::"cleans latest suggestion path after retargeting without a displayed preview"`,
   and
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`.
+  Hook dispatch is recorded as delivery before the scheduled callback runs; a
+  failed callback owns its retry, and a repeated completion report is not an
+  acknowledgment.
 
 ## Banned calls
 

@@ -354,6 +354,7 @@ describe("agentic.ProviderSwitcher", function()
         stored.latest_file_path = "/tmp/old.lua"
         stored.latest_paths = { "/tmp/old.lua", "/tmp/other.lua" }
         stored.file_paths = { "/tmp/old.lua" }
+        stored.raw_file_path = "/tmp/old.lua"
 
         switch_provider()
         replacement_opts.prepare(source, target)
@@ -363,6 +364,7 @@ describe("agentic.ProviderSwitcher", function()
         assert.is_nil(copied.latest_file_path)
         assert.is_nil(copied.latest_paths)
         assert.is_nil(copied.file_paths)
+        assert.is_nil(copied.raw_file_path)
     end)
 
     it("does not transfer prior-provider or manager-owned state", function()

@@ -61,13 +61,17 @@ Phase 3: terminal update
   empty `locations` emits `file_paths = {}` and clears location-derived state;
   omitted keeps prior. Keep every path from `locations` in `file_paths`; never
   reduce the collection to its first entry when hooks need all touched files.
-  Merge diff paths and location paths for hooks; retarget per-file diff paths
-  only when the call is unambiguously single-file. Tests:
+  Merge diff paths, rawInput target, and location paths for hooks; retarget
+  per-file diff paths only when the call is unambiguously single-file. Keep
+  `raw_file_path` as independent provenance even when a content diff also sets
+  `file_path`, and retain it when an explicit empty locations list clears
+  locations. Tests:
   `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
   `::"keeps all location paths for hooks"`,
+  `::"keeps rawInput target independent of locations"`,
+  `lua/agentic/ui/message_writer.test.lua::"keeps rawInput target independent of diff and locations"`,
+  `::"preserves per-file diff paths on a multi-file location-only update"`,
   `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`,
-  and
-  `lua/agentic/ui/message_writer.test.lua::"preserves per-file diff paths on a multi-file location-only update"`,
   and
   `lua/agentic/ui/message_writer.test.lua::"preserves diff paths when an explicit empty location list clears locations"`.
 - Normalize collection replacement explicitly: present `content` with no diff
@@ -111,8 +115,10 @@ Phase 3: terminal update
 - Duplicate permission requests for a pending tool call are rejected before
   hooks, preview show, or duplicate-callback clear. Because ACP sends the
   duplicate's tool-call update before the permission request, rejection restores
-  the pre-update provider snapshot so cancelled metadata cannot add hook paths;
-  the pending original keeps its displayed path and split. Regressions:
+  the pre-update provider snapshot (rendered and latest diffs/file paths, raw
+  target, collections, and chat-history record) so cancelled metadata cannot
+  add hook paths or survive handoff; the pending original keeps its displayed
+  path and split. Regressions:
   `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`
   and
   `lua/agentic/session_manager.test.lua::"restores provider state when rejecting duplicate permission metadata"`.

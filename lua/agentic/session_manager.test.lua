@@ -1255,6 +1255,46 @@ describe("agentic.SessionManager", function()
             assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
         end)
 
+        it(
+            "cleans latest suggestion path after retargeting without a displayed preview",
+            function()
+                local session = make_session({
+                    ["tc-1"] = {
+                        kind = "edit",
+                        status = "in_progress",
+                        file_path = "/tmp/rendered.lua",
+                        diffs = {
+                            {
+                                path = "/tmp/rendered.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
+                        },
+                        latest_file_path = "/tmp/latest.lua",
+                        latest_diffs = {
+                            {
+                                path = "/tmp/latest.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
+                        },
+                    },
+                })
+
+                SessionManager._on_tool_call_update(
+                    session,
+                    { tool_call_id = "tc-1", status = "completed" }
+                )
+
+                assert.spy(cleanup_suggestion_buffer_stub).was.called(1)
+                assert.equal(
+                    "/tmp/latest.lua",
+                    cleanup_suggestion_buffer_stub.calls[1][1]
+                )
+                assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
+            end
+        )
+
         it("cleans the displayed suggestion path after retargeting", function()
             local session = make_session({
                 ["tc-1"] = {
@@ -2210,15 +2250,27 @@ describe("agentic.SessionManager", function()
                 local original_diffs = {
                     { path = "/tmp/a.lua", old = { "a" }, new = { "b" } },
                 }
+                local duplicate_diffs = {
+                    { path = "/tmp/b.lua", old = { "x" }, new = { "y" } },
+                }
                 local tracker = {
                     tool_call_id = "tc-1",
                     kind = "edit",
                     status = "in_progress",
                     file_path = "/tmp/a.lua",
+                    diffs = original_diffs,
                     latest_file_path = "/tmp/a.lua",
                     latest_diffs = original_diffs,
                     latest_paths = { "/tmp/a.lua" },
                     file_paths = { "/tmp/a.lua" },
+                }
+                local history_messages = {
+                    {
+                        type = "tool_call",
+                        tool_call_id = "tc-1",
+                        file_path = "/tmp/a.lua",
+                        diffs = original_diffs,
+                    },
                 }
                 local duplicate_session = {
                     session_id = "session-1",
@@ -2234,12 +2286,14 @@ describe("agentic.SessionManager", function()
                                 tracker.file_paths = update.file_paths
                             end
                             if update.file_path then
+                                tracker.file_path = update.file_path
                                 tracker.latest_file_path = update.file_path
                             end
                             if update.latest_paths then
                                 tracker.latest_paths = update.latest_paths
                             end
                             if update.diffs then
+                                tracker.diffs = update.diffs
                                 tracker.latest_diffs = update.diffs
                             end
                         end,
@@ -2268,7 +2322,34 @@ describe("agentic.SessionManager", function()
                     _on_tool_call = function() end,
                     _build_handlers = SessionManager._build_handlers,
                     chat_history = {
-                        update_tool_call = function() end,
+                        messages = history_messages,
+                        update_tool_call = function(_, tool_call_id, update)
+                            for i, message in ipairs(history_messages) do
+                                if
+                                    message.type == "tool_call"
+                                    and message.tool_call_id == tool_call_id
+                                then
+                                    history_messages[i] = vim.tbl_deep_extend(
+                                        "force",
+                                        message,
+                                        update
+                                    )
+                                    return
+                                end
+                            end
+                        end,
+                        replace_tool_call = function(_, tool_call_id, message)
+                            for i, existing in ipairs(history_messages) do
+                                if
+                                    existing.type == "tool_call"
+                                    and existing.tool_call_id
+                                        == tool_call_id
+                                then
+                                    history_messages[i] = message
+                                    return
+                                end
+                            end
+                        end,
                         add_message = function() end,
                     },
                 } --[[@as agentic.SessionManager]]
@@ -2276,16 +2357,10 @@ describe("agentic.SessionManager", function()
                 SessionManager._on_tool_call_update(duplicate_session, {
                     tool_call_id = "tc-1",
                     status = "in_progress",
-                    file_path = "/tmp/a.lua",
+                    file_path = "/tmp/b.lua",
                     file_paths = { "/tmp/a.lua", "/tmp/b.lua" },
                     latest_paths = { "/tmp/a.lua", "/tmp/b.lua" },
-                    diffs = {
-                        {
-                            path = "/tmp/a.lua",
-                            old = { "a" },
-                            new = { "b" },
-                        },
-                    },
+                    diffs = duplicate_diffs,
                 })
                 local handlers = duplicate_session:_build_handlers()
 
@@ -2296,8 +2371,12 @@ describe("agentic.SessionManager", function()
 
                 assert.same({ "/tmp/a.lua" }, tracker.latest_paths)
                 assert.same({ "/tmp/a.lua" }, tracker.file_paths)
+                assert.equal("/tmp/a.lua", tracker.file_path)
                 assert.equal("/tmp/a.lua", tracker.latest_file_path)
+                assert.same(original_diffs, tracker.diffs)
                 assert.same(original_diffs, tracker.latest_diffs)
+                assert.equal("/tmp/a.lua", history_messages[1].file_path)
+                assert.same(original_diffs, history_messages[1].diffs)
             end
         )
 

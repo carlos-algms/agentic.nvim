@@ -2561,6 +2561,23 @@ describe("ACPClient", function()
             )
         end)
 
+        it("keeps rawInput target independent of locations", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                locations = { { path = "/tmp/location.lua" } },
+                rawInput = { file_path = "/tmp/raw.lua" },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal("/tmp/raw.lua", message.raw_file_path)
+            assert.equal("/tmp/raw.lua", message.file_path)
+            assert.same({ "/tmp/location.lua" }, message.file_paths)
+        end)
+
         it(
             "emits empty location paths when locations is explicitly empty",
             function()

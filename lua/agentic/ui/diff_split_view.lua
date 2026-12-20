@@ -286,6 +286,19 @@ local function update_existing_split(abs_path, modified_lines, diff_state)
     return true
 end
 
+--- Read canonical source lines, normalizing disk-read trailing newline at input.
+--- @param abs_path string
+--- @return string[]|nil lines
+local function read_source_lines(abs_path)
+    local bufnr = vim.fn.bufnr(abs_path)
+    local loaded = bufnr ~= -1 and vim.api.nvim_buf_is_loaded(bufnr)
+    local lines = FileSystem.read_from_buffer_or_disk(abs_path)
+    if not loaded and lines and vim.uv.fs_stat(abs_path) then
+        return ToolCallDiff.normalize_to_lines(lines)
+    end
+    return lines
+end
+
 --- @param abs_path string
 --- @param diff_state agentic.ui.DiffState
 --- @return string[]|nil lines
@@ -303,7 +316,7 @@ local function split_source_lines(abs_path, diff_state)
             false
         )
     end
-    return FileSystem.read_from_buffer_or_disk(abs_path)
+    return read_source_lines(abs_path)
 end
 
 --- @param opts agentic.ui.DiffPreview.ShowOpts
@@ -353,7 +366,7 @@ function M.show_split_diff(opts)
         if opts.append then
             source_lines = split_source_lines(abs_path, opts.state)
         else
-            source_lines = FileSystem.read_from_buffer_or_disk(abs_path)
+            source_lines = read_source_lines(abs_path)
         end
         if not source_lines then
             Logger.notify("Failed to read file: " .. abs_path)
@@ -386,11 +399,7 @@ function M.show_split_diff(opts)
             )
         end
         if
-            original_lines
-            and vim.deep_equal(
-                ToolCallDiff.normalize_to_lines(modified_lines),
-                ToolCallDiff.normalize_to_lines(original_lines)
-            )
+            original_lines and vim.deep_equal(modified_lines, original_lines)
         then
             M.clear_split_diff(opts.state, abs_path)
             return false, true

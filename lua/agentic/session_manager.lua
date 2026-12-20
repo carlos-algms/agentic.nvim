@@ -432,8 +432,25 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
     else
         local current =
             self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
+        local history_before = nil
+        if self.chat_history and self.chat_history.messages then
+            for i = #self.chat_history.messages, 1, -1 do
+                local message = self.chat_history.messages[i]
+                if
+                    message.type == "tool_call"
+                    and message.tool_call_id
+                        == tool_call_update.tool_call_id
+                then
+                    history_before = vim.deepcopy(message)
+                    break
+                end
+            end
+        end
         self._pre_update_snapshots = self._pre_update_snapshots or {}
         self._pre_update_snapshots[tool_call_update.tool_call_id] = {
+            diffs = current.diffs ~= nil and vim.deepcopy(current.diffs) or nil,
+            file_path = current.file_path,
+            raw_file_path = current.raw_file_path,
             latest_diffs = current.latest_diffs ~= nil and vim.deepcopy(
                 current.latest_diffs
             ) or nil,
@@ -444,6 +461,7 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
             file_paths = current.file_paths ~= nil and vim.deepcopy(
                 current.file_paths
             ) or nil,
+            history = history_before,
         }
         self.message_writer:update_tool_call_block(tool_call_update)
 
@@ -495,10 +513,28 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
     then
         local path = displayed_path
-            or ToolCallDiff.resolve_path(
+        if
+            not path
+            and type(tracker.latest_file_path) == "string"
+            and tracker.latest_file_path ~= ""
+        then
+            path = tracker.latest_file_path
+        end
+        if
+            not path
+            and tracker.latest_diffs
+            and tracker.latest_diffs[1]
+            and type(tracker.latest_diffs[1].path) == "string"
+            and tracker.latest_diffs[1].path ~= ""
+        then
+            path = tracker.latest_diffs[1].path
+        end
+        if not path then
+            path = ToolCallDiff.resolve_path(
                 tracker.diffs and tracker.diffs[1],
                 tracker
             )
+        end
         if path then
             DiffPreview.cleanup_suggestion_buffer(
                 path,
@@ -817,6 +853,11 @@ function SessionManager:_build_handlers(is_replaying)
                     and self.message_writer.tool_call_blocks
                 local tracker = trackers and trackers[tool_call_id]
                 if snapshot and tracker then
+                    tracker.diffs = snapshot.diffs ~= nil
+                            and vim.deepcopy(snapshot.diffs)
+                        or nil
+                    tracker.file_path = snapshot.file_path
+                    tracker.raw_file_path = snapshot.raw_file_path
                     tracker.latest_diffs = snapshot.latest_diffs ~= nil
                             and vim.deepcopy(snapshot.latest_diffs)
                         or nil
@@ -827,6 +868,17 @@ function SessionManager:_build_handlers(is_replaying)
                     tracker.file_paths = snapshot.file_paths ~= nil
                             and vim.deepcopy(snapshot.file_paths)
                         or nil
+                end
+                if
+                    snapshot
+                    and snapshot.history
+                    and self.chat_history
+                    and self.chat_history.replace_tool_call
+                then
+                    self.chat_history:replace_tool_call(
+                        tool_call_id,
+                        vim.deepcopy(snapshot.history)
+                    )
                 end
                 callback(nil)
                 return

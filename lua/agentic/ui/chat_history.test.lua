@@ -14,6 +14,31 @@ describe("ChatHistory", function()
     end)
 
     describe("message operations", function()
+        it("replaces a tool call by id", function()
+            local history = ChatHistory:new()
+            history:add_message({
+                type = "tool_call",
+                tool_call_id = "tc-1",
+                file_path = "/tmp/a.lua",
+                diffs = {
+                    {
+                        path = "/tmp/a.lua",
+                        old = { "a" },
+                        new = { "b" },
+                    },
+                },
+            })
+
+            history:replace_tool_call("tc-1", {
+                type = "tool_call",
+                tool_call_id = "tc-1",
+                file_path = "/tmp/b.lua",
+            })
+
+            assert.equal("/tmp/b.lua", history.messages[1].file_path)
+            assert.is_nil(history.messages[1].diffs)
+        end)
+
         it("add_message preserves insertion order", function()
             local history = ChatHistory:new()
 

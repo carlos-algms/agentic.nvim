@@ -73,6 +73,19 @@ function ChatHistory:update_tool_call(tool_call_id, update)
     end
 end
 
+--- Replace an existing tool_call by id.
+--- @param tool_call_id string
+--- @param replacement agentic.ui.ChatHistory.ToolCall
+function ChatHistory:replace_tool_call(tool_call_id, replacement)
+    for i = #self.messages, 1, -1 do
+        local msg = self.messages[i]
+        if msg.type == "tool_call" and msg.tool_call_id == tool_call_id then
+            self.messages[i] = replacement
+            return
+        end
+    end
+end
+
 --- Prepend restored messages to prompt in ACP Content format
 --- @param messages agentic.ui.ChatHistory.Message[]
 --- @param prompt agentic.acp.Content[] The prompt array to prepend to

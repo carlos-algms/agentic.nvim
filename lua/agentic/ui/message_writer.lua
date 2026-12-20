@@ -55,6 +55,7 @@ local TITLE_FENCE = "`````"
 --- @field latest_file_path? string Latest provider file path; hooks and history use this
 --- @field latest_paths? string[] Latest resolved provider paths; hooks use this
 --- @field file_paths? string[] Provider location paths; hooks use all touched files
+--- @field raw_file_path? string Provider rawInput target path; independent of diffs and locations
 --- @field has_fold? boolean
 --- @field permission? agentic.ui.MessageWriter.PermissionState
 --- @field rendered_button_count? integer Rendered button-row count; lags `permission` state until the next `repaint_status_row`.
@@ -454,6 +455,7 @@ function MessageWriter:write_tool_call_block(tool_call_block, is_replay)
             diffs = tool_call_block.latest_diffs,
             file_path = tool_call_block.latest_file_path,
             file_paths = tool_call_block.file_paths,
+            raw_file_path = tool_call_block.raw_file_path,
         })
     end
 
@@ -558,20 +560,29 @@ function MessageWriter:update_tool_call_block(tool_call_block)
         previous_latest_file_path = tracker.file_path
     end
     local previous_file_paths = tracker.file_paths
+    local previous_raw_file_path = tracker.raw_file_path
     local incoming_diffs = tool_call_block.diffs
     local incoming_file_path = tool_call_block.file_path
     local incoming_file_paths = tool_call_block.file_paths
+    local incoming_raw_file_path = tool_call_block.raw_file_path
     local has_incoming_diff_paths = incoming_diffs ~= nil
         and #incoming_diffs > 0
     local has_incoming_file_path = type(incoming_file_path) == "string"
         and incoming_file_path ~= ""
     local has_incoming_file_paths = incoming_file_paths ~= nil
+    local has_incoming_raw_file_path = type(incoming_raw_file_path) == "string"
+        and incoming_raw_file_path ~= ""
 
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
     if has_incoming_file_paths then
         tracker.file_paths = incoming_file_paths
     else
         tracker.file_paths = previous_file_paths
+    end
+    if has_incoming_raw_file_path then
+        tracker.raw_file_path = incoming_raw_file_path
+    else
+        tracker.raw_file_path = previous_raw_file_path
     end
 
     -- Latest provider data drives hooks and history; rendered data stays
@@ -638,6 +649,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
             diffs = tracker.latest_diffs,
             file_path = tracker.latest_file_path,
             file_paths = tracker.file_paths,
+            raw_file_path = tracker.raw_file_path,
         })
     elseif has_incoming_file_paths then
         local retained_diff_file_path = nil
@@ -649,6 +661,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
             diffs = tracker.latest_diffs,
             file_path = retained_diff_file_path,
             file_paths = incoming_file_paths,
+            raw_file_path = tracker.raw_file_path,
         })
     elseif tracker.latest_paths == nil then
         tracker.latest_paths = ToolCallDiff.resolve_paths({
@@ -656,6 +669,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
             diffs = previous_latest_diffs,
             file_path = previous_latest_file_path,
             file_paths = previous_file_paths,
+            raw_file_path = previous_raw_file_path,
         })
     end
     if already_has_diff then

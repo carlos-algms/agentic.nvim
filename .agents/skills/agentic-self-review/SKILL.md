@@ -73,8 +73,10 @@ for every changed file.
     length, decides collection replacement: a present empty list clears derived
     state; omitted keeps prior. Merge independent sources for union effects
     instead of fallback-only; a pathless surviving diff uses the stored latest
-    path only while diffs exist. A location-only update, an empty collection,
-    or a replayed/copied tool-call ID is a boundary case
+    path only while diffs exist. Raw-input targets are independent provenance,
+    not a fallback suppressed by locations or diff presence. A location-only
+    update, an empty collection, or a replayed/copied tool-call ID is a boundary
+    case
 14. **Layout and boundary parity.** When both inline and split layouts
     implement a feature, check both. Test empty results, meaningful trailing
     blank lines, one-shot normalization, and duplicate path spellings; they are
@@ -83,16 +85,22 @@ for every changed file.
     falling back to a failed match, in every layout. A retirement is a handled
     outcome distinct from failure, so no fallback renders a false edit. A
     foreign-owned preview is never reported as displayed or allowed to fall
-    through to another layout, and refusal warns with owner and requester IDs
+    through to another layout, and refusal warns with owner and requester IDs.
+    Compare composed arrays directly; normalize disk-read lines at their input
+    boundary so meaningful trailing blank lines survive
 15. **Repeated events.** For live updates that can repeat (completion,
     permission updates), make each side effect idempotent per request and file,
     not just per event. Repeated terminal updates must not enqueue hooks twice;
     a later completion that adds a file must still notify that new file once.
     Reject duplicate permission requests before hooks, preview show, or clear
-    callbacks, and restore the pre-update provider snapshot because ACP sends
-    the duplicate's tool-call update first; the pending original keeps its
-    displayed path. Retarget and ownership gates read the effective stored
-    state, not only the incoming payload
+    callbacks, and restore the full pre-update provider snapshot (rendered and
+    latest diffs/file paths, raw target, collections, history record) because
+    ACP sends the duplicate's tool-call update first; the pending original keeps
+    its displayed path. Retarget and ownership gates read the effective stored
+    state, not only the incoming payload. Suggestion buffers keep a persistent
+    per-tool-call owner check after acceptance clears active preview state, and
+    cleanup falls back to the latest provider target before rendered data. Hook
+    dispatch is delivery success; callback retry belongs to the hook
 
 ## Output
 

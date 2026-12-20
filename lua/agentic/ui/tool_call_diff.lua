@@ -550,8 +550,8 @@ function M.first_path_group(tracker)
     return target_path, {}
 end
 
---- Unique file paths touched by a tool call's diffs and locations,
---- de-duplicated by absolute path while preserving diff paths first.
+--- Unique file paths touched by a tool call's diffs, rawInput target, and
+--- locations, de-duplicated by absolute path while preserving diff paths first.
 --- @param tracker agentic.ui.MessageWriter.ToolCallBlock
 --- @return string[] paths
 function M.resolve_paths(tracker)
@@ -563,6 +563,17 @@ function M.resolve_paths(tracker)
         if not seen[key] then
             seen[key] = true
             paths[#paths + 1] = group.path
+        end
+    end
+
+    if
+        type(tracker.raw_file_path) == "string"
+        and tracker.raw_file_path ~= ""
+    then
+        local key = FileSystem.to_absolute_path(tracker.raw_file_path)
+        if not seen[key] then
+            seen[key] = true
+            paths[#paths + 1] = tracker.raw_file_path
         end
     end
 
@@ -603,6 +614,7 @@ function M.resolve_latest_paths(tracker)
         tool_call_id = tracker.tool_call_id,
         diffs = tracker.latest_diffs or tracker.diffs,
         file_path = tracker.latest_file_path or tracker.file_path,
+        raw_file_path = tracker.raw_file_path,
     })
 end
 

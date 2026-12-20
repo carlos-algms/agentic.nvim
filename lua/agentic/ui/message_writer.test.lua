@@ -1845,6 +1845,39 @@ describe("agentic.ui.MessageWriter", function()
             )
         end)
 
+        it("keeps rawInput target independent of diff and locations", function()
+            read_stub:returns({ "a" })
+            local ToolCallDiff = require("agentic.ui.tool_call_diff")
+            writer:write_tool_call_block({
+                tool_call_id = "raw-target",
+                status = "in_progress",
+                kind = "edit",
+                argument = "/raw.lua",
+                file_path = "/raw.lua",
+                raw_file_path = "/raw.lua",
+                file_paths = { "/loc.lua" },
+            })
+
+            assert.same(
+                { "/raw.lua", "/loc.lua" },
+                writer.tool_call_blocks["raw-target"].latest_paths
+            )
+
+            writer:update_tool_call_block({
+                tool_call_id = "raw-target",
+                status = "completed",
+                file_paths = {},
+            })
+
+            local tracker = writer.tool_call_blocks["raw-target"]
+            assert.equal("/raw.lua", tracker.raw_file_path)
+            assert.same({ "/raw.lua" }, tracker.latest_paths)
+            assert.same(
+                { "/raw.lua" },
+                ToolCallDiff.resolve_latest_paths(tracker)
+            )
+        end)
+
         it(
             "keeps a retained pathless diff path when empty locations clear",
             function()

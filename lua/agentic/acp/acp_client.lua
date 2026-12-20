@@ -646,8 +646,14 @@ function ACPClient:__build_tool_call_message(update)
         end
     end
 
-    if not message.file_path and raw_input then
-        message.file_path = raw_input.file_path or raw_input.filePath
+    if raw_input then
+        local raw_file_path = raw_input.file_path or raw_input.filePath
+        if type(raw_file_path) == "string" and raw_file_path ~= "" then
+            message.raw_file_path = raw_file_path
+            if not message.file_path then
+                message.file_path = raw_file_path
+            end
+        end
     end
 
     if type(update.locations) == "table" then

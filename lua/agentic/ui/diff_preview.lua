@@ -858,6 +858,18 @@ function M._show_new_file_diff(opts, new_lines)
         and is_same_file_path(stored_path, opts.file_path)
     if
         existing_for_path
+        and opts.tool_call_id ~= nil
+        and vim.b[bufnr]._agentic_suggestion_tool_call_id
+            ~= opts.tool_call_id
+    then
+        notify_owner_conflict(
+            opts,
+            vim.b[bufnr]._agentic_suggestion_tool_call_id
+        )
+        return false
+    end
+    if
+        existing_for_path
         and opts.state
         and opts.state.preview_bufnr == bufnr
         and opts.state.preview_tool_call_id ~= opts.tool_call_id
@@ -873,6 +885,7 @@ function M._show_new_file_diff(opts, new_lines)
     -- Set buffer properties
     vim.bo[bufnr].buflisted = false
     vim.b[bufnr]._agentic_suggestion_for = opts.file_path
+    vim.b[bufnr]._agentic_suggestion_tool_call_id = opts.tool_call_id
     vim.b[bufnr]._agentic_inline_diff_owner = owner_for(opts.state)
 
     -- Set filetype from real path
@@ -951,6 +964,14 @@ function M.cleanup_suggestion_buffer(file_path, state, tool_call_id)
     if
         suggestion_bufnr == -1
         or not vim.b[suggestion_bufnr]._agentic_suggestion_for
+    then
+        return
+    end
+
+    if
+        tool_call_id ~= nil
+        and vim.b[suggestion_bufnr]._agentic_suggestion_tool_call_id
+            ~= tool_call_id
     then
         return
     end
