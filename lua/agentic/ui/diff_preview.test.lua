@@ -1775,6 +1775,42 @@ describe("diff_preview owner isolation", function()
         end
     )
 
+    it(
+        "rejects another tool call's first diff on an existing-file preview",
+        function()
+            local path = vim.fn.tempname() .. ".lua"
+            --- @type agentic.ui.DiffState
+            local state = {}
+            local bufnr =
+                show_existing(path, state, "local x = 2", nil, nil, "t1")
+            local marks = vim.api.nvim_buf_get_extmarks(
+                bufnr,
+                HunkNavigation.NS_DIFF,
+                0,
+                -1,
+                { details = true }
+            )
+
+            show_existing(path, state, "local x = 3", nil, nil, "t2")
+
+            assert.equal("t1", state.preview_tool_call_id)
+            assert.equal(
+                tostring(state),
+                vim.b[bufnr]._agentic_inline_diff_owner
+            )
+            assert.same(
+                marks,
+                vim.api.nvim_buf_get_extmarks(
+                    bufnr,
+                    HunkNavigation.NS_DIFF,
+                    0,
+                    -1,
+                    { details = true }
+                )
+            )
+        end
+    )
+
     it("rejects a second owner for an existing-file inline preview", function()
         local path = vim.fn.tempname() .. ".lua"
         --- @type agentic.ui.DiffState

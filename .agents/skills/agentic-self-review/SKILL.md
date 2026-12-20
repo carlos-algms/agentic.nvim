@@ -79,11 +79,16 @@ for every changed file.
     blank lines, one-shot normalization, and duplicate path spellings; they are
     where regressions survive. Derived line arrays must not be normalized again
     and a successful no-change composition retires the preview instead of
-    falling back to a failed match
+    falling back to a failed match, in every layout. A foreign-owned preview is
+    never reported as displayed or allowed to fall through to another layout
 15. **Repeated events.** For live updates that can repeat (completion,
     permission updates), make each side effect idempotent per request and file,
     not just per event. Repeated terminal updates must not enqueue hooks twice;
-    a later completion that adds a file must still notify that new file once
+    a later completion that adds a file must still notify that new file once.
+    Reject duplicate permission requests before any preview show or clear
+    callback; the pending original keeps its displayed path. Retarget and
+    ownership gates read the effective stored state, not only the incoming
+    payload
 
 ## Output
 

@@ -337,6 +337,18 @@ describe("agentic.ui.PermissionManager", function()
             assert.equal("tc-2", pm.focused_id)
         end)
 
+        it("reports pending requests by tool call id", function()
+            seed_block("tc-1")
+            assert.is_false(pm:has_pending_request("tc-1"))
+            pm:add_request(
+                make_request("tc-1"),
+                spy.new(function() end) --[[@as function]]
+            )
+
+            assert.is_true(pm:has_pending_request("tc-1"))
+            assert.is_false(pm:has_pending_request("tc-2"))
+        end)
+
         it(
             "clears focus and removes digit keymaps when queue drains",
             function()

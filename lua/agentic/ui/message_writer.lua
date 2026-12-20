@@ -606,8 +606,8 @@ function MessageWriter:update_tool_call_block(tool_call_block)
         end
         local location_keys = {}
         local location_count = 0
-        if has_incoming_file_paths then
-            local paths = incoming_file_paths or {}
+        if tracker.file_paths ~= nil then
+            local paths = tracker.file_paths or {}
             for _, path in ipairs(paths) do
                 if type(path) == "string" and path ~= "" then
                     local key = FileSystem.to_absolute_path(path)

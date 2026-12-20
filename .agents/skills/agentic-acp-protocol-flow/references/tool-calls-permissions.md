@@ -108,6 +108,10 @@ Phase 3: terminal update
 ## Permission flow
 
 - `session/request_permission` is normalized into a tool-call update.
+- Duplicate permission requests for a pending tool call are rejected before
+  showing or clearing a preview; the pending original keeps its displayed path
+  and split. Regression:
+  `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`.
 - Missing tracker requests route through first render.
 - Missing fields default to `other(Pending)` and `pending`.
 - `PermissionManager:add_request` stores pending requests by `tool_call_id` and

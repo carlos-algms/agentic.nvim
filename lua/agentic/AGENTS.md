@@ -171,7 +171,9 @@ ask often.
   feature. Regressions:
   `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on a suggestion"`,
   `lua/agentic/ui/diff_preview.test.lua::"rejects an aliased-path suggestion append from another tool call"`,
+  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on an existing-file preview"`,
   `lua/agentic/ui/diff_preview.test.lua::"normalizes split path before ownership check"`,
+  `lua/agentic/ui/diff_split_view.test.lua::"rejects another tool call's first diff on an existing split"`,
   `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
   and `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`.
 - Collection replacement depends on presence, not length: a present empty list
@@ -184,8 +186,15 @@ ask often.
   `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
+  `::"uses stored locations when retargeting a diff path"`,
   and
   `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`.
+- Duplicate permission requests must stop before preview side effects: no show
+  can overwrite the pending original's displayed path, and no duplicate
+  callback can clear its preview. Regressions:
+  `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`
+  and
+  `lua/agentic/ui/permission_manager.test.lua::"reports pending requests by tool call id"`.
 - Cleanup targets the instance actually displayed for a request, not the latest
   or rendered path. Completion hooks are idempotent per tool call and path
   across repeated terminal updates. Regressions:

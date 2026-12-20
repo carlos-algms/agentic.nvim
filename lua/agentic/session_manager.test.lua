@@ -1126,6 +1126,9 @@ describe("agentic.SessionManager", function()
                     has_pending = function()
                         return false
                     end,
+                    has_pending_request = function()
+                        return false
+                    end,
                     remove_request_by_tool_call_id = function() end,
                 },
                 status_animation = { start = function() end },
@@ -2147,6 +2150,9 @@ describe("agentic.SessionManager", function()
                     has_pending = function()
                         return false
                     end,
+                    has_pending_request = function()
+                        return false
+                    end,
                     add_request = function() end,
                 },
                 diff_coordinator = {
@@ -2164,6 +2170,34 @@ describe("agentic.SessionManager", function()
             schedule_stub:revert()
             Config.hooks.on_request_permission = nil
         end)
+
+        it(
+            "rejects duplicate permission requests without touching the preview",
+            function()
+                local show_spy = spy.new(function() end)
+                local clear_spy = spy.new(function() end)
+                local callback_spy = spy.new(function() end)
+                session.permission_manager.has_pending_request = function(
+                    _self,
+                    tool_call_id
+                )
+                    return tool_call_id == "tc-dup"
+                end
+                session.diff_coordinator.show = show_spy
+                session.diff_coordinator.clear = clear_spy
+                local handlers = session:_build_handlers()
+
+                handlers.on_request_permission({
+                    toolCall = { toolCallId = "tc-dup" },
+                    options = {},
+                }, callback_spy)
+
+                assert.spy(show_spy).was.called(0)
+                assert.spy(clear_spy).was.called(0)
+                assert.spy(callback_spy).was.called(1)
+                assert.is_nil(callback_spy.calls[1][1])
+            end
+        )
 
         it("invokes on_request_permission hook with correct payload", function()
             Config.hooks.on_request_permission = function(data)

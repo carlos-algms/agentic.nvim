@@ -1845,6 +1845,34 @@ describe("agentic.ui.MessageWriter", function()
             )
         end)
 
+        it("uses stored locations when retargeting a diff path", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block({
+                tool_call_id = "stored-locations",
+                status = "in_progress",
+                kind = "edit",
+                argument = "/a.lua",
+                file_path = "/a.lua",
+                file_paths = { "/a.lua", "/b.lua" },
+                diffs = {
+                    { path = "/a.lua", old = { "a1" }, new = { "a2" } },
+                },
+            })
+
+            writer:update_tool_call_block({
+                tool_call_id = "stored-locations",
+                status = "in_progress",
+                file_path = "/b.lua",
+            })
+
+            local tracker = writer.tool_call_blocks["stored-locations"]
+            assert.same({
+                { path = "/a.lua", old = { "a1" }, new = { "a2" } },
+            }, tracker.latest_diffs)
+            assert.equal("/b.lua", tracker.latest_file_path)
+            assert.same({ "/a.lua", "/b.lua" }, tracker.latest_paths)
+        end)
+
         it(
             "preserves per-file diff paths on a multi-file location-only update",
             function()

@@ -317,13 +317,9 @@ function M.show_split_diff(opts)
     local abs_path = FileSystem.to_absolute_path(opts.file_path)
     local existing_split = opts.state.split_state
         and opts.state.split_state[abs_path]
-    if
-        opts.append
-        and existing_split
-        and existing_split.tool_call_id ~= opts.tool_call_id
-    then
+    if existing_split and existing_split.tool_call_id ~= opts.tool_call_id then
         Logger.debug(
-            "show_split_diff: refusing append to another tool call's split",
+            "show_split_diff: refusing diff on another tool call's split",
             abs_path
         )
         return false
@@ -375,6 +371,24 @@ function M.show_split_diff(opts)
             return false
         end
         modified_lines = reconstructed
+    end
+
+    if existing_split then
+        local original_lines = nil
+        if vim.api.nvim_buf_is_valid(existing_split.original_bufnr) then
+            original_lines = vim.api.nvim_buf_get_lines(
+                existing_split.original_bufnr,
+                0,
+                -1,
+                false
+            )
+        end
+        if
+            original_lines and vim.deep_equal(modified_lines, original_lines)
+        then
+            M.clear_split_diff(opts.state, abs_path)
+            return false
+        end
     end
 
     if

@@ -100,6 +100,12 @@ function PermissionManager:has_pending()
     return next(self.pending) ~= nil
 end
 
+--- @param tool_call_id string
+--- @return boolean
+function PermissionManager:has_pending_request(tool_call_id)
+    return self.pending[tool_call_id] ~= nil
+end
+
 --- Multiple requests may be pending at once, resolved in any order.
 --- @param request agentic.acp.RequestPermission
 --- @param callback fun(option_id: string|nil)

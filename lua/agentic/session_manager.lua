@@ -794,6 +794,16 @@ function SessionManager:_build_handlers(is_replaying)
 
             self.status_animation:stop()
 
+            local tool_call_id = request.toolCall
+                and request.toolCall.toolCallId
+            if
+                tool_call_id
+                and self.permission_manager:has_pending_request(tool_call_id)
+            then
+                callback(nil)
+                return
+            end
+
             local function wrapped_callback(option_id)
                 callback(option_id)
 

@@ -276,6 +276,91 @@ describe("DiffSplitView", function()
             assert.same({ "local x = 2", "print(x + 1)", "" }, lines)
         end)
 
+        it(
+            "rejects another tool call's first diff on an existing split",
+            function()
+                stub_file_content({ "local x = 1", "print(x)", "" })
+                local first_ok = show_split({
+                    file_path = test_file_path,
+                    diff = {
+                        old = { "local x = 1" },
+                        new = { "local x = 2" },
+                    },
+                    tool_call_id = "t1",
+                    get_winid = function()
+                        return vim.api.nvim_get_current_win()
+                    end,
+                })
+                assert.is_true(first_ok)
+                local abs_path = FileSystem.to_absolute_path(test_file_path)
+                local scratch_bufnr = diff_state.split_state[abs_path].new_bufnr
+
+                local second_ok = show_split({
+                    file_path = test_file_path,
+                    diff = {
+                        old = { "local x = 1" },
+                        new = { "local x = 9" },
+                    },
+                    tool_call_id = "t2",
+                    get_winid = function()
+                        return vim.api.nvim_get_current_win()
+                    end,
+                })
+
+                assert.is_false(second_ok)
+                assert.equal(
+                    scratch_bufnr,
+                    diff_state.split_state[abs_path].new_bufnr
+                )
+                local lines =
+                    vim.api.nvim_buf_get_lines(scratch_bufnr, 0, -1, false)
+                assert.same({ "local x = 2", "print(x)", "" }, lines)
+            end
+        )
+
+        it(
+            "retires a split when an appended diff restores original lines",
+            function()
+                stub_file_content({ "a" })
+                local original_bufnr = vim.fn.bufadd(test_file_path)
+                vim.fn.bufload(original_bufnr)
+                vim.bo[original_bufnr].modifiable = true
+                vim.api.nvim_buf_set_lines(
+                    original_bufnr,
+                    0,
+                    -1,
+                    false,
+                    { "a" }
+                )
+                local first_ok = show_split({
+                    file_path = test_file_path,
+                    diff = { old = { "a" }, new = { "b" } },
+                    tool_call_id = "t1",
+                    get_winid = function()
+                        return vim.api.nvim_get_current_win()
+                    end,
+                })
+                assert.is_true(first_ok)
+
+                local second_ok = show_split({
+                    file_path = test_file_path,
+                    diff = { old = { "b" }, new = { "a" } },
+                    append = true,
+                    tool_call_id = "t1",
+                    get_winid = function()
+                        return vim.api.nvim_get_current_win()
+                    end,
+                })
+
+                local abs_path = FileSystem.to_absolute_path(test_file_path)
+                assert.is_false(second_ok)
+                assert.is_nil(
+                    diff_state.split_state and diff_state.split_state[abs_path]
+                )
+                assert.is_true(vim.bo[original_bufnr].modifiable)
+            end
+        )
+
         it("appends a full-file replacement into the existing split", function()
             local bufnr = vim.fn.bufadd(test_file_path)
             vim.fn.bufload(bufnr)

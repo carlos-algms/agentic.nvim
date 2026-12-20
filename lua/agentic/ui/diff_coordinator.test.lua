@@ -617,6 +617,47 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         end
     end)
 
+    it("does not replace another tool call's split on first diff", function()
+        Config.diff_preview.layout = "split"
+        vim.fn.writefile({ "local x = 1", "print(x)" }, file_path)
+        widget:show({ focus_prompt = false })
+        local tracker = message_writer.tool_call_blocks.t1
+        tracker.diffs = {
+            {
+                old = { "print(x)" },
+                new = { "print(x + 1)" },
+            },
+        }
+        coordinator:show("t1")
+
+        local abs_path = FileSystem.to_absolute_path(file_path)
+        local split_before = coordinator.diff_state.split_state
+            and coordinator.diff_state.split_state[abs_path]
+        assert.is_not_nil(split_before)
+        local scratch_bufnr = split_before and split_before.new_bufnr
+
+        message_writer.tool_call_blocks.t2 = {
+            tool_call_id = "t2",
+            kind = "edit",
+            file_path = file_path,
+            diffs = {
+                { old = { "print(x)" }, new = { "print(x + 9)" } },
+            },
+        }
+        coordinator:show("t2")
+
+        local split_after = coordinator.diff_state.split_state
+            and coordinator.diff_state.split_state[abs_path]
+        assert.is_not_nil(split_after)
+        if split_after then
+            assert.equal(scratch_bufnr, split_after.new_bufnr)
+            local lines =
+                vim.api.nvim_buf_get_lines(split_after.new_bufnr, 0, -1, false)
+            assert.same({ "local x = 1", "print(x + 1)", "" }, lines)
+        end
+        assert.is_nil(coordinator:get_displayed_path("t2"))
+    end)
+
     it("does not append a later hunk to another tool call's split", function()
         Config.diff_preview.layout = "split"
         vim.fn.writefile({ "local x = 1", "print(x)" }, file_path)
@@ -704,12 +745,16 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
                     { details = true }
                 )
             )
+            assert.is_nil(coordinator:get_displayed_path("t2"))
         end
     )
 
     it(
         "does not clear another tool call's preview on terminal cleanup",
         function()
+            local second_path = vim.fn.tempname() .. ".lua"
+            vim.fn.writefile(FILE_LINES, second_path)
+            extra_files[#extra_files + 1] = second_path
             widget:show({ focus_prompt = false })
             local tracker = message_writer.tool_call_blocks.t1
             tracker.diffs = {
@@ -722,7 +767,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
             message_writer.tool_call_blocks.t2 = {
                 tool_call_id = "t2",
                 kind = "edit",
-                file_path = file_path,
+                file_path = second_path,
                 diffs = {
                     {
                         old = { "print(x)" },

@@ -160,7 +160,13 @@ clear thinking state first or the next thought extends the wrong extmark.
   `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
+  `::"uses stored locations when retargeting a diff path"`,
   and `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`.
+- Duplicate permission requests hit the pending map before any preview show or
+  duplicate-callback clear; the pending original keeps its displayed path and
+  split. Tests:
+  `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`
+  and `lua/agentic/ui/permission_manager.test.lua::"reports pending requests by tool call id"`.
 - Overwriting status/button rows while permission is pending: buttons disappear
   until the next focus repaint. Use `_render_permission_section`.
 

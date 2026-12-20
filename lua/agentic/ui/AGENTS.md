@@ -49,6 +49,16 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's suggestion when cleanup owner differs"`,
   and
   `lua/agentic/ui/diff_preview.test.lua::"normalizes split path before ownership check"`.
+  First diffs are guarded too, in both split and inline layouts, and a foreign
+  split never falls through to inline or reports itself as displayed. Reject
+  duplicate permission requests before showing or clearing any preview so the
+  pending original keeps its displayed path and split. Regressions:
+  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on an existing-file preview"`,
+  `lua/agentic/ui/diff_split_view.test.lua::"rejects another tool call's first diff on an existing split"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not replace another tool call's split on first diff"`,
+  `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`,
+  and
+  `lua/agentic/ui/permission_manager.test.lua::"reports pending requests by tool call id"`.
 - Track the path a preview actually displayed per tool call, and clear that
   instance when permission resolution or terminal cleanup runs, even if later
   updates retarget the latest path. Refusing another owner's preview must be
@@ -62,10 +72,12 @@ Chat-buffer content, tool-call blocks, permissions: skill
   diff's path. An explicit empty `locations` list clears location-derived
   paths, while diffs and location paths merge for hooks instead of one
   suppressing the other; retained diffs still supply their paths when an empty
-  locations list clears locations. Regressions:
+  locations list clears locations. Retarget guards read effective stored
+  `file_paths`, not only the incoming payload. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
   `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
+  `::"uses stored locations when retargeting a diff path"`,
   `::"clears location paths when an explicit empty list replaces them"`,
   `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"includes location paths alongside diff paths"`,
@@ -78,8 +90,8 @@ Chat-buffer content, tool-call blocks, permissions: skill
   result stays valid and read-only. Normalize diff text once, in the caller or
   the helper, never both; extraction of already-normalized lines preserves
   meaningful trailing blank lines. A composition that returns to the original
-  content retires the preview instead of falling back to a failed match.
-  Regressions:
+  content retires the preview instead of falling back to a failed match, in
+  both inline and split layouts. Regressions:
   `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
   `::"composes inline diffs after an empty-old full replacement"`,
   `::"keeps a trailing blank line in a composed inline preview"`,
@@ -88,7 +100,8 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `::"renders an empty composed suggestion as read-only"`,
   `lua/agentic/ui/tool_call_diff.test.lua::"keeps a trailing blank line when extraction inputs are normalized"`,
   and
-  `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`.
+  `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`,
+  and `lua/agentic/ui/diff_split_view.test.lua::"retires a split when an appended diff restores original lines"`.
 
 ## Window and layout hard rules
 

@@ -389,10 +389,18 @@ function M.show_diff(opts)
             return true
         end
         local split_state = opts.state.split_state
-        local existing_split = opts.append
-            and split_state
+        local existing_split = split_state
             and split_state[FileSystem.to_absolute_path(opts.file_path)]
-        if existing_split then
+        if
+            existing_split
+            and existing_split.tool_call_id ~= opts.tool_call_id
+        then
+            Logger.debug(
+                "show_diff: keeping split preview owned by another tool call"
+            )
+            return false
+        end
+        if opts.append and existing_split then
             Logger.debug(
                 "show_diff: keeping existing split preview after append failure"
             )
@@ -503,27 +511,23 @@ function M.show_diff(opts)
         return false
     end
 
+    local state = opts.state
+    local owns_preview = state
+        and state.preview_bufnr == bufnr
+        and state.preview_tool_call_id == opts.tool_call_id
+    if state and state.preview_bufnr == bufnr and not owns_preview then
+        Logger.debug(
+            "show_diff: keeping inline preview owned by another tool call"
+        )
+        return false
+    end
+
     local winid = BufHelpers.find_visible_win(bufnr, nil, opts.tabpage)
     local target_winid = winid or opts.get_winid(bufnr)
     if not target_winid then
         return false
     end
 
-    local state = opts.state
-    local owns_preview = state
-        and state.preview_bufnr == bufnr
-        and state.preview_tool_call_id == opts.tool_call_id
-    if
-        opts.append
-        and state
-        and state.preview_bufnr == bufnr
-        and not owns_preview
-    then
-        Logger.debug(
-            "show_diff: keeping inline preview owned by another tool call"
-        )
-        return false
-    end
     local appending = opts.append and owns_preview
     if not appending then
         retire_previous_inline_preview(opts.state, bufnr)
