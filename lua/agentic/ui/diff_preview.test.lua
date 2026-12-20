@@ -1790,8 +1790,10 @@ describe("diff_preview owner isolation", function()
                 -1,
                 { details = true }
             )
+            local notify_spy = spy_module.on(Logger, "notify")
 
             show_existing(path, state, "local x = 3", nil, nil, "t2")
+            notify_spy:revert()
 
             assert.equal("t1", state.preview_tool_call_id)
             assert.equal(
@@ -1808,6 +1810,10 @@ describe("diff_preview owner isolation", function()
                     { details = true }
                 )
             )
+            assert.spy(notify_spy).was.called(1)
+            local message = tostring(notify_spy.calls[1][1])
+            assert.is_true(message:find("t1", 1, true) ~= nil)
+            assert.is_true(message:find("t2", 1, true) ~= nil)
         end
     )
 

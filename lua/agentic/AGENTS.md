@@ -184,15 +184,20 @@ ask often.
   `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
   `lua/agentic/ui/message_writer.test.lua::"clears location paths when an explicit empty list replaces them"`,
   `::"preserves diff paths when an explicit empty location list clears locations"`,
+  `::"keeps a retained pathless diff path when empty locations clear"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,
   and
   `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`.
-- Duplicate permission requests must stop before preview side effects: no show
-  can overwrite the pending original's displayed path, and no duplicate
-  callback can clear its preview. Regressions:
-  `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`
+- Duplicate permission requests must stop before every side effect, including
+  hook dispatch: no show can overwrite the pending original's displayed path,
+  no duplicate callback can clear its preview, and rejected duplicate metadata
+  must not reach later hooks. Restore the pre-update provider snapshot when
+  rejecting the duplicate so extra paths from the cancelled request disappear.
+  Regressions:
+  `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`,
+  `lua/agentic/session_manager.test.lua::"restores provider state when rejecting duplicate permission metadata"`,
   and
   `lua/agentic/ui/permission_manager.test.lua::"reports pending requests by tool call id"`.
 - Cleanup targets the instance actually displayed for a request, not the latest

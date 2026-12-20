@@ -307,6 +307,8 @@ local function split_source_lines(abs_path, diff_state)
 end
 
 --- @param opts agentic.ui.DiffPreview.ShowOpts
+--- @return boolean success
+--- @return boolean|nil retired True when no-change composition closed the split
 function M.show_split_diff(opts)
     if not opts.state then
         return false
@@ -384,10 +386,14 @@ function M.show_split_diff(opts)
             )
         end
         if
-            original_lines and vim.deep_equal(modified_lines, original_lines)
+            original_lines
+            and vim.deep_equal(
+                ToolCallDiff.normalize_to_lines(modified_lines),
+                ToolCallDiff.normalize_to_lines(original_lines)
+            )
         then
             M.clear_split_diff(opts.state, abs_path)
-            return false
+            return false, true
         end
     end
 

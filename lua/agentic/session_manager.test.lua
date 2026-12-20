@@ -2177,6 +2177,10 @@ describe("agentic.SessionManager", function()
                 local show_spy = spy.new(function() end)
                 local clear_spy = spy.new(function() end)
                 local callback_spy = spy.new(function() end)
+                local duplicate_hook_spy = spy.new(function() end)
+                Config.hooks.on_request_permission = function(data)
+                    duplicate_hook_spy(data)
+                end
                 session.permission_manager.has_pending_request = function(
                     _self,
                     tool_call_id
@@ -2192,10 +2196,108 @@ describe("agentic.SessionManager", function()
                     options = {},
                 }, callback_spy)
 
+                assert.spy(duplicate_hook_spy).was.called(0)
                 assert.spy(show_spy).was.called(0)
                 assert.spy(clear_spy).was.called(0)
                 assert.spy(callback_spy).was.called(1)
                 assert.is_nil(callback_spy.calls[1][1])
+            end
+        )
+
+        it(
+            "restores provider state when rejecting duplicate permission metadata",
+            function()
+                local original_diffs = {
+                    { path = "/tmp/a.lua", old = { "a" }, new = { "b" } },
+                }
+                local tracker = {
+                    tool_call_id = "tc-1",
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = "/tmp/a.lua",
+                    latest_file_path = "/tmp/a.lua",
+                    latest_diffs = original_diffs,
+                    latest_paths = { "/tmp/a.lua" },
+                    file_paths = { "/tmp/a.lua" },
+                }
+                local duplicate_session = {
+                    session_id = "session-1",
+                    session_key = 3,
+                    widget = {
+                        get_visible_tab_id = function()
+                            return 42
+                        end,
+                    },
+                    message_writer = {
+                        update_tool_call_block = function(_self, update)
+                            if update.file_paths then
+                                tracker.file_paths = update.file_paths
+                            end
+                            if update.file_path then
+                                tracker.latest_file_path = update.file_path
+                            end
+                            if update.latest_paths then
+                                tracker.latest_paths = update.latest_paths
+                            end
+                            if update.diffs then
+                                tracker.latest_diffs = update.diffs
+                            end
+                        end,
+                        tool_call_blocks = { ["tc-1"] = tracker },
+                    },
+                    permission_manager = {
+                        pending = { ["tc-1"] = true },
+                        has_pending = function()
+                            return false
+                        end,
+                        has_pending_request = function(_self, tool_call_id)
+                            return tool_call_id == "tc-1"
+                        end,
+                    },
+                    status_animation = {
+                        start = function() end,
+                        stop = function() end,
+                    },
+                    is_generating = true,
+                    _start_spinner = SessionManager._start_spinner,
+                    diff_coordinator = {
+                        show = function() end,
+                        clear = function() end,
+                        diff_state = {},
+                    },
+                    _on_tool_call = function() end,
+                    _build_handlers = SessionManager._build_handlers,
+                    chat_history = {
+                        update_tool_call = function() end,
+                        add_message = function() end,
+                    },
+                } --[[@as agentic.SessionManager]]
+
+                SessionManager._on_tool_call_update(duplicate_session, {
+                    tool_call_id = "tc-1",
+                    status = "in_progress",
+                    file_path = "/tmp/a.lua",
+                    file_paths = { "/tmp/a.lua", "/tmp/b.lua" },
+                    latest_paths = { "/tmp/a.lua", "/tmp/b.lua" },
+                    diffs = {
+                        {
+                            path = "/tmp/a.lua",
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                    },
+                })
+                local handlers = duplicate_session:_build_handlers()
+
+                handlers.on_request_permission({
+                    toolCall = { toolCallId = "tc-1" },
+                    options = {},
+                }, function() end)
+
+                assert.same({ "/tmp/a.lua" }, tracker.latest_paths)
+                assert.same({ "/tmp/a.lua" }, tracker.file_paths)
+                assert.equal("/tmp/a.lua", tracker.latest_file_path)
+                assert.same(original_diffs, tracker.latest_diffs)
             end
         )
 

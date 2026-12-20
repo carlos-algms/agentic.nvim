@@ -42,6 +42,7 @@ local Hooks = require("agentic.utils.hooks")
 --- @field pending_replacement_sources? table<any, boolean>
 --- @field startup_fallback_key? integer
 --- @field _delivered_hook_paths table<string, table<string, boolean>>
+--- @field _pre_update_snapshots table<string, table>
 local SessionManager = {}
 SessionManager.__index = SessionManager
 
@@ -94,6 +95,7 @@ function SessionManager:new(agent, provider_name, on_new_session)
         history_to_send = nil,
         _session_ready_callbacks = {},
         _delivered_hook_paths = {},
+        _pre_update_snapshots = {},
     }, self)
 
     self.agent = agent
@@ -428,6 +430,21 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
     then
         self:_on_tool_call(tool_call_update, replaying)
     else
+        local current =
+            self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
+        self._pre_update_snapshots = self._pre_update_snapshots or {}
+        self._pre_update_snapshots[tool_call_update.tool_call_id] = {
+            latest_diffs = current.latest_diffs ~= nil and vim.deepcopy(
+                current.latest_diffs
+            ) or nil,
+            latest_file_path = current.latest_file_path,
+            latest_paths = current.latest_paths ~= nil and vim.deepcopy(
+                current.latest_paths
+            ) or nil,
+            file_paths = current.file_paths ~= nil and vim.deepcopy(
+                current.file_paths
+            ) or nil,
+        }
         self.message_writer:update_tool_call_block(tool_call_update)
 
         local merged =
@@ -466,6 +483,9 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
     if is_terminal then
         local is_rejection = tool_call_update.status == "failed"
         self.diff_coordinator:clear(tool_call_update.tool_call_id, is_rejection)
+        if self._pre_update_snapshots then
+            self._pre_update_snapshots[tool_call_update.tool_call_id] = nil
+        end
     end
 
     if
@@ -785,6 +805,33 @@ function SessionManager:_build_handlers(is_replaying)
                 return
             end
 
+            local tool_call_id = request.toolCall
+                and request.toolCall.toolCallId
+            if
+                tool_call_id
+                and self.permission_manager:has_pending_request(tool_call_id)
+            then
+                local snapshot = self._pre_update_snapshots
+                    and self._pre_update_snapshots[tool_call_id]
+                local trackers = self.message_writer
+                    and self.message_writer.tool_call_blocks
+                local tracker = trackers and trackers[tool_call_id]
+                if snapshot and tracker then
+                    tracker.latest_diffs = snapshot.latest_diffs ~= nil
+                            and vim.deepcopy(snapshot.latest_diffs)
+                        or nil
+                    tracker.latest_file_path = snapshot.latest_file_path
+                    tracker.latest_paths = snapshot.latest_paths ~= nil
+                            and vim.deepcopy(snapshot.latest_paths)
+                        or nil
+                    tracker.file_paths = snapshot.file_paths ~= nil
+                            and vim.deepcopy(snapshot.file_paths)
+                        or nil
+                end
+                callback(nil)
+                return
+            end
+
             Hooks.invoke("on_request_permission", {
                 request = request,
                 session_id = self.session_id,
@@ -793,16 +840,6 @@ function SessionManager:_build_handlers(is_replaying)
             })
 
             self.status_animation:stop()
-
-            local tool_call_id = request.toolCall
-                and request.toolCall.toolCallId
-            if
-                tool_call_id
-                and self.permission_manager:has_pending_request(tool_call_id)
-            then
-                callback(nil)
-                return
-            end
 
             local function wrapped_callback(option_id)
                 callback(option_id)
@@ -1078,6 +1115,7 @@ function SessionManager:destroy()
     self.pending_replacement_sources = nil
     self.history_to_send = nil
     self._delivered_hook_paths = {}
+    self._pre_update_snapshots = {}
     if self.chat_history then
         self.chat_history.session_id = nil
         self.chat_history.title = ""

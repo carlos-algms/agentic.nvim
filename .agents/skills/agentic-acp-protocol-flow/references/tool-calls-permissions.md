@@ -109,9 +109,13 @@ Phase 3: terminal update
 
 - `session/request_permission` is normalized into a tool-call update.
 - Duplicate permission requests for a pending tool call are rejected before
-  showing or clearing a preview; the pending original keeps its displayed path
-  and split. Regression:
-  `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`.
+  hooks, preview show, or duplicate-callback clear. Because ACP sends the
+  duplicate's tool-call update before the permission request, rejection restores
+  the pre-update provider snapshot so cancelled metadata cannot add hook paths;
+  the pending original keeps its displayed path and split. Regressions:
+  `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`
+  and
+  `lua/agentic/session_manager.test.lua::"restores provider state when rejecting duplicate permission metadata"`.
 - Missing tracker requests route through first render.
 - Missing fields default to `other(Pending)` and `pending`.
 - `PermissionManager:add_request` stores pending requests by `tool_call_id` and

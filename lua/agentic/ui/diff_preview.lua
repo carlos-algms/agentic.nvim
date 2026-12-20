@@ -22,13 +22,15 @@ local function owner_for(state)
 end
 
 --- @param opts agentic.ui.DiffPreview.ShowOpts
-local function notify_owner_conflict(opts)
-    local owner = opts.state and opts.state.preview_tool_call_id
+--- @param owner string|nil
+local function notify_owner_conflict(opts, owner)
+    local owner_id = owner
+        or (opts.state and opts.state.preview_tool_call_id)
         or "another request"
     Logger.notify(
         string.format(
             "Diff preview belongs to tool call %s; tool call %s has no preview",
-            tostring(owner),
+            tostring(owner_id),
             tostring(opts.tool_call_id or "unknown")
         ),
         vim.log.levels.WARN
@@ -379,7 +381,7 @@ function M.show_diff(opts)
     end
 
     if Config.diff_preview.layout == "split" and opts.state then
-        local ok, success = pcall(DiffSplitView.show_split_diff, opts)
+        local ok, success, retired = pcall(DiffSplitView.show_split_diff, opts)
         if not ok then
             Logger.notify(
                 "Split diff preview failed: " .. tostring(success),
@@ -387,6 +389,8 @@ function M.show_diff(opts)
             )
         elseif success then
             return true
+        elseif retired then
+            return false
         end
         local split_state = opts.state.split_state
         local existing_split = split_state
@@ -395,9 +399,7 @@ function M.show_diff(opts)
             existing_split
             and existing_split.tool_call_id ~= opts.tool_call_id
         then
-            Logger.debug(
-                "show_diff: keeping split preview owned by another tool call"
-            )
+            notify_owner_conflict(opts, existing_split.tool_call_id)
             return false
         end
         if opts.append and existing_split then
@@ -516,9 +518,7 @@ function M.show_diff(opts)
         and state.preview_bufnr == bufnr
         and state.preview_tool_call_id == opts.tool_call_id
     if state and state.preview_bufnr == bufnr and not owns_preview then
-        Logger.debug(
-            "show_diff: keeping inline preview owned by another tool call"
-        )
+        notify_owner_conflict(opts)
         return false
     end
 

@@ -342,7 +342,7 @@ describe("DiffSplitView", function()
                 })
                 assert.is_true(first_ok)
 
-                local second_ok = show_split({
+                local second_ok, retired = show_split({
                     file_path = test_file_path,
                     diff = { old = { "b" }, new = { "a" } },
                     append = true,
@@ -354,6 +354,7 @@ describe("DiffSplitView", function()
 
                 local abs_path = FileSystem.to_absolute_path(test_file_path)
                 assert.is_false(second_ok)
+                assert.is_true(retired)
                 assert.is_nil(
                     diff_state.split_state and diff_state.split_state[abs_path]
                 )

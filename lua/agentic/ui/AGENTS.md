@@ -56,16 +56,20 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on an existing-file preview"`,
   `lua/agentic/ui/diff_split_view.test.lua::"rejects another tool call's first diff on an existing split"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not replace another tool call's split on first diff"`,
+  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on an existing-file preview"`,
   `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`,
   and
   `lua/agentic/ui/permission_manager.test.lua::"reports pending requests by tool call id"`.
 - Track the path a preview actually displayed per tool call, and clear that
   instance when permission resolution or terminal cleanup runs, even if later
   updates retarget the latest path. Refusing another owner's preview must be
-  visible and name both the owner and the requester. Regressions:
-  `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`
+  visible and name both the owner and the requester, for inline and split
+  previews. Regressions:
+  `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not replace another tool call's split on first diff"`,
+  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on a suggestion"`,
   and
-  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on a suggestion"`.
+  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on an existing-file preview"`.
 - Permission previews and hooks read latest provider state, not the frozen
   render snapshot. A location-only update retargets latest paths and diffs
   only when the call unambiguously has one file; multi-file calls keep each
@@ -80,6 +84,7 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `::"uses stored locations when retargeting a diff path"`,
   `::"clears location paths when an explicit empty list replaces them"`,
   `::"preserves diff paths when an explicit empty location list clears locations"`,
+  `::"keeps a retained pathless diff path when empty locations clear"`,
   `::"includes location paths alongside diff paths"`,
   and
   `lua/agentic/ui/message_writer.test.lua::"resolves all location paths when diffs are absent"`.
@@ -91,7 +96,9 @@ Chat-buffer content, tool-call blocks, permissions: skill
   the helper, never both; extraction of already-normalized lines preserves
   meaningful trailing blank lines. A composition that returns to the original
   content retires the preview instead of falling back to a failed match, in
-  both inline and split layouts. Regressions:
+  both inline and split layouts. Split retirement is a handled outcome distinct
+  from split failure, so `show_diff` stops instead of falling back to inline
+  rendering of the last hunk. Regressions:
   `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
   `::"composes inline diffs after an empty-old full replacement"`,
   `::"keeps a trailing blank line in a composed inline preview"`,
@@ -99,9 +106,10 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `::"composes same-call diffs on a new-file suggestion"`,
   `::"renders an empty composed suggestion as read-only"`,
   `lua/agentic/ui/tool_call_diff.test.lua::"keeps a trailing blank line when extraction inputs are normalized"`,
-  and
   `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`,
-  and `lua/agentic/ui/diff_split_view.test.lua::"retires a split when an appended diff restores original lines"`.
+  `lua/agentic/ui/diff_split_view.test.lua::"retires a split when an appended diff restores original lines"`,
+  and
+  `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`.
 
 ## Window and layout hard rules
 

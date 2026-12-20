@@ -617,6 +617,41 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         end
     end)
 
+    it(
+        "retires a split without inline fallback when composition restores original",
+        function()
+            Config.diff_preview.layout = "split"
+            local target_path = vim.fn.tempname() .. ".lua"
+            vim.fn.writefile({ "a", "b" }, target_path)
+            extra_files[#extra_files + 1] = target_path
+            widget:show({ focus_prompt = false })
+            local tracker = message_writer.tool_call_blocks.t1
+            tracker.file_path = target_path
+            tracker.latest_file_path = target_path
+            tracker.diffs = {
+                { old = { "a" }, new = { "b" } },
+                { old = { "b" }, new = { "a" } },
+            }
+            tracker.latest_diffs = tracker.diffs
+
+            coordinator:show("t1")
+
+            assert.is_nil(coordinator.diff_state.split_state)
+            assert.is_nil(coordinator.diff_state.preview_bufnr)
+            local bufnr = vim.fn.bufnr(FileSystem.to_absolute_path(target_path))
+            if bufnr ~= -1 then
+                local marks = vim.api.nvim_buf_get_extmarks(
+                    bufnr,
+                    HunkNavigation.NS_DIFF,
+                    0,
+                    -1,
+                    {}
+                )
+                assert.same({}, marks)
+            end
+        end
+    )
+
     it("does not replace another tool call's split on first diff", function()
         Config.diff_preview.layout = "split"
         vim.fn.writefile({ "local x = 1", "print(x)" }, file_path)
@@ -644,7 +679,9 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
                 { old = { "print(x)" }, new = { "print(x + 9)" } },
             },
         }
+        local notify_spy = spy.on(Logger, "notify")
         coordinator:show("t2")
+        notify_spy:revert()
 
         local split_after = coordinator.diff_state.split_state
             and coordinator.diff_state.split_state[abs_path]
@@ -656,6 +693,19 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
             assert.same({ "local x = 1", "print(x + 1)", "" }, lines)
         end
         assert.is_nil(coordinator:get_displayed_path("t2"))
+        local warned_owner = false
+        local warned_requester = false
+        for index = 1, notify_spy.call_count do
+            local message = tostring(notify_spy.calls[index][1])
+            if message:find("t1", 1, true) then
+                warned_owner = true
+            end
+            if message:find("t2", 1, true) then
+                warned_requester = true
+            end
+        end
+        assert.is_true(warned_owner)
+        assert.is_true(warned_requester)
     end)
 
     it("does not append a later hunk to another tool call's split", function()

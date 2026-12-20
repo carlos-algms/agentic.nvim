@@ -640,10 +640,14 @@ function MessageWriter:update_tool_call_block(tool_call_block)
             file_paths = tracker.file_paths,
         })
     elseif has_incoming_file_paths then
+        local retained_diff_file_path = nil
+        if tracker.latest_diffs and #tracker.latest_diffs > 0 then
+            retained_diff_file_path = tracker.latest_file_path
+        end
         tracker.latest_paths = ToolCallDiff.resolve_paths({
             tool_call_id = tracker.tool_call_id,
             diffs = tracker.latest_diffs,
-            file_path = incoming_file_path,
+            file_path = retained_diff_file_path,
             file_paths = incoming_file_paths,
         })
     elseif tracker.latest_paths == nil then
