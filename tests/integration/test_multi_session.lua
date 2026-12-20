@@ -180,11 +180,89 @@ end)()
         assert.same({}, widget_filetypes(tab1))
     end)
 
-    it("toggles a session into the current tab, not out of another", function()
+    for _, command in ipairs({ "open", "add_file" }) do
+        it(command .. " starts a chat in an empty tab", function()
+            child.lua([[ require("agentic").open() ]])
+            child.flush()
+            local first_tab = child.api.nvim_get_current_tabpage()
+
+            child.cmd("tabnew")
+            child.lua(([[
+                require("agentic").%s({ auto_add_to_context = false })
+            ]]):format(command))
+            child.flush()
+
+            assert.equal(2, visible_key())
+            assert.equal(first_tab, session_tab(1))
+        end)
+    end
+
+    it(
+        "reuses another tab's chat when new_session_per_tab is disabled",
+        function()
+            child.lua([[ require("agentic").open() ]])
+            child.flush()
+            child.cmd("tabnew")
+
+            child.lua([[
+            require("agentic.config").settings.new_session_per_tab = false
+            require("agentic").toggle()
+        ]])
+            child.flush()
+
+            assert.equal(1, visible_key())
+            assert.equal(1, session_count())
+        end
+    )
+
+    it(
+        "starts a new session in an empty tab without asking to destroy another",
+        function()
+            stub_new_sessions()
+            child.lua([[ require("agentic").open() ]])
+            child.flush()
+            local first_tab = child.api.nvim_get_current_tabpage()
+
+            child.cmd("tabnew")
+            child.lua([[
+            require("agentic.config").settings.new_session_per_tab = false
+            _G.lifecycle_prompts = 0
+            vim.ui.select = function(items, _, on_choice)
+                _G.lifecycle_prompts = _G.lifecycle_prompts + 1
+                on_choice(items[2])
+            end
+            require("agentic").new_session()
+        ]])
+            child.flush()
+
+            assert.equal(0, child.lua_get("_G.lifecycle_prompts"))
+            assert.equal(2, visible_key())
+            assert.equal(first_tab, session_tab(1))
+        end
+    )
+
+    it("does not destroy another tab's chat from an empty tab", function()
+        child.lua([[ require("agentic").open() ]])
+        child.flush()
+        local first_tab = child.api.nvim_get_current_tabpage()
+
+        child.cmd("tabnew")
+        child.lua([[
+            require("agentic.config").settings.new_session_per_tab = false
+            require("agentic").destroy_session()
+        ]])
+        child.flush()
+
+        assert.equal(1, session_count())
+        assert.equal(first_tab, session_tab(1))
+    end)
+
+    it("starts a fresh chat without moving the other tab's chat", function()
         child.lua([[ require("agentic").toggle() ]])
         child.flush()
 
         local tab1 = child.api.nvim_get_current_tabpage()
+        assert.equal(tab1, session_tab(1))
 
         child.cmd("tabnew")
         local tab2 = child.api.nvim_get_current_tabpage()
@@ -192,9 +270,163 @@ end)()
         child.lua([[ require("agentic").toggle() ]])
         child.flush()
 
-        assert.equal(tab2, session_tab(1))
-        assert.same({}, widget_filetypes(tab1))
+        assert.equal(2, session_count())
+        assert.equal(tab1, session_tab(1))
+        assert.equal(tab2, session_tab(2))
     end)
+
+    it(
+        "reopens the current tab's hidden chat after using another tab",
+        function()
+            child.lua([[ require("agentic").toggle() ]])
+            child.flush()
+            local tab1 = child.api.nvim_get_current_tabpage()
+            assert.equal(tab1, session_tab(1))
+
+            child.lua([[ require("agentic").toggle() ]])
+            child.flush()
+            assert.equal(-1, session_tab(1))
+
+            child.cmd("tabnew")
+            local tab2 = child.api.nvim_get_current_tabpage()
+            child.lua([[ require("agentic").new_session() ]])
+            child.flush()
+            assert.equal(tab2, session_tab(2))
+
+            child.api.nvim_set_current_tabpage(tab1)
+            child.lua([[ require("agentic").toggle() ]])
+            child.flush()
+
+            assert.equal(2, session_count())
+            assert.equal(tab1, session_tab(1))
+            assert.equal(tab2, session_tab(2))
+        end
+    )
+
+    local function start_failing_session()
+        child.lua([[
+            local client = require("agentic.acp.acp_client")
+            local create_session = client.create_session
+            client.create_session = function(_, _, callback)
+                client.create_session = create_session
+                _G.failed_starts = _G.failed_starts or {}
+                local failed_starts = _G.failed_starts
+                failed_starts[#failed_starts + 1] = function()
+                    callback(nil, { code = -32000, message = "Mock startup failure" })
+                end
+            end
+            require("agentic").new_session()
+        ]])
+        child.flush()
+    end
+
+    it("reopens the previous chat after a new chat fails to start", function()
+        stub_new_sessions()
+        child.lua([[ require("agentic").open() ]])
+        child.flush()
+        assert.equal(1, visible_key())
+
+        start_failing_session()
+        assert.equal(2, visible_key())
+
+        child.lua([[ _G.failed_starts[1]() ]])
+        child.flush()
+        assert.equal(1, session_count())
+        assert.equal(-1, visible_key())
+
+        child.lua([[ require("agentic").toggle() ]])
+        child.flush()
+        assert.equal(1, visible_key())
+        assert.equal(1, session_count())
+    end)
+
+    it("recovers the previous chat when overlapping starts fail", function()
+        stub_new_sessions()
+        child.lua([[ require("agentic").open() ]])
+        child.flush()
+
+        start_failing_session()
+        assert.equal(2, visible_key())
+        start_failing_session()
+        assert.equal(3, visible_key())
+
+        child.lua([[
+            _G.failed_starts[1]()
+            _G.failed_starts[2]()
+        ]])
+        child.flush()
+        assert.equal(1, session_count())
+
+        child.lua([[ require("agentic").toggle() ]])
+        child.flush()
+        assert.equal(1, visible_key())
+    end)
+
+    it(
+        "keeps a previous chat recoverable when the starting chat moves away",
+        function()
+            stub_new_sessions()
+            child.lua([[ require("agentic").open() ]])
+            child.flush()
+            local first_tab = child.api.nvim_get_current_tabpage()
+
+            start_failing_session()
+            assert.equal(2, visible_key())
+            child.cmd("tabnew")
+            child.lua([[ require("agentic.session_registry").show_session(2) ]])
+            child.flush()
+            assert.equal(2, visible_key())
+
+            child.lua([[ _G.failed_starts[1]() ]])
+            child.flush()
+            assert.equal(1, session_count())
+
+            child.api.nvim_set_current_tabpage(first_tab)
+            child.lua([[ require("agentic").toggle() ]])
+            child.flush()
+            assert.equal(1, visible_key())
+        end
+    )
+
+    it(
+        "keeps the visible chat when a failure hook navigates to a failed chat",
+        function()
+            stub_new_sessions()
+            child.lua([[ require("agentic").open() ]])
+            child.flush()
+            local first_tab = child.api.nvim_get_current_tabpage()
+
+            start_failing_session()
+            start_failing_session()
+            assert.equal(3, visible_key())
+            child.cmd("tabnew")
+            child.lua([[ require("agentic.session_registry").show_session(2) ]])
+            child.flush()
+            assert.equal(2, visible_key())
+
+            child.lua(([[
+            require("agentic.config").hooks.on_create_session_response = function(data)
+                if data.session_key == 2 and data.err then
+                    vim.api.nvim_set_current_tabpage(%d)
+                    require("agentic").prev_session()
+                    local visible = require("agentic.session_registry").visible_here()
+                    _G.visible_after_failure_hook = visible and visible.session_key
+                end
+            end
+            _G.failed_starts[1]()
+        ]]):format(first_tab))
+            child.flush()
+            assert.equal(3, child.lua_get("_G.visible_after_failure_hook"))
+
+            child.lua([[
+            _G.failed_starts[2]()
+        ]])
+            child.flush()
+            child.lua([[ require("agentic").toggle() ]])
+            child.flush()
+            assert.equal(1, visible_key())
+        end
+    )
 
     it("closes only the session visible in the current tab", function()
         child.lua([[ require("agentic").open() ]])
@@ -252,24 +484,30 @@ end)()
         assert.equal(tab2, child.api.nvim_get_current_tabpage())
     end)
 
-    it("moves the widget rather than duplicating it on add_file", function()
-        child.lua([[ require("agentic").open() ]])
-        child.flush()
+    it(
+        "moves the widget on add_file when new_session_per_tab is disabled",
+        function()
+            child.lua([[ require("agentic").open() ]])
+            child.flush()
 
-        local tab1 = child.api.nvim_get_current_tabpage()
+            local tab1 = child.api.nvim_get_current_tabpage()
 
-        child.cmd("tabnew")
-        local tab2 = child.api.nvim_get_current_tabpage()
+            child.cmd("tabnew")
+            local tab2 = child.api.nvim_get_current_tabpage()
 
-        -- Every command that opens the widget must go through the eviction choke
-        -- point. Showing directly leaves the old tab's windows behind, untracked
-        -- in `win_nrs` and impossible to close.
-        child.lua([[ require("agentic").add_file() ]])
-        child.flush()
+            -- Every command that opens the widget must go through the eviction choke
+            -- point. Showing directly leaves the old tab's windows behind, untracked
+            -- in `win_nrs` and impossible to close.
+            child.lua([[
+            require("agentic.config").settings.new_session_per_tab = false
+            require("agentic").add_file()
+        ]])
+            child.flush()
 
-        assert.same({}, widget_filetypes(tab1))
-        assert.equal(tab2, session_tab(1))
-    end)
+            assert.same({}, widget_filetypes(tab1))
+            assert.equal(tab2, session_tab(1))
+        end
+    )
 
     it("keeps a hidden session hidden when its file list changes", function()
         child.lua(
@@ -591,6 +829,23 @@ end)()
         ]]))
     end)
 
+    it(
+        "starts a fresh chat after destroying the tab's remembered chat",
+        function()
+            create_sessions(2)
+            assert.equal(2, visible_key())
+
+            child.lua([[
+            require("agentic").destroy_session()
+            require("agentic").toggle()
+        ]])
+            child.flush()
+
+            assert.equal(3, visible_key())
+            assert.equal(2, session_count())
+        end
+    )
+
     it("destroys the named session, not the visible one", function()
         create_sessions(2)
         child.lua([[ require("agentic.session_registry").show_session(2) ]])
@@ -608,6 +863,26 @@ end)()
         child.flush()
 
         assert.equal(0, session_count())
+    end)
+
+    it("reopens an existing restore target for a hidden chat", function()
+        stub_new_sessions()
+        create_sessions(3)
+
+        child.lua([[ require("agentic").toggle() ]])
+        child.flush()
+        assert.equal(-1, visible_key())
+
+        child.lua(
+            [[ require("agentic").restore_session_by_id("new-session-1") ]]
+        )
+        child.flush()
+        assert.equal(-1, visible_key())
+
+        child.lua([[ require("agentic").toggle() ]])
+        child.flush()
+        assert.equal(1, visible_key())
+        assert.equal(3, session_count())
     end)
 
     it("creates one restore target without a placeholder", function()

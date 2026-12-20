@@ -37,10 +37,12 @@ Four entry points on `SessionRegistry`. Only one creates. Pick in this order:
    Regressions:
    `lua/agentic/session_registry.test.lua::"returns the registered session without changing recency or placement"`
    and `::"returns nil for an unknown key without creating a session"`.
-2. You actively want a new session -> `resolve_or_create()`. `current()` plus
-   creation. Creation spawns work on a provider subprocess. Four call sites
-   shipped this by mistake on the branch that introduced the name, each silently
-   spawning a subprocess.
+2. The command should open a chat, creating one if needed -> `resolve_or_create()`.
+   With `settings.new_session_per_tab`, use the visible or remembered chat for this tab.
+   With the setting disabled, use `current()`.
+   Creation starts work on a provider subprocess.
+   Regression:
+   `tests/integration/test_multi_session.lua::"reopens the current tab's hidden chat after using another tab"`.
 3. The action must stay in the current tabpage -> `visible_here()`. Session
    visible in the current tabpage, else `nil`.
 4. Otherwise -> `current()`. `visible_here()`, falling back to the registered
@@ -48,11 +50,17 @@ Four entry points on `SessionRegistry`. Only one creates. Pick in this order:
 
 Worked examples:
 
-- `Agentic.close`, `Agentic.rotate_layout` — `visible_here`; acting on another
-  tabpage's widget surprises the user.
-- `Agentic.destroy_session`, `SessionNavigation.next`,
-  `SessionNavigation.previous` — `current`; they act on a session, not a
-  placement.
+- `Agentic.close`, `Agentic.rotate_layout`, and `Agentic.destroy_session()` without a key use `visible_here()`.
+  The `new_session()` keep-or-destroy prompt also stays in the current tab and can use its remembered chat.
+  Using global recency in either destructive path lets an empty tab destroy another tab's chat.
+  Regressions:
+  `tests/integration/test_multi_session.lua::"does not destroy another tab's chat from an empty tab"`
+  and `::"starts a new session in an empty tab without asking to destroy another"`.
+- `SessionRegistry.show_session` must check for a failed startup before changing windows.
+  The creation-response hook can navigate while deferred failure cleanup still holds the failed chat in the registry.
+  Regression:
+  `tests/integration/test_multi_session.lua::"keeps the visible chat when a failure hook navigates to a failed chat"`.
+- `SessionNavigation.next` and `SessionNavigation.previous` use `current()` as the starting point for global navigation.
 - Clipboard paste closure — resolves a widget through `WidgetRegistry`, then
   uses `get(session_key)`. Runs on every `vim.paste` and must not create
   anything. Regression:
@@ -64,7 +72,7 @@ All four return `SessionManager|nil`, `resolve_or_create` included:
 from the creating entry point too. Nil-check every bare return.
 
 `resolve_or_create(callback)` takes an optional callback, invoked with the
-resolved session. It is `pcall`ed: a callback error is reported through
+session selected under `settings.new_session_per_tab`. It is `pcall`ed: a callback error is reported through
 `Logger.notify` and NOT re-raised, so the caller sees a normal return. Do not
 rely on an error escaping the callback to abort the caller.
 
@@ -74,19 +82,22 @@ Use the narrowest valid scope. Per-session state belongs on the owning instance
 (`SessionManager`, `ChatWidget`, `DiffCoordinator`), not in Neovim scoped
 storage.
 
-| Scope  | Accessor        | Purpose          |
-| ------ | --------------- | ---------------- |
-| Buffer | `vim.b[bufnr]`  | Custom variables |
-| Buffer | `vim.bo[bufnr]` | Built-in options |
-| Window | `vim.w[winid]`  | Custom variables |
-| Window | `vim.wo[winid]` | Built-in options |
+| Scope  | Accessor         | Purpose          |
+| ------ | ---------------- | ---------------- |
+| Buffer | `vim.b[bufnr]`   | Custom variables |
+| Buffer | `vim.bo[bufnr]`  | Built-in options |
+| Window | `vim.w[winid]`   | Custom variables |
+| Window | `vim.wo[winid]`  | Built-in options |
+| Tab    | `vim.t[tabpage]` | Custom variables |
 
 - `vim.b` and `vim.w` are custom variables; `vim.bo` and `vim.wo` are built-in
   options. An invalid option name in `vim.bo` / `vim.wo` throws.
 - Write window-local options through `vim.wo[winid][0]` — see "Banned calls".
 - Prefer buffer-local autocommands.
-- `vim.t[tabpage]` is not used by this plugin. Tab-scoped storage cannot follow
-  a session that moves between tabpages or runs in none.
+- `vim.t[tabpage].agentic_last_session_key` holds one session key.
+  When a starting chat moves, the former tab can still reopen the chat it displaced.
+  Regression:
+  `tests/integration/test_multi_session.lua::"keeps a previous chat recoverable when the starting chat moves away"`.
 
 ## Logger
 
