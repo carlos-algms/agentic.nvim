@@ -96,10 +96,12 @@ for every changed file.
     distinct no-op outcome that keeps later hunks running. Classify it only
     after checking any composed preview: an existing nonempty target (disk file
     or loaded buffer) renders an empty replacement as deletion, and owned
-    appends clear or replace composed split, inline, and suggestion previews;
-    only a genuinely empty target is a no-op. Resolve the window before
-    rewriting an owned suggestion refresh so a nil window keeps earlier content
-    and marks it incomplete. A retirement is a handled outcome distinct from failure, so no
+    appends clear or replace composed split, inline, and suggestion previews,
+    including repeated empty replacements of an already-empty owned split; only
+    a genuinely empty target is a no-op. Rejection cleanup deletes only
+    suggestion buffers with no disk file, never real loaded buffers with unsaved
+    work. Resolve the window before rewriting an owned suggestion refresh so a
+    nil window keeps earlier content and marks it incomplete. A retirement is a handled outcome distinct from failure, so no
     fallback renders a false edit. A
     foreign-owned preview is never reported as displayed or allowed to fall
     through to another layout, and refusal warns with owner and requester IDs.

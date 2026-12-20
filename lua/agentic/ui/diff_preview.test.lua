@@ -143,6 +143,48 @@ describe("diff_preview", function()
             return bufnr
         end
 
+        it(
+            "keeps an unsaved loaded buffer when rejecting a deletion preview",
+            function()
+                local test_path = vim.fn.fnamemodify(
+                    "./tests/fixtures/unsaved_reject_"
+                        .. tostring(vim.uv.hrtime())
+                        .. ".lua",
+                    ":p"
+                )
+                fs_stat_stub:returns(nil)
+                local bufnr = vim.fn.bufadd(test_path)
+                vim.fn.bufload(bufnr)
+                vim.bo[bufnr].modifiable = true
+                vim.api.nvim_buf_set_lines(
+                    bufnr,
+                    0,
+                    -1,
+                    false,
+                    { "local x = 1", "print(x)", "" }
+                )
+                vim.api.nvim_win_set_buf(0, bufnr)
+                --- @type agentic.ui.DiffState
+                local state = {}
+                local shown = DiffPreview.show_diff({
+                    file_path = test_path,
+                    diff = { old = {}, new = {} },
+                    state = state,
+                    tool_call_id = "t1",
+                    get_winid = get_winid_spy --[[@as function]],
+                })
+                assert.is_true(shown)
+
+                DiffPreview.clear_diff(bufnr, true, state, "t1")
+
+                assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
+                assert.same(
+                    { "local x = 1", "print(x)", "" },
+                    vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+                )
+            end
+        )
+
         it("returns a no-change outcome for an empty diff", function()
             read_stub:returns(nil, nil)
             local shown, retired, incomplete, noop = DiffPreview.show_diff({
@@ -288,6 +330,8 @@ describe("diff_preview", function()
                     )
                     local replaced = show({ old = {}, new = {} }, true)
                     assert.is_true(replaced)
+                    local replaced_again = show({ old = {}, new = {} }, true)
+                    assert.is_true(replaced_again)
                     local replaced_c = show({ old = {}, new = { "c" } }, true)
                     assert.is_true(replaced_c)
                     local abs_path = FileSystem.to_absolute_path(test_path)
@@ -1318,6 +1362,8 @@ describe("diff_preview", function()
                 assert.equal(current_bufnr, new_bufnr)
 
                 vim.cmd("file tests/my_new_test.lua")
+                vim.b[new_bufnr]._agentic_suggestion_for =
+                    "tests/my_new_test.lua"
                 mark_legacy_owner(new_bufnr)
 
                 DiffPreview.clear_diff(new_bufnr, true)
@@ -1439,6 +1485,7 @@ describe("diff_preview", function()
 
         it("rejects in the window the diff was painted in", function()
             local bufnr = new_named_buf("/tmp/rejected_painted.lua")
+            vim.b[bufnr]._agentic_suggestion_for = "/tmp/rejected_painted.lua"
             local other_win = vim.api.nvim_get_current_win()
             vim.api.nvim_win_set_buf(other_win, bufnr)
             local painted_win = split_showing(bufnr, other_win)
@@ -1458,6 +1505,8 @@ describe("diff_preview", function()
             function()
                 local bufnr =
                     new_named_buf("/tmp/rejected_without_alternate.lua")
+                vim.b[bufnr]._agentic_suggestion_for =
+                    "/tmp/rejected_without_alternate.lua"
                 mark_legacy_owner(bufnr)
                 local winid = vim.api.nvim_get_current_win()
                 vim.api.nvim_win_set_buf(winid, bufnr)
@@ -1477,6 +1526,8 @@ describe("diff_preview", function()
 
         it("keeps the user's other window open on rejection", function()
             local bufnr = new_named_buf("/tmp/rejected_two_windows.lua")
+            vim.b[bufnr]._agentic_suggestion_for =
+                "/tmp/rejected_two_windows.lua"
             mark_legacy_owner(bufnr)
             local first_alt = new_named_buf("/tmp/first_alternate.lua")
             local second_alt = new_named_buf("/tmp/second_alternate.lua")
@@ -1501,6 +1552,8 @@ describe("diff_preview", function()
 
         it("finishes the rejection when a window dies mid-loop", function()
             local bufnr = new_named_buf("/tmp/rejected_dying_window.lua")
+            vim.b[bufnr]._agentic_suggestion_for =
+                "/tmp/rejected_dying_window.lua"
             mark_legacy_owner(bufnr)
             local alt = new_named_buf("/tmp/dying_alternate.lua")
 
@@ -1537,6 +1590,7 @@ describe("diff_preview", function()
 
         it("keeps a window on the rejected file in another tabpage", function()
             local bufnr = new_named_buf("/tmp/rejected_other_tab.lua")
+            vim.b[bufnr]._agentic_suggestion_for = "/tmp/rejected_other_tab.lua"
             mark_legacy_owner(bufnr)
 
             local first_win = vim.api.nvim_get_current_win()

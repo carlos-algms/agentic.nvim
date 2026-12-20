@@ -196,9 +196,12 @@ clear thinking state first or the next thought extends the wrong extmark.
   it after checking any composed preview: an existing nonempty target (disk or
   loaded buffer) renders an empty replacement as deletion, and owned appends
   clear or replace the composed split, inline, or suggestion preview; only a
-  genuinely empty target is a no-op. A suggestion refresh resolves the window
-  before rewriting and keeps earlier content with an incomplete outcome when no
-  window opens. Tests:
+  genuinely empty target is a no-op; repeated empty replacements of an already
+  empty owned split still reach the replacement path. Rejection cleanup deletes
+  only a suggestion buffer with no disk file, never a real loaded buffer with
+  unsaved work. A suggestion refresh resolves the window before rewriting and
+  keeps earlier content with an incomplete outcome when no window opens. Tests:
+  `lua/agentic/ui/diff_preview.test.lua::"keeps an unsaved loaded buffer when rejecting a deletion preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"stops after a thrown hunk while keeping the earlier preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"continues after a harmless empty diff entry"`,
   `lua/agentic/ui/diff_preview.test.lua::"returns a no-change outcome for an empty diff"`,

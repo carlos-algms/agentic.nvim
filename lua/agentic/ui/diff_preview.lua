@@ -821,8 +821,9 @@ function M.clear_diff(buf, is_rejection, state, tool_call_id)
         end
     end
 
-    -- A rejected new file has nothing on disk, so its windows need another buffer.
-    if is_rejection then
+    -- Rejecting a new-file suggestion has nothing on disk; never delete a real
+    -- loaded buffer that may hold unsaved work.
+    if is_rejection and is_suggestion then
         local file_path = vim.api.nvim_buf_get_name(bufnr)
         local stat = file_path ~= "" and vim.uv.fs_stat(file_path)
 

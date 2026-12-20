@@ -60,10 +60,14 @@ Chat-buffer content, tool-call blocks, permissions: skill
   after consulting any composed preview: an existing nonempty target (disk file
   or loaded buffer) renders an empty replacement as a deletion preview, and an
   owned append replaces the composed preview (clearing content when empty) in
-  split, inline, and suggestion paths. Only a genuinely empty or nonexistent
-  target is a no-op. A suggestion refresh resolves the target window before
+  split, inline, and suggestion paths, including repeated empty replacements of
+  an already-empty owned split. Only a genuinely empty or nonexistent target is
+  a no-op. Rejection cleanup deletes a buffer only when it is a suggestion
+  buffer with no disk file; never delete a real loaded buffer that can hold
+  unsaved work. A suggestion refresh resolves the target window before
   rewriting, keeps earlier content, and returns incomplete when no window opens.
   Regressions:
+  `lua/agentic/ui/diff_preview.test.lua::"keeps an unsaved loaded buffer when rejecting a deletion preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"stops after a thrown hunk while keeping the earlier preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"continues after a harmless empty diff entry"`,
   `lua/agentic/ui/diff_preview.test.lua::"returns a no-change outcome for an empty diff"`,

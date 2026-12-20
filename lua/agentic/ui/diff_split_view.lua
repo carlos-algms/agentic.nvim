@@ -348,10 +348,9 @@ function M.show_split_diff(opts)
     if
         ToolCallDiff.is_empty_lines(old_lines)
         and ToolCallDiff.is_empty_lines(new_lines)
+        and not existing_split
     then
-        local source_lines = existing_split
-                and split_source_lines(abs_path, opts.state)
-            or read_source_lines(abs_path)
+        local source_lines = read_source_lines(abs_path)
         if not source_lines or ToolCallDiff.is_empty_lines(source_lines) then
             return false
         end
