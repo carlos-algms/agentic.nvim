@@ -181,6 +181,7 @@ ask often.
   identities when a multi-file update carries only locations. Regressions:
   `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
   `lua/agentic/ui/message_writer.test.lua::"clears location paths when an explicit empty list replaces them"`,
+  `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   and

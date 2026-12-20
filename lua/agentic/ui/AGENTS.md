@@ -61,11 +61,13 @@ Chat-buffer content, tool-call blocks, permissions: skill
   only when the call unambiguously has one file; multi-file calls keep each
   diff's path. An explicit empty `locations` list clears location-derived
   paths, while diffs and location paths merge for hooks instead of one
-  suppressing the other. Regressions:
+  suppressing the other; retained diffs still supply their paths when an empty
+  locations list clears locations. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
   `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"clears location paths when an explicit empty list replaces them"`,
+  `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"includes location paths alongside diff paths"`,
   and
   `lua/agentic/ui/message_writer.test.lua::"resolves all location paths when diffs are absent"`.

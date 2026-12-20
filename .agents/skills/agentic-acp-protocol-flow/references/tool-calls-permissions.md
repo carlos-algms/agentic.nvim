@@ -67,7 +67,9 @@ Phase 3: terminal update
   `::"keeps all location paths for hooks"`,
   `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`,
   and
-  `lua/agentic/ui/message_writer.test.lua::"preserves per-file diff paths on a multi-file location-only update"`.
+  `lua/agentic/ui/message_writer.test.lua::"preserves per-file diff paths on a multi-file location-only update"`,
+  and
+  `lua/agentic/ui/message_writer.test.lua::"preserves diff paths when an explicit empty location list clears locations"`.
 - Normalize collection replacement explicitly: present `content` with no diff
   blocks emits an empty diff list; omitted `content` emits no diff field. Empty
   lists still allow independent `rawInput` diff and body fallbacks; structured

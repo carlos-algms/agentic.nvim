@@ -1786,6 +1786,43 @@ describe("agentic.ui.MessageWriter", function()
             end
         )
 
+        it(
+            "preserves diff paths when an explicit empty location list clears locations",
+            function()
+                read_stub:returns({ "a" })
+                local ToolCallDiff = require("agentic.ui.tool_call_diff")
+                writer:write_tool_call_block({
+                    tool_call_id = "clear-locations-with-diffs",
+                    status = "in_progress",
+                    kind = "edit",
+                    argument = "/diff.lua",
+                    file_path = "/diff.lua",
+                    file_paths = { "/diff.lua", "/extra.lua" },
+                    diffs = {
+                        { path = "/diff.lua", old = { "a" }, new = { "b" } },
+                    },
+                })
+
+                writer:update_tool_call_block({
+                    tool_call_id = "clear-locations-with-diffs",
+                    status = "completed",
+                    file_paths = {},
+                })
+
+                local tracker =
+                    writer.tool_call_blocks["clear-locations-with-diffs"]
+                assert.same({}, tracker.file_paths)
+                assert.same({
+                    { path = "/diff.lua", old = { "a" }, new = { "b" } },
+                }, tracker.latest_diffs)
+                assert.same({ "/diff.lua" }, tracker.latest_paths)
+                assert.same(
+                    { "/diff.lua" },
+                    ToolCallDiff.resolve_latest_paths(tracker)
+                )
+            end
+        )
+
         it("includes location paths alongside diff paths", function()
             read_stub:returns({ "old" })
             local ToolCallDiff = require("agentic.ui.tool_call_diff")

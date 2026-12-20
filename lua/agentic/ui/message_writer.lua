@@ -642,6 +642,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     elseif has_incoming_file_paths then
         tracker.latest_paths = ToolCallDiff.resolve_paths({
             tool_call_id = tracker.tool_call_id,
+            diffs = tracker.latest_diffs,
             file_path = incoming_file_path,
             file_paths = incoming_file_paths,
         })
