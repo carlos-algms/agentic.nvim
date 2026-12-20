@@ -17,6 +17,7 @@ local ToolCallDiff = require("agentic.ui.tool_call_diff")
 --- @class agentic.ui.DiffCoordinator
 --- @field _widget agentic.ui.ChatWidget
 --- @field _message_writer agentic.ui.MessageWriter
+--- @field _displayed_paths table<string, string> Path shown for each tool call
 --- @field diff_state agentic.ui.DiffState
 local DiffCoordinator = {}
 DiffCoordinator.__index = DiffCoordinator
@@ -31,6 +32,7 @@ function DiffCoordinator:new(widget, message_writer)
     local instance = setmetatable({
         _widget = widget,
         _message_writer = message_writer,
+        _displayed_paths = {},
         diff_state = diff_state,
     }, self)
 
@@ -95,8 +97,9 @@ function DiffCoordinator:show(tool_call_id)
         return winid
     end
 
+    local did_show = false
     for index, diff in ipairs(diffs) do
-        local ok, err = pcall(DiffPreview.show_diff, {
+        local ok, shown = pcall(DiffPreview.show_diff, {
             file_path = file_path,
             diff = diff,
             state = self.diff_state,
@@ -107,11 +110,22 @@ function DiffCoordinator:show(tool_call_id)
         })
         if not ok then
             Logger.notify(
-                "Failed to show diff preview: " .. tostring(err),
+                "Failed to show diff preview: " .. tostring(shown),
                 vim.log.levels.WARN
             )
+        elseif shown then
+            did_show = true
         end
     end
+    if did_show then
+        self._displayed_paths[tool_call_id] = file_path
+    end
+end
+
+--- @param tool_call_id string
+--- @return string|nil path
+function DiffCoordinator:get_displayed_path(tool_call_id)
+    return self._displayed_paths[tool_call_id]
 end
 
 --- @param tool_call_id string
@@ -122,8 +136,13 @@ function DiffCoordinator:clear(tool_call_id, is_rejection)
         return
     end
 
-    local diff = tracker.diffs[1]
-    local file_path = ToolCallDiff.resolve_path(diff, tracker)
+    --- @type string|nil
+    local file_path = self._displayed_paths[tool_call_id]
+    if not file_path then
+        local diff = tracker.diffs[1]
+        file_path = ToolCallDiff.resolve_path(diff, tracker)
+    end
+    self._displayed_paths[tool_call_id] = nil
     if file_path then
         DiffPreview.clear_diff(
             file_path,

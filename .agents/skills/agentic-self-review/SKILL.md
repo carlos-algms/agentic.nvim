@@ -68,12 +68,22 @@ for every changed file.
     helper used to store or tear down the state
 13. **Latest vs rendered.** Permission previews, hooks, and handoff are side
     effects: check they read latest provider state and complete path
-    collections, not the frozen render snapshot. A location-only update, an
-    empty collection, or a replayed/copied tool-call ID is a boundary case
+    collections, not the frozen render snapshot. Clean up the instance that
+    was actually displayed, not the latest or rendered path. Presence, not
+    length, decides collection replacement: a present empty list clears derived
+    state; omitted keeps prior. Merge independent sources for union effects
+    instead of fallback-only. A location-only update, an empty collection, or a
+    replayed/copied tool-call ID is a boundary case
 14. **Layout and boundary parity.** When both inline and split layouts
     implement a feature, check both. Test empty results, meaningful trailing
     blank lines, one-shot normalization, and duplicate path spellings; they are
-    where regressions survive
+    where regressions survive. Derived line arrays must not be normalized again
+    and a successful no-change composition retires the preview instead of
+    falling back to a failed match
+15. **Repeated events.** For live updates that can repeat (completion,
+    permission updates), make each side effect idempotent per request and file,
+    not just per event. Repeated terminal updates must not enqueue hooks twice;
+    a later completion that adds a file must still notify that new file once
 
 ## Output
 

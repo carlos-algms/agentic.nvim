@@ -49,21 +49,42 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's suggestion when cleanup owner differs"`,
   and
   `lua/agentic/ui/diff_preview.test.lua::"normalizes split path before ownership check"`.
+- Track the path a preview actually displayed per tool call, and clear that
+  instance when permission resolution or terminal cleanup runs, even if later
+  updates retarget the latest path. Refusing another owner's preview must be
+  visible and name both the owner and the requester. Regressions:
+  `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`
+  and
+  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on a suggestion"`.
 - Permission previews and hooks read latest provider state, not the frozen
-  render snapshot. A location-only update retargets latest paths and diffs;
-  all `locations` paths stay available for hooks. Regressions:
+  render snapshot. A location-only update retargets latest paths and diffs
+  only when the call unambiguously has one file; multi-file calls keep each
+  diff's path. An explicit empty `locations` list clears location-derived
+  paths, while diffs and location paths merge for hooks instead of one
+  suppressing the other. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
   `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
+  `::"preserves per-file diff paths on a multi-file location-only update"`,
+  `::"clears location paths when an explicit empty list replaces them"`,
+  `::"includes location paths alongside diff paths"`,
   and
   `lua/agentic/ui/message_writer.test.lua::"resolves all location paths when diffs are absent"`.
 - Inline and split layouts compose same-file diffs: each later entry may depend
-  on text introduced by an earlier entry. New-file suggestions compose against
-  the active suggestion buffer; an empty composed result stays valid and
-  read-only. Normalize diff text once, in the caller or the helper, never both.
+  on text introduced by an earlier entry, and an empty-old full replacement
+  must store its new lines as the inline source for later appends. New-file
+  suggestions compose against the active suggestion buffer; an empty composed
+  result stays valid and read-only. Normalize diff text once, in the caller or
+  the helper, never both; extraction of already-normalized lines preserves
+  meaningful trailing blank lines. A composition that returns to the original
+  content retires the preview instead of falling back to a failed match.
   Regressions:
   `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
-  `lua/agentic/ui/diff_preview.test.lua::"composes same-call diffs on a new-file suggestion"`,
-  `lua/agentic/ui/diff_preview.test.lua::"renders an empty composed suggestion as read-only"`,
+  `::"composes inline diffs after an empty-old full replacement"`,
+  `::"keeps a trailing blank line in a composed inline preview"`,
+  `::"retires the preview when composed diffs restore original content"`,
+  `::"composes same-call diffs on a new-file suggestion"`,
+  `::"renders an empty composed suggestion as read-only"`,
+  `lua/agentic/ui/tool_call_diff.test.lua::"keeps a trailing blank line when extraction inputs are normalized"`,
   and
   `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`.
 

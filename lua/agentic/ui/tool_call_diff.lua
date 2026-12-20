@@ -20,6 +20,7 @@
 --- @field new_text string[]
 --- @field old_text? string[]
 --- @field replace_all? boolean
+--- @field normalized? boolean Inputs are already normalized line arrays
 --- @field strict? boolean When true, don't return fallback blocks if match fails
 
 --- @class agentic.ui.ToolCallDiff.PathGroup
@@ -56,8 +57,23 @@ function M.extract_diff_blocks(opts)
         return diff_blocks
     end
 
-    local old_lines = M.normalize_to_lines(opts.old_text)
-    local new_lines = M.normalize_to_lines(opts.new_text)
+    --- @type string[]
+    local old_lines
+    --- @type string[]
+    local new_lines
+    if opts.normalized then
+        old_lines = opts.old_text ~= nil
+                and opts.old_text ~= vim.NIL
+                and opts.old_text
+            or {}
+        new_lines = opts.new_text ~= nil
+                and opts.new_text ~= vim.NIL
+                and opts.new_text
+            or {}
+    else
+        old_lines = M.normalize_to_lines(opts.old_text)
+        new_lines = M.normalize_to_lines(opts.new_text)
+    end
 
     local abs_path = FileSystem.to_absolute_path(opts.path)
     local file_lines = FileSystem.read_from_buffer_or_disk(abs_path) or {}
@@ -144,6 +160,20 @@ local function hunk_to_block(diff_block, hunk)
     return result
 end
 
+--- Represent a line array so vim.diff preserves trailing blank lines.
+--- @param lines string[]
+--- @return string
+local function lines_to_diff_string(lines)
+    if #lines == 0 then
+        return ""
+    end
+    local text = table.concat(lines, "\n")
+    if lines[#lines] == "" then
+        text = text .. "\n"
+    end
+    return text
+end
+
 --- Minimize diff blocks by removing unchanged lines using vim.diff
 --- @param diff_blocks agentic.ui.ToolCallDiff.DiffBlock[]
 --- @return agentic.ui.ToolCallDiff.DiffBlock[]
@@ -152,8 +182,8 @@ function M.minimize_diff_blocks(diff_blocks)
     local minimized = {}
 
     for _, diff_block in ipairs(diff_blocks) do
-        local old_string = table.concat(diff_block.old_lines, "\n")
-        local new_string = table.concat(diff_block.new_lines, "\n")
+        local old_string = lines_to_diff_string(diff_block.old_lines)
+        local new_string = lines_to_diff_string(diff_block.new_lines)
 
         -- Skip unchanged blocks
         if old_string ~= new_string then
@@ -251,8 +281,8 @@ function M.filter_unchanged_lines(old_lines, new_lines)
     --- @type agentic.ui.ToolCallDiff.FilteredLines
     local result = { old_lines = {}, new_lines = {}, pairs = {} }
 
-    local old_string = table.concat(old_lines, "\n")
-    local new_string = table.concat(new_lines, "\n")
+    local old_string = lines_to_diff_string(old_lines)
+    local new_string = lines_to_diff_string(new_lines)
 
     if old_string == new_string then
         return result
@@ -520,25 +550,28 @@ function M.first_path_group(tracker)
     return target_path, {}
 end
 
---- Unique file paths touched by a tool call's diffs, normalized for dedup.
+--- Unique file paths touched by a tool call's diffs and locations,
+--- de-duplicated by absolute path while preserving diff paths first.
 --- @param tracker agentic.ui.MessageWriter.ToolCallBlock
 --- @return string[] paths
 function M.resolve_paths(tracker)
     --- @type string[]
     local paths = {}
+    local seen = {}
     for _, group in ipairs(group_diffs_by_path(tracker)) do
-        paths[#paths + 1] = group.path
+        local key = FileSystem.to_absolute_path(group.path)
+        if not seen[key] then
+            seen[key] = true
+            paths[#paths + 1] = group.path
+        end
     end
 
-    if #paths == 0 then
-        local seen = {}
-        for _, path in ipairs(tracker.file_paths or {}) do
-            if type(path) == "string" and path ~= "" then
-                local key = FileSystem.to_absolute_path(path)
-                if not seen[key] then
-                    seen[key] = true
-                    paths[#paths + 1] = path
-                end
+    for _, path in ipairs(tracker.file_paths or {}) do
+        if type(path) == "string" and path ~= "" then
+            local key = FileSystem.to_absolute_path(path)
+            if not seen[key] then
+                seen[key] = true
+                paths[#paths + 1] = path
             end
         end
     end

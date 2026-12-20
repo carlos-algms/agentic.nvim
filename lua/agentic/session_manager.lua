@@ -41,6 +41,7 @@ local Hooks = require("agentic.utils.hooks")
 --- @field _session_ready_callbacks fun(succeeded: boolean)[]
 --- @field pending_replacement_sources? table<any, boolean>
 --- @field startup_fallback_key? integer
+--- @field _delivered_hook_paths table<string, table<string, boolean>>
 local SessionManager = {}
 SessionManager.__index = SessionManager
 
@@ -92,6 +93,7 @@ function SessionManager:new(agent, provider_name, on_new_session)
         _on_new_session = on_new_session,
         history_to_send = nil,
         _session_ready_callbacks = {},
+        _delivered_hook_paths = {},
     }, self)
 
     self.agent = agent
@@ -454,6 +456,11 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
     local tracker =
         self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
 
+    local displayed_path = self.diff_coordinator.get_displayed_path
+            and self.diff_coordinator:get_displayed_path(
+                tool_call_update.tool_call_id
+            )
+        or nil
     local is_terminal = tool_call_update.status == "completed"
         or tool_call_update.status == "failed"
     if is_terminal then
@@ -467,10 +474,11 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
         and tracker.kind
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
     then
-        local path = ToolCallDiff.resolve_path(
-            tracker.diffs and tracker.diffs[1],
-            tracker
-        )
+        local path = displayed_path
+            or ToolCallDiff.resolve_path(
+                tracker.diffs and tracker.diffs[1],
+                tracker
+            )
         if path then
             DiffPreview.cleanup_suggestion_buffer(
                 path,
@@ -501,23 +509,34 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
             -- Skip the hook during restore replay: the provider replays
             -- historical tool calls as "completed" but no write happened now.
             if not replaying then
+                self._delivered_hook_paths = self._delivered_hook_paths or {}
+                local delivered =
+                    self._delivered_hook_paths[tool_call_update.tool_call_id]
+                if not delivered then
+                    delivered = {}
+                    self._delivered_hook_paths[tool_call_update.tool_call_id] =
+                        delivered
+                end
                 local paths = ToolCallDiff.resolve_latest_paths(tracker)
                 for _, path in ipairs(paths) do
                     local abs_path = FileSystem.to_absolute_path(path)
-                    local raw_bufnr = vim.fn.bufnr(abs_path)
-                    local is_loaded = raw_bufnr ~= -1
-                        and vim.api.nvim_buf_is_loaded(raw_bufnr)
-                    --- @type number|nil
-                    local bufnr = is_loaded and raw_bufnr or nil
-                    --- @type agentic.UserConfig.FileEditData
-                    local hook_data = {
-                        filepath = abs_path,
-                        session_id = self.session_id,
-                        session_key = self.session_key,
-                        tab_page_id = self.widget:get_visible_tab_id(),
-                        bufnr = bufnr,
-                    }
-                    Hooks.invoke("on_file_edit", hook_data)
+                    if not delivered[abs_path] then
+                        delivered[abs_path] = true
+                        local raw_bufnr = vim.fn.bufnr(abs_path)
+                        local is_loaded = raw_bufnr ~= -1
+                            and vim.api.nvim_buf_is_loaded(raw_bufnr)
+                        --- @type number|nil
+                        local bufnr = is_loaded and raw_bufnr or nil
+                        --- @type agentic.UserConfig.FileEditData
+                        local hook_data = {
+                            filepath = abs_path,
+                            session_id = self.session_id,
+                            session_key = self.session_key,
+                            tab_page_id = self.widget:get_visible_tab_id(),
+                            bufnr = bufnr,
+                        }
+                        Hooks.invoke("on_file_edit", hook_data)
+                    end
                 end
             end
         end
@@ -1048,6 +1067,7 @@ function SessionManager:destroy()
     self._session_ready_callbacks = {}
     self.pending_replacement_sources = nil
     self.history_to_send = nil
+    self._delivered_hook_paths = {}
     if self.chat_history then
         self.chat_history.session_id = nil
         self.chat_history.title = ""

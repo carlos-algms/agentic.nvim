@@ -174,6 +174,24 @@ ask often.
   `lua/agentic/ui/diff_preview.test.lua::"normalizes split path before ownership check"`,
   `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
   and `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`.
+- Collection replacement depends on presence, not length: a present empty list
+  emits and clears the field, while an omitted field keeps prior state. Merge
+  independent provider path sources (diffs and locations) for side effects
+  instead of treating one as a fallback for the other; keep per-file diff
+  identities when a multi-file update carries only locations. Regressions:
+  `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
+  `lua/agentic/ui/message_writer.test.lua::"clears location paths when an explicit empty list replaces them"`,
+  `::"includes location paths alongside diff paths"`,
+  `::"preserves per-file diff paths on a multi-file location-only update"`,
+  and
+  `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`.
+- Cleanup targets the instance actually displayed for a request, not the latest
+  or rendered path. Completion hooks are idempotent per tool call and path
+  across repeated terminal updates. Regressions:
+  `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
+  `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
+  and
+  `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`.
 
 ## Banned calls
 

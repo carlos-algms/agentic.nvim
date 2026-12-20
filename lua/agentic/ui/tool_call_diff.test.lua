@@ -203,6 +203,31 @@ describe("tool_call_diff", function()
             )
             assert.same({}, block.new_lines)
         end)
+
+        it(
+            "keeps a trailing blank line when extraction inputs are normalized",
+            function()
+                read_stub:returns({ "a", "tail" })
+
+                local blocks = ToolCallDiff.extract_diff_blocks({
+                    path = "/test.lua",
+                    old_text = { "a", "tail" },
+                    new_text = { "b", "tail", "" },
+                    normalized = true,
+                    strict = true,
+                })
+
+                local found_blank = false
+                for _, block in ipairs(blocks) do
+                    for _, line in ipairs(block.new_lines) do
+                        if line == "" then
+                            found_blank = true
+                        end
+                    end
+                end
+                assert.is_true(found_blank)
+            end
+        )
     end)
 
     describe("filter_unchanged_lines", function()
@@ -419,5 +444,20 @@ describe("tool_call_diff", function()
 
             assert.same({ "/tmp/dup.lua", "/tmp/fallback.lua" }, paths)
         end)
+
+        it(
+            "merges location paths with diff paths without duplicates",
+            function()
+                local paths = ToolCallDiff.resolve_paths({
+                    tool_call_id = "tc-x",
+                    diffs = {
+                        { path = "/tmp/a.lua", old = { "a" }, new = { "b" } },
+                    },
+                    file_paths = { "/tmp/a.lua", "/tmp/b.lua" },
+                })
+
+                assert.same({ "/tmp/a.lua", "/tmp/b.lua" }, paths)
+            end
+        )
     end)
 end)

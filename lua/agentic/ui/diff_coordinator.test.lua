@@ -322,6 +322,45 @@ describe("agentic.ui.DiffCoordinator", function()
 
             assert.spy(clear_diff_stub).was.called(0)
         end)
+
+        it(
+            "clears the displayed path after later updates retarget the preview",
+            function()
+                local block = edit_block()
+                block.file_path = "/tmp/rendered.lua"
+                block.diffs = {
+                    {
+                        path = "/tmp/rendered.lua",
+                        old = { "old" },
+                        new = { "new" },
+                    },
+                }
+                block.latest_file_path = "/tmp/displayed.lua"
+                block.latest_diffs = {
+                    {
+                        path = "/tmp/displayed.lua",
+                        old = { "a" },
+                        new = { "b" },
+                    },
+                }
+                local c = make_coordinator({ t1 = block })
+                show_diff_stub:returns(true)
+
+                c:show("t1")
+                block.latest_file_path = "/tmp/later.lua"
+                block.latest_diffs = {
+                    {
+                        path = "/tmp/later.lua",
+                        old = { "c" },
+                        new = { "d" },
+                    },
+                }
+                c:clear("t1", false)
+
+                assert.spy(clear_diff_stub).was.called(1)
+                assert.equal("/tmp/displayed.lua", clear_diff_stub.calls[1][1])
+            end
+        )
     end)
 end)
 

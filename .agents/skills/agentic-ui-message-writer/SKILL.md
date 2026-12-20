@@ -152,6 +152,14 @@ clear thinking state first or the next thought extends the wrong extmark.
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
   and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
+- Presence, not length, decides collection replacement: a present empty list
+  clears `file_paths` and location-derived latest paths; omitted keeps prior.
+  Merge diffs and location paths for hooks; retarget per-file diff paths only
+  when the call is unambiguously single-file. Tests:
+  `lua/agentic/ui/message_writer.test.lua::"clears location paths when an explicit empty list replaces them"`,
+  `::"includes location paths alongside diff paths"`,
+  `::"preserves per-file diff paths on a multi-file location-only update"`,
+  and `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`.
 - Overwriting status/button rows while permission is pending: buttons disappear
   until the next focus repaint. Use `_render_permission_section`.
 

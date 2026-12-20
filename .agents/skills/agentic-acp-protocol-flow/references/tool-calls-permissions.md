@@ -57,8 +57,17 @@ Phase 3: terminal update
 ## Design rules
 
 - Updates patch scalar fields but replace `content` and `locations`
-  collections wholesale. Keep every path from `locations` in `file_paths`; never
+  collections wholesale. Presence, not length, decides replacement: a present
+  empty `locations` emits `file_paths = {}` and clears location-derived state;
+  omitted keeps prior. Keep every path from `locations` in `file_paths`; never
   reduce the collection to its first entry when hooks need all touched files.
+  Merge diff paths and location paths for hooks; retarget per-file diff paths
+  only when the call is unambiguously single-file. Tests:
+  `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
+  `::"keeps all location paths for hooks"`,
+  `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`,
+  and
+  `lua/agentic/ui/message_writer.test.lua::"preserves per-file diff paths on a multi-file location-only update"`.
 - Normalize collection replacement explicitly: present `content` with no diff
   blocks emits an empty diff list; omitted `content` emits no diff field. Empty
   lists still allow independent `rawInput` diff and body fallbacks; structured
@@ -73,7 +82,9 @@ Phase 3: terminal update
   provider handoff replays the final state; replay itself preserves supplied
   latest metadata, renders supplied rendered fields, and must not dispatch
   inherited hooks. Provider handoff strips latest provider hook fields from
-  copied tool calls. Regressions:
+  copied tool calls. Completion hooks fire once per tool call and path across
+  repeated terminal updates; permission-resolution cleanup clears the preview
+  instance actually displayed, not the latest or rendered path. Regressions:
   `lua/agentic/acp/acp_client.test.lua::"emits empty diffs when content replaces diffs with none"`,
   `lua/agentic/acp/acp_client.test.lua::"uses rawInput diff when content has no diff entries"`,
   `lua/agentic/acp/acp_client.test.lua::"uses rawInput body when content has no diffs"`,
@@ -86,6 +97,8 @@ Phase 3: terminal update
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
   `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,
+  `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
   and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
 - Body accumulates across changed body updates.
 - Range extmark in `NS_TOOL_BLOCKS` is the block position source of truth.

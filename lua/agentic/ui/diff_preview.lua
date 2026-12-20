@@ -21,6 +21,20 @@ local function owner_for(state)
     return state and tostring(state) or LEGACY_OWNER
 end
 
+--- @param opts agentic.ui.DiffPreview.ShowOpts
+local function notify_owner_conflict(opts)
+    local owner = opts.state and opts.state.preview_tool_call_id
+        or "another request"
+    Logger.notify(
+        string.format(
+            "Diff preview belongs to tool call %s; tool call %s has no preview",
+            tostring(owner),
+            tostring(opts.tool_call_id or "unknown")
+        ),
+        vim.log.levels.WARN
+    )
+end
+
 --- @param a string
 --- @param b string
 --- @return boolean same
@@ -319,7 +333,7 @@ function M.show_diff(opts)
     local mode = vim.api.nvim_get_mode().mode
     if mode ~= "n" then
         Logger.debug("show_diff: skipped, not in normal mode:", mode)
-        return
+        return false
     end
 
     local preview_bufnr = opts.state and opts.state.preview_bufnr
@@ -334,18 +348,16 @@ function M.show_diff(opts)
                 opts.state
                 and opts.state.preview_tool_call_id ~= opts.tool_call_id
             then
-                Logger.debug(
-                    "show_diff: keeping suggestion preview owned by another tool call"
-                )
-                return
+                notify_owner_conflict(opts)
+                return false
             end
             local old_lines = ToolCallDiff.normalize_to_lines(opts.diff.old)
             local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
             if ToolCallDiff.is_empty_lines(old_lines) then
                 if not ToolCallDiff.is_empty_lines(new_lines) then
-                    M._show_new_file_diff(opts, new_lines)
+                    return M._show_new_file_diff(opts, new_lines)
                 end
-                return
+                return false
             end
             local current_lines =
                 vim.api.nvim_buf_get_lines(preview_bufnr, 0, -1, false)
@@ -356,14 +368,13 @@ function M.show_diff(opts)
                 opts.diff.all
             )
             if modified then
-                M._show_new_file_diff(opts, modified)
-            else
-                Logger.notify(
-                    "Diff preview: could not match diff in " .. opts.file_path,
-                    vim.log.levels.WARN
-                )
+                return M._show_new_file_diff(opts, modified)
             end
-            return
+            Logger.notify(
+                "Diff preview: could not match diff in " .. opts.file_path,
+                vim.log.levels.WARN
+            )
+            return false
         end
     end
 
@@ -375,7 +386,7 @@ function M.show_diff(opts)
                 vim.log.levels.WARN
             )
         elseif success then
-            return
+            return true
         end
         local split_state = opts.state.split_state
         local existing_split = opts.append
@@ -385,7 +396,7 @@ function M.show_diff(opts)
             Logger.debug(
                 "show_diff: keeping existing split preview after append failure"
             )
-            return
+            return true
         end
         Logger.debug("show_diff: split view failed, falling back to inline")
     end
@@ -399,9 +410,9 @@ function M.show_diff(opts)
         if not vim.uv.fs_stat(abs_path) then
             local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
             if not ToolCallDiff.is_empty_lines(new_lines) then
-                M._show_new_file_diff(opts, new_lines)
+                return M._show_new_file_diff(opts, new_lines)
             end
-            return
+            return false
         end
     end
 
@@ -435,11 +446,22 @@ function M.show_diff(opts)
                     path = opts.file_path,
                     old_text = original,
                     new_text = modified,
+                    normalized = true,
                     strict = true,
                 })
                 if #blocks > 0 then
                     composed_lines = modified
                     diff_blocks = blocks
+                elseif
+                    preview_bufnr and vim.api.nvim_buf_is_valid(preview_bufnr)
+                then
+                    M.clear_diff(
+                        preview_bufnr,
+                        nil,
+                        opts.state,
+                        opts.tool_call_id
+                    )
+                    return false
                 end
             end
         end
@@ -466,7 +488,7 @@ function M.show_diff(opts)
                 vim.log.levels.WARN
             )
         end
-        return
+        return false
     end
 
     local bufnr = vim.fn.bufnr(opts.file_path)
@@ -478,13 +500,13 @@ function M.show_diff(opts)
     local owner = owner_for(opts.state)
     local inline_owner = vim.b[bufnr]._agentic_inline_diff_owner
     if inline_owner and inline_owner ~= owner then
-        return
+        return false
     end
 
     local winid = BufHelpers.find_visible_win(bufnr, nil, opts.tabpage)
     local target_winid = winid or opts.get_winid(bufnr)
     if not target_winid then
-        return
+        return false
     end
 
     local state = opts.state
@@ -500,7 +522,7 @@ function M.show_diff(opts)
         Logger.debug(
             "show_diff: keeping inline preview owned by another tool call"
         )
-        return
+        return false
     end
     local appending = opts.append and owns_preview
     if not appending then
@@ -575,18 +597,21 @@ function M.show_diff(opts)
         if opts.state then
             local preview_lines = composed_lines
             if not preview_lines then
-                local original = FileSystem.read_from_buffer_or_disk(abs_path)
-                if original then
-                    local old_lines =
-                        ToolCallDiff.normalize_to_lines(opts.diff.old)
-                    local new_lines =
-                        ToolCallDiff.normalize_to_lines(opts.diff.new)
-                    preview_lines = ToolCallDiff.apply_diff(
-                        original,
-                        old_lines,
-                        new_lines,
-                        opts.diff.all
-                    )
+                local old_lines = ToolCallDiff.normalize_to_lines(opts.diff.old)
+                local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
+                if ToolCallDiff.is_empty_lines(old_lines) then
+                    preview_lines = vim.deepcopy(new_lines)
+                else
+                    local original =
+                        FileSystem.read_from_buffer_or_disk(abs_path)
+                    if original then
+                        preview_lines = ToolCallDiff.apply_diff(
+                            original,
+                            old_lines,
+                            new_lines,
+                            opts.diff.all
+                        )
+                    end
                 end
             end
             opts.state.preview_bufnr = bufnr
@@ -610,6 +635,7 @@ function M.show_diff(opts)
             end)
         end
     end
+    return true
 end
 
 --- Clears the diff highlights from the given buffer
@@ -832,8 +858,8 @@ function M._show_new_file_diff(opts, new_lines)
         and opts.state.preview_bufnr == bufnr
         and opts.state.preview_tool_call_id ~= opts.tool_call_id
     then
-        Logger.debug("show_diff: keeping suggestion owned by another tool call")
-        return
+        notify_owner_conflict(opts)
+        return false
     end
     local owned_refresh = opts.state ~= nil
         and opts.state.preview_bufnr == bufnr
@@ -882,7 +908,7 @@ function M._show_new_file_diff(opts, new_lines)
                 end
             end
         end
-        return
+        return false
     end
     retire_previous_inline_preview(opts.state, bufnr)
     if opts.state then
@@ -896,6 +922,7 @@ function M._show_new_file_diff(opts, new_lines)
     vim.schedule(function()
         HunkNavigation.navigate_next(bufnr, opts.state)
     end)
+    return true
 end
 
 --- Replace suggestion buffer with the real file in the same window.

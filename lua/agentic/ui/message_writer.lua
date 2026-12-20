@@ -2,6 +2,7 @@ local ToolCallDiff = require("agentic.ui.tool_call_diff")
 local BufHelpers = require("agentic.utils.buf_helpers")
 local Config = require("agentic.config")
 local DiffHighlighter = require("agentic.utils.diff_highlighter")
+local FileSystem = require("agentic.utils.file_system")
 local Fold = require("agentic.ui.tool_call_fold")
 local JsonFormat = require("agentic.utils.json_format")
 local Logger = require("agentic.utils.logger")
@@ -53,7 +54,7 @@ local TITLE_FENCE = "`````"
 --- @field latest_diffs? agentic.ui.MessageWriter.ToolCallDiff[] Latest provider diffs; hooks and history use this
 --- @field latest_file_path? string Latest provider file path; hooks and history use this
 --- @field latest_paths? string[] Latest resolved provider paths; hooks use this
---- @field file_paths? string[] Provider location paths when content diffs are absent
+--- @field file_paths? string[] Provider location paths; hooks use all touched files
 --- @field has_fold? boolean
 --- @field permission? agentic.ui.MessageWriter.PermissionState
 --- @field rendered_button_count? integer Rendered button-row count; lags `permission` state until the next `repaint_status_row`.
@@ -565,7 +566,6 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     local has_incoming_file_path = type(incoming_file_path) == "string"
         and incoming_file_path ~= ""
     local has_incoming_file_paths = incoming_file_paths ~= nil
-        and #incoming_file_paths > 0
 
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
     if has_incoming_file_paths then
@@ -588,17 +588,51 @@ function MessageWriter:update_tool_call_block(tool_call_block)
         tracker.latest_file_path = previous_latest_file_path
     end
     if has_incoming_file_path and not has_incoming_diff_paths then
-        local retargeted = {}
-        for i, diff in ipairs(tracker.latest_diffs or {}) do
-            local copy = vim.deepcopy(diff)
-            copy.path = incoming_file_path
-            retargeted[i] = copy
+        local diff_file_keys = {}
+        local diff_file_count = 0
+        local diff_fallback = previous_latest_file_path or previous_file_path
+        for _, diff in ipairs(tracker.latest_diffs or {}) do
+            local path = type(diff.path) == "string"
+                    and diff.path ~= ""
+                    and diff.path
+                or diff_fallback
+            if type(path) == "string" and path ~= "" then
+                local key = FileSystem.to_absolute_path(path)
+                if not diff_file_keys[key] then
+                    diff_file_keys[key] = true
+                    diff_file_count = diff_file_count + 1
+                end
+            end
         end
-        if #retargeted > 0 then
-            tracker.latest_diffs = retargeted
+        local location_keys = {}
+        local location_count = 0
+        if has_incoming_file_paths then
+            local paths = incoming_file_paths or {}
+            for _, path in ipairs(paths) do
+                if type(path) == "string" and path ~= "" then
+                    local key = FileSystem.to_absolute_path(path)
+                    if not location_keys[key] then
+                        location_keys[key] = true
+                        location_count = location_count + 1
+                    end
+                end
+            end
+        elseif has_incoming_file_path then
+            location_count = 1
+        end
+        if diff_file_count <= 1 and location_count <= 1 then
+            local retargeted = {}
+            for i, diff in ipairs(tracker.latest_diffs or {}) do
+                local copy = vim.deepcopy(diff)
+                copy.path = incoming_file_path
+                retargeted[i] = copy
+            end
+            if #retargeted > 0 then
+                tracker.latest_diffs = retargeted
+            end
         end
     end
-    if has_incoming_diff_paths then
+    if has_incoming_diff_paths or has_incoming_file_path then
         tracker.latest_paths = ToolCallDiff.resolve_paths({
             tool_call_id = tracker.tool_call_id,
             diffs = tracker.latest_diffs,
@@ -608,10 +642,9 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     elseif has_incoming_file_paths then
         tracker.latest_paths = ToolCallDiff.resolve_paths({
             tool_call_id = tracker.tool_call_id,
+            file_path = incoming_file_path,
             file_paths = incoming_file_paths,
         })
-    elseif has_incoming_file_path then
-        tracker.latest_paths = { incoming_file_path }
     elseif tracker.latest_paths == nil then
         tracker.latest_paths = ToolCallDiff.resolve_paths({
             tool_call_id = tracker.tool_call_id,

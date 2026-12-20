@@ -1252,6 +1252,38 @@ describe("agentic.SessionManager", function()
             assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
         end)
 
+        it("cleans the displayed suggestion path after retargeting", function()
+            local session = make_session({
+                ["tc-1"] = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = "/tmp/rendered.lua",
+                    diffs = {
+                        {
+                            path = "/tmp/rendered.lua",
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                    },
+                },
+            })
+            session.diff_coordinator.get_displayed_path = function()
+                return "/tmp/displayed.lua"
+            end
+
+            SessionManager._on_tool_call_update(
+                session,
+                { tool_call_id = "tc-1", status = "completed" }
+            )
+
+            assert.spy(cleanup_suggestion_buffer_stub).was.called(1)
+            assert.equal(
+                "/tmp/displayed.lua",
+                cleanup_suggestion_buffer_stub.calls[1][1]
+            )
+            assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
+        end)
+
         it("keeps the diff preview for in-progress updates", function()
             local clear_spy = spy.new(function() end)
             local session = make_session({
@@ -1619,6 +1651,41 @@ describe("agentic.SessionManager", function()
             assert.equal("/tmp/first.lua", hook_spy.calls[1][1].filepath)
             assert.equal("/tmp/second.lua", hook_spy.calls[2][1].filepath)
         end)
+
+        it(
+            "invokes on_file_edit once per path across repeated completions",
+            function()
+                local hook_spy = spy.new(function() end)
+                Config.hooks = Config.hooks or {}
+                Config.hooks.on_file_edit = function(data)
+                    hook_spy(data)
+                end
+                local session = make_session({
+                    ["tc-1"] = {
+                        kind = "edit",
+                        status = "completed",
+                        file_path = "/tmp/first.lua",
+                        latest_paths = {
+                            "/tmp/first.lua",
+                            "/tmp/second.lua",
+                        },
+                    },
+                })
+
+                SessionManager._on_tool_call_update(
+                    session,
+                    { tool_call_id = "tc-1", status = "completed" }
+                )
+                SessionManager._on_tool_call_update(
+                    session,
+                    { tool_call_id = "tc-1", status = "completed" }
+                )
+
+                assert.spy(hook_spy).was.called(2)
+                assert.equal("/tmp/first.lua", hook_spy.calls[1][1].filepath)
+                assert.equal("/tmp/second.lua", hook_spy.calls[2][1].filepath)
+            end
+        )
 
         it("stores latest provider diffs in history for replay", function()
             local rendered_path = "/tmp/rendered.lua"

@@ -1759,6 +1759,87 @@ describe("agentic.ui.MessageWriter", function()
             )
         end)
 
+        it(
+            "clears location paths when an explicit empty list replaces them",
+            function()
+                read_stub:returns({ "old" })
+                local ToolCallDiff = require("agentic.ui.tool_call_diff")
+                writer:write_tool_call_block({
+                    tool_call_id = "clear-locations",
+                    status = "in_progress",
+                    kind = "edit",
+                    argument = "/one.lua",
+                    file_path = "/one.lua",
+                    file_paths = { "/one.lua", "/two.lua" },
+                })
+
+                writer:update_tool_call_block({
+                    tool_call_id = "clear-locations",
+                    status = "completed",
+                    file_paths = {},
+                })
+
+                local tracker = writer.tool_call_blocks["clear-locations"]
+                assert.same({}, tracker.file_paths)
+                assert.same({}, tracker.latest_paths)
+                assert.same({}, ToolCallDiff.resolve_latest_paths(tracker))
+            end
+        )
+
+        it("includes location paths alongside diff paths", function()
+            read_stub:returns({ "old" })
+            local ToolCallDiff = require("agentic.ui.tool_call_diff")
+            writer:write_tool_call_block({
+                tool_call_id = "mixed-paths",
+                status = "in_progress",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                file_paths = { "/one.lua", "/two.lua" },
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            })
+
+            local tracker = writer.tool_call_blocks["mixed-paths"]
+            assert.same(
+                { "/one.lua", "/two.lua" },
+                ToolCallDiff.resolve_latest_paths(tracker)
+            )
+        end)
+
+        it(
+            "preserves per-file diff paths on a multi-file location-only update",
+            function()
+                read_stub:returns({ "old" })
+                writer:write_tool_call_block({
+                    tool_call_id = "multi-location",
+                    status = "in_progress",
+                    kind = "edit",
+                    argument = "/a.lua",
+                    file_path = "/a.lua",
+                    diffs = {
+                        { path = "/a.lua", old = { "a1" }, new = { "a2" } },
+                        { path = "/b.lua", old = { "b1" }, new = { "b2" } },
+                    },
+                })
+
+                writer:update_tool_call_block({
+                    tool_call_id = "multi-location",
+                    status = "completed",
+                    file_path = "/a.lua",
+                    file_paths = { "/a.lua", "/b.lua" },
+                })
+
+                local tracker = writer.tool_call_blocks["multi-location"]
+                assert.same({
+                    { path = "/a.lua", old = { "a1" }, new = { "a2" } },
+                    { path = "/b.lua", old = { "b1" }, new = { "b2" } },
+                }, tracker.latest_diffs)
+                assert.same({ "/a.lua", "/b.lua" }, tracker.latest_paths)
+            end
+        )
+
         it("replaces latest diffs without deep-merging list entries", function()
             read_stub:returns({ "old" })
             writer:write_tool_call_block({

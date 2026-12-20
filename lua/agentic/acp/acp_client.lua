@@ -661,11 +661,9 @@ function ACPClient:__build_tool_call_message(update)
                 location_paths[#location_paths + 1] = location.path
             end
         end
-        if #location_paths > 0 then
-            message.file_paths = location_paths
-            if not message.file_path then
-                message.file_path = location_paths[1]
-            end
+        message.file_paths = location_paths
+        if not message.file_path and location_paths[1] then
+            message.file_path = location_paths[1]
         end
     end
 

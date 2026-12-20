@@ -2561,6 +2561,23 @@ describe("ACPClient", function()
             )
         end)
 
+        it(
+            "emits empty location paths when locations is explicitly empty",
+            function()
+                local client = create_ready_client()
+
+                ---@diagnostic disable: invisible, assign-type-mismatch
+                local message = client:__build_tool_call_message({
+                    toolCallId = "tc-x",
+                    kind = "edit",
+                    locations = {},
+                })
+                ---@diagnostic enable: invisible, assign-type-mismatch
+
+                assert.same({}, message.file_paths)
+            end
+        )
+
         it("omits diffs when content is absent", function()
             local client = create_ready_client()
 
