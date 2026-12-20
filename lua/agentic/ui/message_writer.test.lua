@@ -1948,6 +1948,37 @@ describe("agentic.ui.MessageWriter", function()
             end
         )
 
+        it(
+            "preserves raw target when a diff update repeats the same target",
+            function()
+                read_stub:returns({ "a" })
+                writer:write_tool_call_block({
+                    tool_call_id = "raw-repeat-diff",
+                    status = "in_progress",
+                    kind = "edit",
+                    argument = "/b.lua",
+                    file_path = "/b.lua",
+                    raw_file_path = "/a.lua",
+                    file_paths = { "/b.lua" },
+                    diffs = {
+                        { path = "/b.lua", old = { "a" }, new = { "b" } },
+                    },
+                })
+
+                writer:update_tool_call_block({
+                    tool_call_id = "raw-repeat-diff",
+                    status = "in_progress",
+                    diffs = {
+                        { path = "/b.lua", old = { "a" }, new = { "b" } },
+                    },
+                })
+
+                local tracker = writer.tool_call_blocks["raw-repeat-diff"]
+                assert.equal("/a.lua", tracker.raw_file_path)
+                assert.same({ "/b.lua", "/a.lua" }, tracker.latest_paths)
+            end
+        )
+
         it("keeps rawInput target independent of diff and locations", function()
             read_stub:returns({ "a" })
             local ToolCallDiff = require("agentic.ui.tool_call_diff")
@@ -2150,6 +2181,47 @@ describe("agentic.ui.MessageWriter", function()
                     { "/live.lua" },
                     ToolCallDiff.resolve_latest_paths(tracker)
                 )
+            end
+        )
+
+        it(
+            "does not restore historical path after a later live update",
+            function()
+                read_stub:returns({ "a" })
+                local ToolCallDiff = require("agentic.ui.tool_call_diff")
+                writer:replay_history_messages({
+                    {
+                        type = "tool_call",
+                        tool_call_id = "replayed-later",
+                        kind = "edit",
+                        status = "completed",
+                        file_path = "/old.lua",
+                        diffs = {
+                            {
+                                path = "/old.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
+                        },
+                    },
+                })
+                writer:update_tool_call_block({
+                    tool_call_id = "replayed-later",
+                    status = "in_progress",
+                })
+                writer:update_tool_call_block({
+                    tool_call_id = "replayed-later",
+                    status = "completed",
+                    diffs = {
+                        { old = { "a" }, new = { "b" } },
+                    },
+                })
+
+                local tracker = writer.tool_call_blocks["replayed-later"]
+                assert.equal("/old.lua", tracker.file_path)
+                assert.is_nil(tracker.latest_file_path)
+                assert.same({}, tracker.latest_paths)
+                assert.same({}, ToolCallDiff.resolve_latest_paths(tracker))
             end
         )
 

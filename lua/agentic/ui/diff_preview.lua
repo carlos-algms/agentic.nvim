@@ -376,6 +376,12 @@ function M.show_diff(opts)
                 "Diff preview: could not match diff in " .. opts.file_path,
                 vim.log.levels.WARN
             )
+            if opts.append then
+                if opts.state then
+                    opts.state.preview_incomplete = true
+                end
+                return false, nil, true
+            end
             return false
         end
     end
@@ -945,6 +951,7 @@ function M._show_new_file_diff(opts, new_lines)
         opts.state.preview_tool_call_id = opts.tool_call_id
         opts.state.preview_lines = nil
         opts.state.preview_path = nil
+        opts.state.preview_incomplete = nil
     end
     HunkNavigation.setup_keymaps(bufnr, opts.state)
     vim.schedule(function()

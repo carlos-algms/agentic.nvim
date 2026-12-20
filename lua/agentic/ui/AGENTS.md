@@ -40,6 +40,7 @@ Chat-buffer content, tool-call blocks, permissions: skill
   alone. A later successful append clears the incomplete flag. Regressions:
   `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`,
   `lua/agentic/ui/diff_preview.test.lua::"marks inline preview incomplete when an append cannot compose and clears it on a later match"`,
+  `lua/agentic/ui/diff_preview.test.lua::"marks a suggestion incomplete when an appended diff cannot match and clears on a later match"`,
   `lua/agentic/ui/diff_split_view.test.lua::"marks a split incomplete when an appended diff cannot match and clears it on a later match"`,
   and
   `lua/agentic/ui/diff_coordinator.test.lua::"stops and keeps the displayed path when an append is incomplete"`.
@@ -107,10 +108,10 @@ Chat-buffer content, tool-call blocks, permissions: skill
   of diffs and locations and survives an explicit empty locations list; only an
   actual canonical diff-path change on a single-file location retarget abandons
   the stale raw target, while repeating the same diff path preserves it. A
-  replacement diff together with locations that move to another target also
-  abandons raw unless raw remains among the incoming targets. Retarget guards
-  read effective stored `file_paths`, not only the incoming payload.
-  Regressions:
+  replacement diff together with locations abandons raw only when the primary
+  target actually changes and raw is not among the incoming targets; repeating
+  the same diff target preserves raw provenance. Retarget guards read effective
+  stored `file_paths`, not only the incoming payload. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
   `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
@@ -120,6 +121,7 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `::"keeps a retained pathless diff path when empty locations clear"`,
   `::"keeps rawInput target independent of diff and locations"`,
   `::"keeps raw target when a location update repeats the diff path"`,
+  `::"preserves raw target when a diff update repeats the same target"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"abandons raw target when replacement diffs move to a new location"`,
   `lua/agentic/acp/acp_client.test.lua::"keeps rawInput target independent of locations"`,

@@ -142,8 +142,8 @@ clear thinking state first or the next thought extends the wrong extmark.
   state; replay itself preserves supplied latest metadata, renders supplied
   rendered fields, and clears latest hook paths so replayed IDs never dispatch
   inherited hooks. Replayed trackers drop inherited hook metadata on the first
-  live update reusing the id, so historical diffs cannot regenerate old-provider
-  paths. Regressions:
+  live update reusing the id and never fall back to rendered historical diffs
+  or paths on later updates. Regressions:
   `lua/agentic/ui/message_writer.test.lua::"keeps rendered diffs after an update carries new diffs"`,
   `::"keeps latest provider data when an update omits it"`,
   `::"replaces latest diffs with an explicit empty list"`,
@@ -152,6 +152,7 @@ clear thinking state first or the next thought extends the wrong extmark.
   `::"keeps all latest paths when a clear omits paths"`,
   `::"keeps supplied latest metadata and rendered fields on replay"`,
   `::"drops replayed hook metadata when a live update reuses the id"`,
+  `::"does not restore historical path after a later live update"`,
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
   and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
@@ -164,6 +165,7 @@ clear thinking state first or the next thought extends the wrong extmark.
   `::"keeps a retained pathless diff path when empty locations clear"`,
   `::"keeps rawInput target independent of diff and locations"`,
   `::"keeps raw target when a location update repeats the diff path"`,
+  `::"preserves raw target when a diff update repeats the same target"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"abandons raw target when replacement diffs move to a new location"`,
   `::"includes location paths alongside diff paths"`,
@@ -176,6 +178,7 @@ clear thinking state first or the next thought extends the wrong extmark.
   path. Tests:
   `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`,
   `lua/agentic/ui/diff_preview.test.lua::"marks inline preview incomplete when an append cannot compose and clears it on a later match"`,
+  `lua/agentic/ui/diff_preview.test.lua::"marks a suggestion incomplete when an appended diff cannot match and clears on a later match"`,
   `lua/agentic/ui/diff_split_view.test.lua::"marks a split incomplete when an appended diff cannot match and clears it on a later match"`,
   and
   `lua/agentic/ui/diff_coordinator.test.lua::"stops and keeps the displayed path when an append is incomplete"`.

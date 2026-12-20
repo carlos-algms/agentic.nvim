@@ -77,9 +77,9 @@ for every changed file.
     not a fallback suppressed by locations or diff presence, but an actual
     canonical diff-path change on a single-file location retarget abandons the
     stale raw target; repeating the same path preserves it, while a replacement
-    diff plus locations moving to another target abandons raw unless raw remains
-    among incoming targets. A location-only update, an empty collection, or a
-    replayed/copied tool-call ID is a boundary case
+    diff plus locations abandons raw only on an actual target change when raw is
+    not among incoming targets. A location-only update, an empty collection, or
+    a replayed/copied tool-call ID is a boundary case
 14. **Layout and boundary parity.** When both inline and split layouts
     implement a feature, check both. Test empty results, meaningful trailing
     blank lines, one-shot normalization, and duplicate path spellings; they are
@@ -88,9 +88,10 @@ for every changed file.
     falling back to a failed match, in every layout. A failed owned same-file
     append keeps the preview already shown for that file, never clears it, falls
     back to matching against the original source, or lets a later hunk replace
-    earlier annotations. A preview left showing earlier content, in split or
-    inline layout, carries an explicit incomplete outcome so callers stop
-    applying later hunks instead of treating the partial preview as success. A
+    earlier annotations. A preview left showing earlier content, in split,
+    inline, or new-file suggestion layout, carries an explicit incomplete
+    outcome so callers stop applying later hunks instead of treating the
+    partial preview as success. A
     retirement is a handled outcome distinct from failure, so no fallback
     renders a false edit. A
     foreign-owned preview is never reported as displayed or allowed to fall
@@ -109,9 +110,11 @@ for every changed file.
     ACP sends the duplicate's tool-call update first; the pending original keeps
     its displayed path. Retarget and ownership gates read the effective stored
     state, not only the incoming payload. A replayed tracker's historical hook
-    metadata must not feed a live update reusing the same id, and a replacement
-    diff plus locations moving to another target abandons stale raw provenance
-    unless raw remains among incoming targets. Suggestion buffers keep a persistent
+    metadata must not feed any later live update reusing the same id, and a
+    replacement diff plus locations abandons stale raw provenance only on an
+    actual target change when raw is not among incoming targets; repeating the
+    same target preserves raw. Explicit content diffs take precedence over a
+    different rawInput path. Suggestion buffers keep a persistent
     per-tool-call owner check after acceptance clears active preview state, and
     cleanup falls back to the latest provider target before rendered data, and
     every accepted suggestion path is retained as a set until terminal cleanup

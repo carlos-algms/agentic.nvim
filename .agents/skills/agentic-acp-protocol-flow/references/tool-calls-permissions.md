@@ -66,15 +66,20 @@ Phase 3: terminal update
   `raw_file_path` as independent provenance even when a content diff also sets
   `file_path`, and retain it when an explicit empty locations list clears
   locations. A single-file location retarget abandons the stale raw target; a
-  replacement diff plus locations moving to another target also abandons raw
-  unless raw remains among the incoming targets. Tests:
+  replacement diff plus locations abandons raw only on an actual target change
+  and when raw is not among incoming targets; repeating the same target
+  preserves raw provenance. When explicit content diffs target a path different
+  from rawInput file_path, keep the explicit diff target as the mutation and
+  drop raw; with no explicit diff target or a matching one, keep raw. Tests:
   `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
   `::"keeps all location paths for hooks"`,
   `::"keeps rawInput target independent of locations"`,
   `lua/agentic/ui/message_writer.test.lua::"keeps rawInput target independent of diff and locations"`,
   `::"keeps raw target when a location update repeats the diff path"`,
+  `::"preserves raw target when a diff update repeats the same target"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"abandons raw target when replacement diffs move to a new location"`,
+  `lua/agentic/acp/acp_client.test.lua::"drops rawInput target when explicit diffs target another path"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`,
   and
@@ -92,8 +97,9 @@ Phase 3: terminal update
   History records use latest provider data for their rendered fields so
   provider handoff replays the final state; replay itself preserves supplied
   latest metadata, renders supplied rendered fields, and must not dispatch
-  inherited hooks. Replayed trackers keep rendered data for display but drop
-  inherited hook metadata on the first live update reusing the id. Provider
+  inherited hooks. Replayed trackers keep rendered data for display, drop
+  inherited hook metadata on the first live update reusing the id, and never
+  fall back to historical rendered diffs or paths on later updates. Provider
   handoff strips latest provider hook fields from copied tool calls. Completion
   hooks fire once per tool call and path across
   repeated terminal updates; permission-resolution cleanup clears the preview
@@ -110,6 +116,7 @@ Phase 3: terminal update
   `::"keeps all latest paths when a clear omits paths"`,
   `::"keeps supplied latest metadata and rendered fields on replay"`,
   `::"drops replayed hook metadata when a live update reuses the id"`,
+  `::"does not restore historical path after a later live update"`,
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
   `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,

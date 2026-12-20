@@ -56,7 +56,8 @@ local TITLE_FENCE = "`````"
 --- @field latest_paths? string[] Latest resolved provider paths; hooks use this
 --- @field file_paths? string[] Provider location paths; hooks use all touched files
 --- @field raw_file_path? string Provider rawInput target path; independent of diffs and locations
---- @field replayed? boolean Restored history entry whose hook metadata is inert until a live update
+--- @field replayed? boolean Restored history entry; never falls back to rendered metadata
+--- @field replay_hook_state? boolean Inherited hook metadata waiting to clear on first live update
 --- @field has_fold? boolean
 --- @field permission? agentic.ui.MessageWriter.PermissionState
 --- @field rendered_button_count? integer Rendered button-row count; lags `permission` state until the next `repaint_status_row`.
@@ -451,6 +452,7 @@ function MessageWriter:write_tool_call_block(tool_call_block, is_replay)
     if is_replay then
         tool_call_block.latest_paths = {}
         tool_call_block.replayed = true
+        tool_call_block.replay_hook_state = true
     elseif tool_call_block.latest_paths == nil then
         tool_call_block.latest_paths = ToolCallDiff.resolve_paths({
             tool_call_id = tool_call_block.tool_call_id,
@@ -549,8 +551,8 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     self:_capture_scroll(self.bufnr)
 
     local is_replayed_tracker = tracker.replayed == true
-    if is_replayed_tracker then
-        tracker.replayed = nil
+    if tracker.replay_hook_state then
+        tracker.replay_hook_state = nil
         tracker.latest_diffs = nil
         tracker.latest_file_path = nil
         tracker.latest_paths = nil
@@ -679,43 +681,90 @@ function MessageWriter:update_tool_call_block(tool_call_block)
         and tracker.raw_file_path ~= nil
         and has_incoming_diff_paths
     then
-        local raw_key = FileSystem.to_absolute_path(tracker.raw_file_path)
-        local raw_still_targeted = false
-        if has_incoming_file_path then
-            ---@cast incoming_file_path string
-            if FileSystem.to_absolute_path(incoming_file_path) == raw_key then
-                raw_still_targeted = true
+        local function primary_target_keys(diffs, fallback, explicit)
+            local keys = {}
+            local count = 0
+            local function add(path)
+                if type(path) == "string" and path ~= "" then
+                    local key = FileSystem.to_absolute_path(path)
+                    if not keys[key] then
+                        keys[key] = true
+                        count = count + 1
+                    end
+                end
             end
-        end
-        if not raw_still_targeted then
-            for _, diff in ipairs(tracker.latest_diffs or {}) do
+            for _, diff in ipairs(diffs or {}) do
                 local path = type(diff.path) == "string"
                         and diff.path ~= ""
                         and diff.path
-                    or incoming_file_path
-                if
-                    type(path) == "string"
-                    and path ~= ""
-                    and FileSystem.to_absolute_path(path) == raw_key
-                then
-                    raw_still_targeted = true
+                    or fallback
+                add(path)
+            end
+            add(fallback)
+            add(explicit)
+            return keys, count
+        end
+
+        local previous_keys, previous_count = primary_target_keys(
+            previous_latest_diffs,
+            previous_latest_file_path or previous_file_path
+        )
+        local incoming_keys, incoming_count = primary_target_keys(
+            tracker.latest_diffs,
+            tracker.latest_file_path,
+            has_incoming_file_path and incoming_file_path or nil
+        )
+        local primary_changed = previous_count ~= incoming_count
+        if not primary_changed then
+            for key in pairs(previous_keys) do
+                if not incoming_keys[key] then
+                    primary_changed = true
                     break
                 end
             end
         end
-        if not raw_still_targeted then
-            for _, path in ipairs(tracker.file_paths or {}) do
+
+        if primary_changed then
+            local raw_key = FileSystem.to_absolute_path(tracker.raw_file_path)
+            local raw_still_targeted = false
+            if has_incoming_file_path then
+                ---@cast incoming_file_path string
                 if
-                    type(path) == "string"
-                    and path ~= ""
-                    and FileSystem.to_absolute_path(path) == raw_key
+                    FileSystem.to_absolute_path(incoming_file_path) == raw_key
                 then
                     raw_still_targeted = true
-                    break
                 end
             end
+            if not raw_still_targeted then
+                for _, diff in ipairs(tracker.latest_diffs or {}) do
+                    local path = type(diff.path) == "string"
+                            and diff.path ~= ""
+                            and diff.path
+                        or incoming_file_path
+                    if
+                        type(path) == "string"
+                        and path ~= ""
+                        and FileSystem.to_absolute_path(path) == raw_key
+                    then
+                        raw_still_targeted = true
+                        break
+                    end
+                end
+            end
+            if not raw_still_targeted then
+                for _, path in ipairs(tracker.file_paths or {}) do
+                    if
+                        type(path) == "string"
+                        and path ~= ""
+                        and FileSystem.to_absolute_path(path) == raw_key
+                    then
+                        raw_still_targeted = true
+                        break
+                    end
+                end
+            end
+            should_clear_raw = not raw_still_targeted
         end
-        should_clear_raw = not raw_still_targeted
     end
     if should_clear_raw and not has_incoming_raw_file_path then
         tracker.raw_file_path = nil

@@ -2606,6 +2606,32 @@ describe("ACPClient", function()
         end)
 
         it(
+            "drops rawInput target when explicit diffs target another path",
+            function()
+                local client = create_ready_client()
+
+                ---@diagnostic disable: invisible, assign-type-mismatch
+                local message = client:__build_tool_call_message({
+                    toolCallId = "tc-x",
+                    kind = "edit",
+                    rawInput = { file_path = "/tmp/raw.lua" },
+                    content = {
+                        {
+                            type = "diff",
+                            path = "/tmp/explicit.lua",
+                            oldText = "a",
+                            newText = "b",
+                        },
+                    },
+                })
+                ---@diagnostic enable: invisible, assign-type-mismatch
+
+                assert.equal("/tmp/explicit.lua", message.file_path)
+                assert.is_nil(message.raw_file_path)
+            end
+        )
+
+        it(
             "emits empty location paths when locations is explicitly empty",
             function()
                 local client = create_ready_client()

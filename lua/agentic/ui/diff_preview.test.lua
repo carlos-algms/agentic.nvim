@@ -1739,6 +1739,63 @@ describe("diff_preview owner isolation", function()
         )
     end)
 
+    it(
+        "marks a suggestion incomplete when an appended diff cannot match and clears on a later match",
+        function()
+            local path = vim.fn.tempname() .. ".lua"
+            --- @type agentic.ui.DiffState
+            local state = {}
+            show_new(path, state, "a", nil, "t1")
+            local bufnr = state.preview_bufnr
+            assert.is_not_nil(bufnr)
+            ---@cast bufnr integer
+
+            local function append(diff)
+                return DiffPreview.show_diff({
+                    file_path = path,
+                    diff = diff,
+                    state = state,
+                    append = true,
+                    tool_call_id = "t1",
+                    get_winid = function(target)
+                        local winid = vim.api.nvim_get_current_win()
+                        vim.api.nvim_win_set_buf(winid, target)
+                        return winid
+                    end,
+                })
+            end
+
+            local shown, retired, incomplete = append({
+                old = { "missing" },
+                new = { "x" },
+            })
+
+            assert.is_false(shown)
+            assert.is_nil(retired)
+            assert.is_true(incomplete)
+            assert.is_true(state.preview_incomplete)
+            assert.equal(bufnr, state.preview_bufnr)
+            assert.same(
+                { "a" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            )
+
+            local later_shown, later_retired, later_incomplete = append({
+                old = { "a" },
+                new = { "c" },
+            })
+
+            assert.is_true(later_shown)
+            assert.is_nil(later_retired)
+            assert.is_nil(later_incomplete)
+            assert.is_nil(state.preview_incomplete)
+            assert.same(
+                { "c" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            )
+        end
+    )
+
     it("preserves a same-owner suggestion when refresh cannot open", function()
         local path = vim.fn.tempname() .. ".lua"
         --- @type agentic.ui.DiffState

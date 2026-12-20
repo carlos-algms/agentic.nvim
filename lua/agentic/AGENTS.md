@@ -153,6 +153,7 @@ ask often.
   `::"keeps all latest paths when a clear omits paths"`,
   `::"keeps supplied latest metadata and rendered fields on replay"`,
   `::"drops replayed hook metadata when a live update reuses the id"`,
+  `::"does not restore historical path after a later live update"`,
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
   and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
@@ -162,14 +163,15 @@ ask often.
   must not dispatch inherited hooks, and provider handoff strips latest provider
   hook fields from copied tool calls. Replayed trackers keep rendered data for
   display but drop inherited hook metadata on the first live update reusing the
-  ID, so historical multi-file diffs cannot regenerate old-provider paths.
-  Regressions:
+  ID, and never fall back to rendered historical diffs or paths on later
+  updates. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
   `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
   `lua/agentic/ui/message_writer.test.lua::"resolves all location paths when diffs are absent"`,
   `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,
   `lua/agentic/ui/message_writer.test.lua::"keeps supplied latest metadata and rendered fields on replay"`,
-  and `lua/agentic/ui/message_writer.test.lua::"drops replayed hook metadata when a live update reuses the id"`.
+  `lua/agentic/ui/message_writer.test.lua::"drops replayed hook metadata when a live update reuses the id"`,
+  and `lua/agentic/ui/message_writer.test.lua::"does not restore historical path after a later live update"`.
 - Shared preview state is keyed by canonical path and owned per tool call.
   Gate every access path, not only append; compare paths after canonicalizing.
   Inline and split layout behavior must match when both implement a preview
@@ -193,8 +195,10 @@ ask often.
   `::"keeps a retained pathless diff path when empty locations clear"`,
   `::"keeps rawInput target independent of diff and locations"`,
   `::"keeps raw target when a location update repeats the diff path"`,
+  `::"preserves raw target when a diff update repeats the same target"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"abandons raw target when replacement diffs move to a new location"`,
+  `lua/agentic/acp/acp_client.test.lua::"drops rawInput target when explicit diffs target another path"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,

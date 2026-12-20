@@ -1,5 +1,6 @@
 local Logger = require("agentic.utils.logger")
 local JsonFormat = require("agentic.utils.json_format")
+local FileSystem = require("agentic.utils.file_system")
 local transport_module = require("agentic.acp.acp_transport")
 local Config = require("agentic.config")
 
@@ -626,6 +627,7 @@ function ACPClient:__build_tool_call_message(update)
     -- Fallback for providers that send no `content` (OpenCode).
     local raw_input = type(update.rawInput) == "table" and update.rawInput
         or nil
+    local used_raw_diff_fallback = false
 
     if
         (not message.diffs or #message.diffs == 0)
@@ -636,6 +638,7 @@ function ACPClient:__build_tool_call_message(update)
         local old_string = raw_input.old_string or raw_input.oldString
 
         if new_string then
+            used_raw_diff_fallback = true
             message.diffs = {
                 {
                     new = self:safe_split(new_string),
@@ -649,7 +652,25 @@ function ACPClient:__build_tool_call_message(update)
     if raw_input then
         local raw_file_path = raw_input.file_path or raw_input.filePath
         if type(raw_file_path) == "string" and raw_file_path ~= "" then
-            message.raw_file_path = raw_file_path
+            local explicit_targets = {}
+            local has_explicit_targets = false
+            if not used_raw_diff_fallback and message.diffs then
+                for _, diff in ipairs(message.diffs) do
+                    if type(diff.path) == "string" and diff.path ~= "" then
+                        explicit_targets[FileSystem.to_absolute_path(diff.path)] =
+                            true
+                        has_explicit_targets = true
+                    end
+                end
+            end
+            local raw_is_target = not has_explicit_targets
+                or explicit_targets[FileSystem.to_absolute_path(
+                        raw_file_path
+                    )]
+                    == true
+            if raw_is_target then
+                message.raw_file_path = raw_file_path
+            end
             if not message.file_path then
                 message.file_path = raw_file_path
             end
