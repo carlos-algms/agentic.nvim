@@ -1907,6 +1907,47 @@ describe("agentic.ui.MessageWriter", function()
             end
         )
 
+        it(
+            "abandons raw target when replacement diffs move to a new location",
+            function()
+                read_stub:returns({ "a" })
+                local ToolCallDiff = require("agentic.ui.tool_call_diff")
+                writer:write_tool_call_block({
+                    tool_call_id = "raw-replacement",
+                    status = "in_progress",
+                    kind = "edit",
+                    argument = "/old.lua",
+                    file_path = "/old.lua",
+                    raw_file_path = "/old.lua",
+                    diffs = {
+                        { old = { "a" }, new = { "b" } },
+                    },
+                })
+
+                writer:update_tool_call_block({
+                    tool_call_id = "raw-replacement",
+                    status = "in_progress",
+                    file_path = "/new.lua",
+                    file_paths = { "/new.lua" },
+                    diffs = {
+                        {
+                            path = "/new.lua",
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                    },
+                })
+
+                local tracker = writer.tool_call_blocks["raw-replacement"]
+                assert.is_nil(tracker.raw_file_path)
+                assert.same({ "/new.lua" }, tracker.latest_paths)
+                assert.same(
+                    { "/new.lua" },
+                    ToolCallDiff.resolve_latest_paths(tracker)
+                )
+            end
+        )
+
         it("keeps rawInput target independent of diff and locations", function()
             read_stub:returns({ "a" })
             local ToolCallDiff = require("agentic.ui.tool_call_diff")
@@ -2066,6 +2107,51 @@ describe("agentic.ui.MessageWriter", function()
                 { path = "/four.lua", old = { "e" }, new = { "f" } },
             }, tracker.latest_diffs)
         end)
+
+        it(
+            "drops replayed hook metadata when a live update reuses the id",
+            function()
+                read_stub:returns({ "old" })
+                local ToolCallDiff = require("agentic.ui.tool_call_diff")
+                writer:replay_history_messages({
+                    {
+                        type = "tool_call",
+                        tool_call_id = "replayed-reused",
+                        kind = "edit",
+                        status = "completed",
+                        file_path = "/old-one.lua",
+                        diffs = {
+                            {
+                                path = "/old-one.lua",
+                                old = { "old" },
+                                new = { "new" },
+                            },
+                            {
+                                path = "/old-two.lua",
+                                old = { "x" },
+                                new = { "y" },
+                            },
+                        },
+                    },
+                })
+
+                writer:update_tool_call_block({
+                    tool_call_id = "replayed-reused",
+                    status = "in_progress",
+                    file_paths = { "/live.lua" },
+                })
+
+                local tracker = writer.tool_call_blocks["replayed-reused"]
+                assert.equal(2, #tracker.diffs)
+                assert.same({}, tracker.latest_diffs)
+                assert.is_nil(tracker.latest_file_path)
+                assert.same({ "/live.lua" }, tracker.latest_paths)
+                assert.same(
+                    { "/live.lua" },
+                    ToolCallDiff.resolve_latest_paths(tracker)
+                )
+            end
+        )
 
         it(
             "keeps supplied latest metadata and rendered fields on replay",

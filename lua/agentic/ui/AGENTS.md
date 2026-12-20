@@ -106,9 +106,11 @@ Chat-buffer content, tool-call blocks, permissions: skill
   locations list clears locations. The `raw_file_path` source is independent
   of diffs and locations and survives an explicit empty locations list; only an
   actual canonical diff-path change on a single-file location retarget abandons
-  the stale raw target, while repeating the same diff path preserves it.
-  Retarget guards read effective stored `file_paths`, not only the incoming
-  payload. Regressions:
+  the stale raw target, while repeating the same diff path preserves it. A
+  replacement diff together with locations that move to another target also
+  abandons raw unless raw remains among the incoming targets. Retarget guards
+  read effective stored `file_paths`, not only the incoming payload.
+  Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
   `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
@@ -119,6 +121,7 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `::"keeps rawInput target independent of diff and locations"`,
   `::"keeps raw target when a location update repeats the diff path"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
+  `::"abandons raw target when replacement diffs move to a new location"`,
   `lua/agentic/acp/acp_client.test.lua::"keeps rawInput target independent of locations"`,
   `::"includes location paths alongside diff paths"`,
   and

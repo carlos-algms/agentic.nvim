@@ -76,9 +76,10 @@ for every changed file.
     path only while diffs exist. Raw-input targets are independent provenance,
     not a fallback suppressed by locations or diff presence, but an actual
     canonical diff-path change on a single-file location retarget abandons the
-    stale raw target; repeating the same path preserves it. A location-only
-    update, an empty collection, or a replayed/copied tool-call ID is a boundary
-    case
+    stale raw target; repeating the same path preserves it, while a replacement
+    diff plus locations moving to another target abandons raw unless raw remains
+    among incoming targets. A location-only update, an empty collection, or a
+    replayed/copied tool-call ID is a boundary case
 14. **Layout and boundary parity.** When both inline and split layouts
     implement a feature, check both. Test empty results, meaningful trailing
     blank lines, one-shot normalization, and duplicate path spellings; they are
@@ -107,7 +108,10 @@ for every changed file.
     latest diffs/file paths, raw target, collections, history record) because
     ACP sends the duplicate's tool-call update first; the pending original keeps
     its displayed path. Retarget and ownership gates read the effective stored
-    state, not only the incoming payload. Suggestion buffers keep a persistent
+    state, not only the incoming payload. A replayed tracker's historical hook
+    metadata must not feed a live update reusing the same id, and a replacement
+    diff plus locations moving to another target abandons stale raw provenance
+    unless raw remains among incoming targets. Suggestion buffers keep a persistent
     per-tool-call owner check after acceptance clears active preview state, and
     cleanup falls back to the latest provider target before rendered data, and
     every accepted suggestion path is retained as a set until terminal cleanup

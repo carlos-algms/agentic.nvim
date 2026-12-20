@@ -56,6 +56,7 @@ local TITLE_FENCE = "`````"
 --- @field latest_paths? string[] Latest resolved provider paths; hooks use this
 --- @field file_paths? string[] Provider location paths; hooks use all touched files
 --- @field raw_file_path? string Provider rawInput target path; independent of diffs and locations
+--- @field replayed? boolean Restored history entry whose hook metadata is inert until a live update
 --- @field has_fold? boolean
 --- @field permission? agentic.ui.MessageWriter.PermissionState
 --- @field rendered_button_count? integer Rendered button-row count; lags `permission` state until the next `repaint_status_row`.
@@ -449,6 +450,7 @@ function MessageWriter:write_tool_call_block(tool_call_block, is_replay)
     end
     if is_replay then
         tool_call_block.latest_paths = {}
+        tool_call_block.replayed = true
     elseif tool_call_block.latest_paths == nil then
         tool_call_block.latest_paths = ToolCallDiff.resolve_paths({
             tool_call_id = tool_call_block.tool_call_id,
@@ -546,6 +548,16 @@ function MessageWriter:update_tool_call_block(tool_call_block)
 
     self:_capture_scroll(self.bufnr)
 
+    local is_replayed_tracker = tracker.replayed == true
+    if is_replayed_tracker then
+        tracker.replayed = nil
+        tracker.latest_diffs = nil
+        tracker.latest_file_path = nil
+        tracker.latest_paths = nil
+        tracker.file_paths = nil
+        tracker.raw_file_path = nil
+    end
+
     -- Some ACP providers don't send the diff on the first tool_call
     local already_has_diff = ToolCallDiff.has_diff(tracker)
     local previous_body = tracker.body
@@ -553,10 +565,10 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     local previous_file_path = tracker.file_path
     local previous_latest_diffs = tracker.latest_diffs
     if previous_latest_diffs == nil then
-        previous_latest_diffs = tracker.diffs
+        previous_latest_diffs = is_replayed_tracker and {} or tracker.diffs
     end
     local previous_latest_file_path = tracker.latest_file_path
-    if previous_latest_file_path == nil then
+    if previous_latest_file_path == nil and not is_replayed_tracker then
         previous_latest_file_path = tracker.file_path
     end
     local previous_file_paths = tracker.file_paths
@@ -660,7 +672,52 @@ function MessageWriter:update_tool_call_block(tool_call_block)
             did_retarget = path_changed
         end
     end
-    if did_retarget and not has_incoming_raw_file_path then
+    local should_clear_raw = did_retarget
+    if
+        not should_clear_raw
+        and not has_incoming_raw_file_path
+        and tracker.raw_file_path ~= nil
+        and has_incoming_diff_paths
+    then
+        local raw_key = FileSystem.to_absolute_path(tracker.raw_file_path)
+        local raw_still_targeted = false
+        if has_incoming_file_path then
+            ---@cast incoming_file_path string
+            if FileSystem.to_absolute_path(incoming_file_path) == raw_key then
+                raw_still_targeted = true
+            end
+        end
+        if not raw_still_targeted then
+            for _, diff in ipairs(tracker.latest_diffs or {}) do
+                local path = type(diff.path) == "string"
+                        and diff.path ~= ""
+                        and diff.path
+                    or incoming_file_path
+                if
+                    type(path) == "string"
+                    and path ~= ""
+                    and FileSystem.to_absolute_path(path) == raw_key
+                then
+                    raw_still_targeted = true
+                    break
+                end
+            end
+        end
+        if not raw_still_targeted then
+            for _, path in ipairs(tracker.file_paths or {}) do
+                if
+                    type(path) == "string"
+                    and path ~= ""
+                    and FileSystem.to_absolute_path(path) == raw_key
+                then
+                    raw_still_targeted = true
+                    break
+                end
+            end
+        end
+        should_clear_raw = not raw_still_targeted
+    end
+    if should_clear_raw and not has_incoming_raw_file_path then
         tracker.raw_file_path = nil
     end
     if has_incoming_diff_paths or has_incoming_file_path then

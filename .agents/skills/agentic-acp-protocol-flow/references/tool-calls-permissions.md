@@ -65,13 +65,16 @@ Phase 3: terminal update
   per-file diff paths only when the call is unambiguously single-file. Keep
   `raw_file_path` as independent provenance even when a content diff also sets
   `file_path`, and retain it when an explicit empty locations list clears
-  locations. A single-file location retarget abandons the stale raw target. Tests:
+  locations. A single-file location retarget abandons the stale raw target; a
+  replacement diff plus locations moving to another target also abandons raw
+  unless raw remains among the incoming targets. Tests:
   `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
   `::"keeps all location paths for hooks"`,
   `::"keeps rawInput target independent of locations"`,
   `lua/agentic/ui/message_writer.test.lua::"keeps rawInput target independent of diff and locations"`,
   `::"keeps raw target when a location update repeats the diff path"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
+  `::"abandons raw target when replacement diffs move to a new location"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`,
   and
@@ -89,8 +92,10 @@ Phase 3: terminal update
   History records use latest provider data for their rendered fields so
   provider handoff replays the final state; replay itself preserves supplied
   latest metadata, renders supplied rendered fields, and must not dispatch
-  inherited hooks. Provider handoff strips latest provider hook fields from
-  copied tool calls. Completion hooks fire once per tool call and path across
+  inherited hooks. Replayed trackers keep rendered data for display but drop
+  inherited hook metadata on the first live update reusing the id. Provider
+  handoff strips latest provider hook fields from copied tool calls. Completion
+  hooks fire once per tool call and path across
   repeated terminal updates; permission-resolution cleanup clears the preview
   instance actually displayed, not the latest or rendered path. Failed calls
   discard every owned suggestion rather than promoting it to a real file.
@@ -104,6 +109,7 @@ Phase 3: terminal update
   `::"resolves all location paths when diffs are absent"`,
   `::"keeps all latest paths when a clear omits paths"`,
   `::"keeps supplied latest metadata and rendered fields on replay"`,
+  `::"drops replayed hook metadata when a live update reuses the id"`,
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
   `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,

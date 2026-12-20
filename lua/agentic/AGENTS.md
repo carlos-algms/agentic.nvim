@@ -152,6 +152,7 @@ ask often.
   `::"replaces latest diffs with an explicit empty list"`,
   `::"keeps all latest paths when a clear omits paths"`,
   `::"keeps supplied latest metadata and rendered fields on replay"`,
+  `::"drops replayed hook metadata when a live update reuses the id"`,
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
   and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
@@ -159,12 +160,16 @@ ask often.
   data. A location-only update retargets latest diffs and paths; preserve every
   path from provider collection fields (`locations`) for hooks. Replay blocks
   must not dispatch inherited hooks, and provider handoff strips latest provider
-  hook fields from copied tool calls. Regressions:
+  hook fields from copied tool calls. Replayed trackers keep rendered data for
+  display but drop inherited hook metadata on the first live update reusing the
+  ID, so historical multi-file diffs cannot regenerate old-provider paths.
+  Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
   `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
   `lua/agentic/ui/message_writer.test.lua::"resolves all location paths when diffs are absent"`,
   `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,
-  and `lua/agentic/ui/message_writer.test.lua::"keeps supplied latest metadata and rendered fields on replay"`.
+  `lua/agentic/ui/message_writer.test.lua::"keeps supplied latest metadata and rendered fields on replay"`,
+  and `lua/agentic/ui/message_writer.test.lua::"drops replayed hook metadata when a live update reuses the id"`.
 - Shared preview state is keyed by canonical path and owned per tool call.
   Gate every access path, not only append; compare paths after canonicalizing.
   Inline and split layout behavior must match when both implement a preview
@@ -189,6 +194,7 @@ ask often.
   `::"keeps rawInput target independent of diff and locations"`,
   `::"keeps raw target when a location update repeats the diff path"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
+  `::"abandons raw target when replacement diffs move to a new location"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,

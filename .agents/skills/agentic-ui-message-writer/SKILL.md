@@ -141,7 +141,9 @@ clear thinking state first or the next thought extends the wrong extmark.
   provider data for their rendered fields so provider handoff replays the final
   state; replay itself preserves supplied latest metadata, renders supplied
   rendered fields, and clears latest hook paths so replayed IDs never dispatch
-  inherited hooks. Regressions:
+  inherited hooks. Replayed trackers drop inherited hook metadata on the first
+  live update reusing the id, so historical diffs cannot regenerate old-provider
+  paths. Regressions:
   `lua/agentic/ui/message_writer.test.lua::"keeps rendered diffs after an update carries new diffs"`,
   `::"keeps latest provider data when an update omits it"`,
   `::"replaces latest diffs with an explicit empty list"`,
@@ -149,6 +151,7 @@ clear thinking state first or the next thought extends the wrong extmark.
   `::"resolves all location paths when diffs are absent"`,
   `::"keeps all latest paths when a clear omits paths"`,
   `::"keeps supplied latest metadata and rendered fields on replay"`,
+  `::"drops replayed hook metadata when a live update reuses the id"`,
   `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
   and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
@@ -162,6 +165,7 @@ clear thinking state first or the next thought extends the wrong extmark.
   `::"keeps rawInput target independent of diff and locations"`,
   `::"keeps raw target when a location update repeats the diff path"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
+  `::"abandons raw target when replacement diffs move to a new location"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,
