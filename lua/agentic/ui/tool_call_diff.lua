@@ -22,6 +22,11 @@
 --- @field replace_all? boolean
 --- @field strict? boolean When true, don't return fallback blocks if match fails
 
+--- @class agentic.ui.ToolCallDiff.PathGroup
+--- @field path string First resolved path in the group
+--- @field key string Absolute path used for matching
+--- @field diffs agentic.ui.MessageWriter.ToolCallDiff[]
+
 --- @class agentic.ui.ToolCallDiff
 local M = {}
 
@@ -431,7 +436,37 @@ function M.resolve_path(diff, tracker)
     return nil
 end
 
+--- Group a tool call's diffs by absolute path, preserving first-seen order.
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @return agentic.ui.ToolCallDiff.PathGroup[] groups
+local function group_diffs_by_path(tracker)
+    --- @type agentic.ui.ToolCallDiff.PathGroup[]
+    local groups = {}
+    --- @type table<string, agentic.ui.ToolCallDiff.PathGroup>
+    local by_key = {}
+
+    for _, diff in ipairs(tracker.diffs or {}) do
+        local path = M.resolve_path(diff, tracker)
+        if path then
+            local key = FileSystem.to_absolute_path(path)
+            local group = by_key[key]
+            if not group then
+                --- @type agentic.ui.ToolCallDiff.PathGroup
+                group = { path = path, key = key, diffs = {} }
+                by_key[key] = group
+                groups[#groups + 1] = group
+            end
+            group.diffs[#group.diffs + 1] = diff
+        end
+    end
+
+    return groups
+end
+
 --- Diffs targeting the same file as the first diff, in array order.
+--- Other files are skipped on purpose: previewing each extra file opens
+--- another original/scratch window pair, so 4 changed files would produce
+--- 8 split windows and become unreadable.
 --- @param tracker agentic.ui.MessageWriter.ToolCallBlock
 --- @return string|nil path
 --- @return agentic.ui.MessageWriter.ToolCallDiff[] diffs
@@ -446,33 +481,22 @@ function M.first_path_group(tracker)
         return nil, {}
     end
     local target_key = FileSystem.to_absolute_path(target_path)
-    --- @type agentic.ui.MessageWriter.ToolCallDiff[]
-    local group = {}
-    for _, diff in ipairs(diffs) do
-        local path = M.resolve_path(diff, tracker)
-        if path and FileSystem.to_absolute_path(path) == target_key then
-            group[#group + 1] = diff
+    for _, group in ipairs(group_diffs_by_path(tracker)) do
+        if group.key == target_key then
+            return target_path, group.diffs
         end
     end
-    return target_path, group
+    return target_path, {}
 end
 
 --- Unique file paths touched by a tool call's diffs, normalized for dedup.
 --- @param tracker agentic.ui.MessageWriter.ToolCallBlock
 --- @return string[] paths
 function M.resolve_paths(tracker)
+    --- @type string[]
     local paths = {}
-    local seen = {}
-
-    for _, diff in ipairs(tracker.diffs or {}) do
-        local path = M.resolve_path(diff, tracker)
-        if path then
-            local key = FileSystem.to_absolute_path(path)
-            if not seen[key] then
-                seen[key] = true
-                paths[#paths + 1] = path
-            end
-        end
+    for _, group in ipairs(group_diffs_by_path(tracker)) do
+        paths[#paths + 1] = group.path
     end
 
     if #paths == 0 then

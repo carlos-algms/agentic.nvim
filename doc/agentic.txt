@@ -779,6 +779,16 @@ Configuration: ~
   `center_on_navigate_hunks`   Center view on hunk navigation.
                                Default: `true`.
 
+Multi-file tool calls: the chat block renders every diff under its file
+path, while the file-buffer preview renders only the first file's diffs,
+combining all diffs for that file. Each extra file would add another
+split window pair (4 files = 8 windows), making the preview unreadable.
+Inline mode keeps one preview buffer.
+
+A diff whose old text occurs several times in a file renders and previews
+its first match: ACP diff content has no replace-all flag, and only the
+raw-input fallback reads `replace_all`.
+
 Navigation: use `]c` / `[c` to move between hunks (configurable
 via |agentic-keymaps-customizing|).
 

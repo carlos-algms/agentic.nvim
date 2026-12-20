@@ -1131,7 +1131,6 @@ describe("agentic.SessionManager", function()
                 status_animation = { start = function() end },
                 is_generating = true,
                 _start_spinner = SessionManager._start_spinner,
-                _tool_call_paths = SessionManager._tool_call_paths,
                 diff_coordinator = {
                     clear = function() end,
                     diff_state = {},
@@ -1224,7 +1223,7 @@ describe("agentic.SessionManager", function()
                 ["tc-1"] = {
                     kind = "edit",
                     status = "in_progress",
-                    file_path = "/tmp/first.lua",
+                    file_path = "/tmp/other.lua",
                     diffs = {
                         {
                             path = "/tmp/first.lua",
@@ -1250,35 +1249,6 @@ describe("agentic.SessionManager", function()
                 "/tmp/first.lua",
                 cleanup_suggestion_buffer_stub.calls[1][1]
             )
-        end)
-
-        it("dedupes diff paths and skips empty fallbacks", function()
-            local paths = SessionManager._tool_call_paths({}, {
-                file_path = "/tmp/fallback.lua",
-                diffs = {
-                    {
-                        path = "/tmp/dup.lua",
-                        old = { "a" },
-                        new = { "b" },
-                    },
-                    {
-                        path = "/tmp/dup.lua",
-                        old = { "c" },
-                        new = { "d" },
-                    },
-                    {
-                        path = "",
-                        old = { "e" },
-                        new = { "f" },
-                    },
-                    {
-                        old = { "g" },
-                        new = { "h" },
-                    },
-                },
-            })
-
-            assert.same({ "/tmp/dup.lua", "/tmp/fallback.lua" }, paths)
         end)
 
         it("keeps the diff preview for in-progress updates", function()

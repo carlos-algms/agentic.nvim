@@ -113,6 +113,10 @@ describe("DiffSplitView", function()
             local bufnr = vim.fn.bufadd(test_file_path)
             vim.fn.bufload(bufnr)
             local wins_before = vim.api.nvim_tabpage_list_wins(test_tabpage)
+            local bufs_before = {}
+            for _, existing_bufnr in ipairs(vim.api.nvim_list_bufs()) do
+                bufs_before[existing_bufnr] = true
+            end
 
             local ok, success = pcall(show_split, {
                 file_path = test_file_path,
@@ -132,8 +136,9 @@ describe("DiffSplitView", function()
                 #wins_before,
                 #vim.api.nvim_tabpage_list_wins(test_tabpage)
             )
-            assert.is_true(vim.bo[bufnr].modifiable)
-            assert.is_nil(vim.b[bufnr]._agentic_prev_modifiable)
+            for _, remaining_bufnr in ipairs(vim.api.nvim_list_bufs()) do
+                assert.is_true(bufs_before[remaining_bufnr] == true)
+            end
             assert.is_nil(diff_state.split_state)
         end)
 
@@ -173,6 +178,67 @@ describe("DiffSplitView", function()
             local lines =
                 vim.api.nvim_buf_get_lines(scratch_bufnr, 0, -1, false)
             assert.same({ "local x = 2", "print(x + 1)", "" }, lines)
+        end)
+
+        it("appends a full-file replacement into the existing split", function()
+            local bufnr = vim.fn.bufadd(test_file_path)
+            vim.fn.bufload(bufnr)
+            local first_ok = show_split({
+                file_path = test_file_path,
+                diff = { old = {}, new = { "local y = 1" } },
+                get_winid = function()
+                    return vim.api.nvim_get_current_win()
+                end,
+            })
+            assert.is_true(first_ok)
+            local abs_path = FileSystem.to_absolute_path(test_file_path)
+            local scratch_bufnr = diff_state.split_state[abs_path].new_bufnr
+
+            local append_ok = show_split({
+                file_path = test_file_path,
+                diff = { old = {}, new = { "local y = 2" } },
+                append = true,
+                get_winid = function()
+                    return vim.api.nvim_get_current_win()
+                end,
+            })
+
+            assert.is_true(append_ok)
+            assert.equal(
+                scratch_bufnr,
+                diff_state.split_state[abs_path].new_bufnr
+            )
+            local lines =
+                vim.api.nvim_buf_get_lines(scratch_bufnr, 0, -1, false)
+            assert.same({ "local y = 2" }, lines)
+        end)
+
+        it("opens a split when append has no existing split", function()
+            local append_ok = show_split({
+                file_path = test_file_path,
+                diff = {
+                    old = { "local x = 1" },
+                    new = { "local x = 2" },
+                },
+                append = true,
+                get_winid = function()
+                    return vim.api.nvim_get_current_win()
+                end,
+            })
+
+            assert.is_true(append_ok)
+            local abs_path = FileSystem.to_absolute_path(test_file_path)
+            local split_state = diff_state.split_state[abs_path]
+            assert.is_not_nil(split_state)
+            if split_state then
+                local lines = vim.api.nvim_buf_get_lines(
+                    split_state.new_bufnr,
+                    0,
+                    -1,
+                    false
+                )
+                assert.same({ "local x = 2", "print(x)", "" }, lines)
+            end
         end)
 
         it(

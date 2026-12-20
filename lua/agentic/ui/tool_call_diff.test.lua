@@ -388,4 +388,36 @@ describe("tool_call_diff", function()
             assert.equal(0, #min_del[1].new_lines)
         end)
     end)
+
+    describe("resolve_paths", function()
+        it("dedupes diff paths and skips empty fallbacks", function()
+            local paths = ToolCallDiff.resolve_paths({
+                tool_call_id = "tc-x",
+                file_path = "/tmp/fallback.lua",
+                diffs = {
+                    {
+                        path = "/tmp/dup.lua",
+                        old = { "a" },
+                        new = { "b" },
+                    },
+                    {
+                        path = "/tmp/dup.lua",
+                        old = { "c" },
+                        new = { "d" },
+                    },
+                    {
+                        path = "",
+                        old = { "e" },
+                        new = { "f" },
+                    },
+                    {
+                        old = { "g" },
+                        new = { "h" },
+                    },
+                },
+            })
+
+            assert.same({ "/tmp/dup.lua", "/tmp/fallback.lua" }, paths)
+        end)
+    end)
 end)

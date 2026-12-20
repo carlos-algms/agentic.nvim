@@ -2,6 +2,7 @@ local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 local spy = require("tests.helpers.spy")
 local Config = require("agentic.config")
+local ToolCallDiff = require("agentic.ui.tool_call_diff")
 
 describe("ACPClient", function()
     --- @type agentic.acp.ACPClient
@@ -2366,7 +2367,7 @@ describe("ACPClient", function()
             assert.equal("/tmp/a.lua", message.file_path)
         end)
 
-        it("backfills a content diff path from the location path", function()
+        it("resolves a content diff path from the location path", function()
             local client = create_ready_client()
 
             ---@diagnostic disable: invisible, assign-type-mismatch, missing-fields
@@ -2385,10 +2386,14 @@ describe("ACPClient", function()
             ---@diagnostic enable: invisible, assign-type-mismatch
 
             assert.equal(1, #message.diffs)
-            assert.equal("/tmp/loc.lua", message.diffs[1].path)
+            assert.equal("/tmp/loc.lua", message.file_path)
+            assert.equal(
+                "/tmp/loc.lua",
+                ToolCallDiff.resolve_path(message.diffs[1], message)
+            )
         end)
 
-        it("backfills a rawInput diff path from file_path", function()
+        it("resolves a rawInput diff path from file_path", function()
             local client = create_ready_client()
 
             ---@diagnostic disable: invisible, assign-type-mismatch
@@ -2404,7 +2409,37 @@ describe("ACPClient", function()
             ---@diagnostic enable: invisible, assign-type-mismatch
 
             assert.equal(1, #message.diffs)
-            assert.equal("/tmp/raw.lua", message.diffs[1].path)
+            assert.equal("/tmp/raw.lua", message.file_path)
+            assert.equal(
+                "/tmp/raw.lua",
+                ToolCallDiff.resolve_path(message.diffs[1], message)
+            )
+        end)
+
+        it("maps rawInput replace_all to the diff all flag", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                rawInput = {
+                    file_path = "/tmp/raw.lua",
+                    old_string = "raw old",
+                    new_string = "raw new",
+                    replace_all = true,
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal(1, #message.diffs)
+            assert.equal(true, message.diffs[1].all)
+            assert.same({ "raw old" }, message.diffs[1].old)
+            assert.same({ "raw new" }, message.diffs[1].new)
+            assert.equal(
+                "/tmp/raw.lua",
+                ToolCallDiff.resolve_path(message.diffs[1], message)
+            )
         end)
 
         it("prefers content diffs over the rawInput fallback", function()

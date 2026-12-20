@@ -592,6 +592,9 @@ function ACPClient:__build_tool_call_message(update)
                         path = content.path,
                         new = self:safe_split(new_string),
                         old = self:safe_split(old_string),
+                        -- ACP diff content has no replace-all flag; each
+                        -- entry is one edit. replace_all applies only to the
+                        -- rawInput fallback.
                         all = false,
                     }
 
@@ -647,14 +650,6 @@ function ACPClient:__build_tool_call_message(update)
         local first_location = update.locations[1]
         if first_location and first_location.path then
             message.file_path = first_location.path
-        end
-    end
-
-    if message.diffs then
-        for _, diff in ipairs(message.diffs) do
-            if not diff.path or diff.path == "" then
-                diff.path = message.file_path
-            end
         end
     end
 

@@ -52,13 +52,6 @@ function DiffCoordinator:_edit_tracker(tool_call_id)
     return tracker
 end
 
---- @param tracker agentic.ui.MessageWriter.ToolCallBlock
---- @param diff agentic.ui.MessageWriter.ToolCallDiff
---- @return string|nil file_path
-function DiffCoordinator:_diff_path(tracker, diff)
-    return ToolCallDiff.resolve_path(diff, tracker)
-end
-
 --- @param tool_call_id string
 function DiffCoordinator:show(tool_call_id)
     local tabpage = self._widget:get_visible_tab_id()
@@ -120,7 +113,7 @@ function DiffCoordinator:clear(tool_call_id, is_rejection)
     end
 
     local diff = tracker.diffs[1]
-    local file_path = self:_diff_path(tracker, diff) or tracker.file_path
+    local file_path = ToolCallDiff.resolve_path(diff, tracker)
     if file_path then
         DiffPreview.clear_diff(file_path, is_rejection, self.diff_state)
     end

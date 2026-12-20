@@ -369,8 +369,9 @@ function M.show_split_diff(opts)
         return false
     end
 
-    -- Full file replacement (Write tool): old_lines is empty but file may exist on disk
+    local modified_lines
     if ToolCallDiff.is_empty_lines(old_lines) then
+        -- Full file replacement (Write tool): old_lines is empty but file may exist on disk
         local bufnr_check = vim.fn.bufnr(abs_path)
         local file_exists = (
             bufnr_check ~= -1 and vim.api.nvim_buf_is_loaded(bufnr_check)
@@ -380,56 +381,32 @@ function M.show_split_diff(opts)
             Logger.debug("show_split_diff: new file, fallback to inline mode")
             return false
         end
-
-        if
-            opts.append
-            and update_existing_split(abs_path, new_lines, opts.state)
-        then
-            return true
+        modified_lines = new_lines
+    else
+        local source_lines
+        if opts.append then
+            source_lines = split_source_lines(abs_path, opts.state)
+        else
+            source_lines = FileSystem.read_from_buffer_or_disk(abs_path)
         end
-
-        local bufnr, target_winid, close_original_win = resolve_buf_and_win(
-            abs_path,
-            opts.get_winid,
-            opts.tabpage,
-            opts.state
-        )
-        if not bufnr or not target_winid then
+        if not source_lines then
+            Logger.notify("Failed to read file: " .. abs_path)
             return false
         end
 
-        return open_split_view(
-            abs_path,
-            bufnr,
-            target_winid,
+        local reconstructed = reconstruct_modified_file(
+            source_lines,
+            old_lines,
             new_lines,
-            opts.state,
-            close_original_win
+            opts.diff.all
         )
-    end
-
-    local source_lines
-    if opts.append then
-        source_lines = split_source_lines(abs_path, opts.state)
-    else
-        source_lines = FileSystem.read_from_buffer_or_disk(abs_path)
-    end
-    if not source_lines then
-        Logger.notify("Failed to read file: " .. abs_path)
-        return false
-    end
-
-    local modified_lines = reconstruct_modified_file(
-        source_lines,
-        old_lines,
-        new_lines,
-        opts.diff.all
-    )
-    if not modified_lines then
-        Logger.notify(
-            "show_split_diff: could not match diff in file, the agent will most likely fail and retry"
-        )
-        return false
+        if not reconstructed then
+            Logger.notify(
+                "show_split_diff: could not match diff in file, the agent will most likely fail and retry"
+            )
+            return false
+        end
+        modified_lines = reconstructed
     end
 
     if

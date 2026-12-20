@@ -166,8 +166,10 @@ owning **ChatWidget** (`ChatWidget.headers`), resolved through
 **WidgetRegistry**.
 
 **DiffPreview**: Inline or split diff rendered in the real file buffer, NOT in
-the chat buffer. Distinct from **ToolCallDiff** (which is rendered inside the
-chat buffer).
+the chat buffer. A **Tool Call** whose diffs span several files previews only
+its first file's diffs (same-file diffs combined); every diff renders in the
+chat **Tool Call Block**. Distinct from **ToolCallDiff** (which is rendered
+inside the chat buffer).
 
 **MessageWriter**: Owns the chat buffer content for one **ChatWidget**. Writes
 message chunks, **Tool Call Blocks**, status rows. State machine for

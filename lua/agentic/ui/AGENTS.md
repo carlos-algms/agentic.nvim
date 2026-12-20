@@ -23,6 +23,12 @@ Chat-buffer content, tool-call blocks, permissions: skill
   previews use a suggestion buffer. Neither uses the chat buffer. Regressions:
   `lua/agentic/ui/diff_preview.test.lua::"skips a second inline owner for an existing-file buffer"`
   and `lua/agentic/ui/diff_preview.test.lua::"creates suggestion buffer with real text for new files"`
+- `DiffPreview` previews only the first referenced file's diffs when a tool call
+  spans several files, combining same-file diffs in both layouts. Each extra
+  file would open another split window pair (4 files = 8 windows), which is
+  unreadable; every diff still renders in the chat block. Regressions:
+  `lua/agentic/ui/diff_coordinator.test.lua::"merges same-file diffs for the first path only"`
+  and `lua/agentic/ui/diff_coordinator.test.lua::"previews only the first file's diffs in split layout"`
 
 ## Window and layout hard rules
 

@@ -299,7 +299,7 @@ end
 --- @field get_winid fun(bufnr: number): number|nil Called when buffer is not already visible, should return a winid
 --- @field state? agentic.ui.DiffState
 --- @field tabpage? integer
---- @field append? boolean Add another hunk of the same file without replacing earlier highlights
+--- @field append? boolean Append another same-file diff to the existing preview: inline keeps its highlights, split rewrites its scratch buffer, and initial navigation is skipped
 
 --- @param opts agentic.ui.DiffPreview.ShowOpts
 function M.show_diff(opts)
@@ -461,9 +461,11 @@ function M.show_diff(opts)
 
         HunkNavigation.setup_keymaps(bufnr, opts.state)
 
-        vim.schedule(function()
-            HunkNavigation.navigate_next(bufnr, opts.state)
-        end)
+        if not appending then
+            vim.schedule(function()
+                HunkNavigation.navigate_next(bufnr, opts.state)
+            end)
+        end
     end
 end
 

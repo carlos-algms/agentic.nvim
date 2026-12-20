@@ -457,9 +457,84 @@ describe("diff_preview", function()
                     tostring(state),
                     vim.b[bufnr]._agentic_inline_diff_owner
                 )
+                assert.is_true(vim.b[bufnr]._agentic_prev_modifiable)
                 assert.is_false(vim.bo[bufnr].modifiable)
             end
         )
+
+        it(
+            "schedules navigation once when appending same-file diffs",
+            function()
+                local state = {}
+                local test_path = "/tmp/test_append_nav_once.lua"
+                local bufnr =
+                    show_existing_diff(test_path, state, "local x = 2")
+                assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
+                assert.equal(1, schedule_stub.call_count)
+
+                DiffPreview.show_diff({
+                    file_path = test_path,
+                    diff = {
+                        old = { "print(x)" },
+                        new = { "print(x + 1)" },
+                    },
+                    state = state,
+                    append = true,
+                    get_winid = get_winid_spy --[[@as function]],
+                })
+
+                assert.equal(1, schedule_stub.call_count)
+            end
+        )
+
+        it("falls back to inline and warns when split view throws", function()
+            Config.diff_preview.layout = "split"
+            local test_path = "/tmp/test_split_throw_fallback.lua"
+            local state = {}
+            local bufnr = vim.fn.bufadd(test_path)
+            vim.fn.bufload(bufnr)
+            vim.bo[bufnr].modifiable = true
+            vim.api.nvim_buf_set_lines(
+                bufnr,
+                0,
+                -1,
+                false,
+                { "local x = 1", "print(x)", "" }
+            )
+            vim.api.nvim_win_set_buf(0, bufnr)
+            local split_stub = spy_module.stub(DiffSplitView, "show_split_diff")
+            split_stub:invokes(function()
+                error("split exploded")
+            end)
+
+            DiffPreview.show_diff({
+                file_path = test_path,
+                diff = {
+                    old = { "local x = 1" },
+                    new = { "local x = 2" },
+                },
+                state = state,
+                get_winid = get_winid_spy --[[@as function]],
+            })
+            split_stub:revert()
+
+            local warned = false
+            for index = 1, notify_spy.call_count do
+                local message = tostring(notify_spy.calls[index][1])
+                if message:find("Split diff preview failed", 1, true) then
+                    warned = true
+                end
+            end
+            assert.is_true(warned)
+            local marks = vim.api.nvim_buf_get_extmarks(
+                bufnr,
+                HunkNavigation.NS_DIFF,
+                0,
+                -1,
+                {}
+            )
+            assert.is_true(#marks > 0)
+        end)
 
         it(
             "does NOT create suggestion buffer when file exists"

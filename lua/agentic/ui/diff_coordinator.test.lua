@@ -3,6 +3,7 @@ local spy = require("tests.helpers.spy")
 local Config = require("agentic.config")
 local DiffPreview = require("agentic.ui.diff_preview")
 local DiffCoordinator = require("agentic.ui.diff_coordinator")
+local Logger = require("agentic.utils.logger")
 
 describe("agentic.ui.DiffCoordinator", function()
     --- @type TestStub
@@ -191,6 +192,42 @@ describe("agentic.ui.DiffCoordinator", function()
             assert.is_true(second.append)
         end)
 
+        it("continues with later same-file diffs when one throws", function()
+            local block = edit_block()
+            block.diffs = {
+                {
+                    path = "/tmp/a.lua",
+                    old = { "one" },
+                    new = { "ONE" },
+                },
+                {
+                    path = "/tmp/a.lua",
+                    old = { "two" },
+                    new = { "TWO" },
+                },
+            }
+            local attempts = 0
+            show_diff_stub:invokes(function()
+                attempts = attempts + 1
+                if attempts == 1 then
+                    error("preview exploded")
+                end
+            end)
+            local notify_stub = spy.stub(Logger, "notify")
+            local c = make_coordinator({ t1 = block })
+
+            c:show("t1")
+            notify_stub:revert()
+
+            assert.spy(show_diff_stub).was.called(2)
+            assert.is_true(show_diff_stub.calls[2][1].append)
+            assert.spy(notify_stub).was.called(1)
+            local message = tostring(notify_stub.calls[1][1])
+            assert.is_true(
+                message:find("Failed to show diff preview", 1, true) ~= nil
+            )
+        end)
+
         it("does nothing for an unknown tool_call_id", function()
             local c = make_coordinator({})
 
@@ -271,6 +308,10 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
     local saved_layout
     --- @type table<integer, boolean>
     local baseline_tabs
+    --- @type table<integer, boolean>
+    local baseline_bufs
+    --- @type string[]
+    local extra_files
     --- @type TestStub
     local schedule_stub
 
@@ -281,6 +322,11 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         for _, tabpage in ipairs(vim.api.nvim_list_tabpages()) do
             baseline_tabs[tabpage] = true
         end
+        baseline_bufs = {}
+        for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+            baseline_bufs[bufnr] = true
+        end
+        extra_files = {}
         saved_enabled = Config.diff_preview.enabled
         saved_layout = Config.diff_preview.layout
         Config.diff_preview.enabled = true
@@ -336,11 +382,18 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
             end
         end
 
-        local bufnr = vim.fn.bufnr(FileSystem.to_absolute_path(file_path))
-        if bufnr ~= -1 then
-            pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+        for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+            if
+                not baseline_bufs[bufnr]
+                and vim.api.nvim_buf_is_valid(bufnr)
+            then
+                pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+            end
         end
         os.remove(file_path)
+        for _, path in ipairs(extra_files) do
+            os.remove(path)
+        end
 
         Config.diff_preview.enabled = saved_enabled
         Config.diff_preview.layout = saved_layout
@@ -401,6 +454,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
     it("merges same-file diffs for the first path only", function()
         local second_path = vim.fn.tempname() .. ".lua"
         vim.fn.writefile(FILE_LINES, second_path)
+        extra_files[#extra_files + 1] = second_path
         widget:show({ focus_prompt = false })
         local tracker = message_writer.tool_call_blocks.t1
         tracker.diffs = {
@@ -438,7 +492,49 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
             end
         end
         assert.equal(2, virt_line_marks)
-        os.remove(second_path)
+    end)
+
+    it("previews only the first file's diffs in split layout", function()
+        Config.diff_preview.layout = "split"
+        local second_path = vim.fn.tempname() .. ".lua"
+        vim.fn.writefile(FILE_LINES, second_path)
+        extra_files[#extra_files + 1] = second_path
+        vim.fn.writefile({ "local x = 1", "print(x)" }, file_path)
+        widget:show({ focus_prompt = false })
+        local tracker = message_writer.tool_call_blocks.t1
+        tracker.diffs = {
+            {
+                old = { "print(x)" },
+                new = { "print(x + 1)" },
+            },
+            {
+                path = second_path,
+                old = { "print(x)" },
+                new = { "print(x + 3)" },
+            },
+            {
+                old = { "local x = 1" },
+                new = { "local x = 2" },
+            },
+        }
+
+        coordinator:show("t1")
+
+        local abs_first = FileSystem.to_absolute_path(file_path)
+        local abs_second = FileSystem.to_absolute_path(second_path)
+        local split_state = coordinator.diff_state.split_state
+        assert.is_not_nil(split_state)
+        assert.is_not_nil(split_state and split_state[abs_first])
+        assert.is_nil(split_state and split_state[abs_second])
+        assert.equal(-1, vim.fn.bufnr(abs_second))
+
+        local first_split = split_state and split_state[abs_first]
+        assert.is_not_nil(first_split)
+        if first_split then
+            local lines =
+                vim.api.nvim_buf_get_lines(first_split.new_bufnr, 0, -1, false)
+            assert.same({ "local x = 2", "print(x + 1)", "" }, lines)
+        end
     end)
 
     it("clears only the calling coordinator's state", function()

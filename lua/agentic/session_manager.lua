@@ -398,12 +398,6 @@ function SessionManager:_on_session_update(update, replaying)
     Hooks.invoke("on_session_update", hook_data)
 end
 
---- @param tracker agentic.ui.MessageWriter.ToolCallBlock
---- @return string[] paths
-function SessionManager:_tool_call_paths(tracker)
-    return ToolCallDiff.resolve_paths(tracker)
-end
-
 --- @param tool_call agentic.ui.MessageWriter.ToolCallBlock
 --- @param replaying boolean|nil
 function SessionManager:_on_tool_call(tool_call, replaying)
@@ -496,7 +490,7 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
             -- Skip the hook during restore replay: the provider replays
             -- historical tool calls as "completed" but no write happened now.
             if not replaying then
-                local paths = self:_tool_call_paths(tracker)
+                local paths = ToolCallDiff.resolve_paths(tracker)
                 for _, path in ipairs(paths) do
                     local abs_path = FileSystem.to_absolute_path(path)
                     local raw_bufnr = vim.fn.bufnr(abs_path)
