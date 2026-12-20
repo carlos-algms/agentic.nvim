@@ -2707,6 +2707,70 @@ describe("agentic.SessionManager", function()
             assert.is_nil(revalidate_spy.calls[2][1].bufnr)
         end)
 
+        it("does not resolve a buffer loaded after completion", function()
+            local late_hook_spy = spy.new(function() end)
+            Config.hooks = Config.hooks or {}
+            Config.hooks.on_file_edit = function(data)
+                late_hook_spy(data)
+            end
+            local path = vim.fn.fnamemodify(
+                "./tests/fixtures/hook-late-"
+                    .. tostring(vim.loop.hrtime())
+                    .. ".lua",
+                ":p"
+            )
+            local queued = {}
+            schedule_stub:invokes(function(fn)
+                queued[#queued + 1] = fn
+            end)
+            local hook_session = {
+                message_writer = {
+                    update_tool_call_block = function() end,
+                    tool_call_blocks = {
+                        ["tc-1"] = {
+                            tool_call_id = "tc-1",
+                            kind = "edit",
+                            status = "in_progress",
+                            file_path = path,
+                            latest_paths = { path },
+                        },
+                    },
+                },
+                chat_history = { update_tool_call = function() end },
+                permission_manager = {
+                    has_pending = function()
+                        return false
+                    end,
+                    remove_request_by_tool_call_id = function() end,
+                },
+                status_animation = { start = function() end },
+                diff_coordinator = {
+                    clear = function() end,
+                    diff_state = {},
+                },
+                widget = session.widget,
+                _start_spinner = function() end,
+                _delivered_hook_paths = {},
+            } --[[@as agentic.SessionManager]]
+
+            SessionManager._on_tool_call_update(hook_session, {
+                tool_call_id = "tc-1",
+                status = "completed",
+            })
+            assert.spy(late_hook_spy).was.called(0)
+            local buffer = vim.api.nvim_create_buf(false, true)
+            created_buffers[#created_buffers + 1] = buffer
+            vim.api.nvim_buf_set_name(buffer, path)
+            for _, fn in ipairs(queued) do
+                fn()
+            end
+
+            assert.spy(late_hook_spy).was.called(1)
+            local data = late_hook_spy.calls[1][1]
+            assert.equal(path, data.filepath)
+            assert.is_nil(data.bufnr)
+        end)
+
         it("classifies rejection by option kind, not option id", function()
             session._start_spinner = function() end
             local cases = {

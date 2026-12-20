@@ -110,9 +110,11 @@ for every changed file.
     too, and rejection classification reads option kind not option ID. Duplicate
     permission-origin updates are skipped before message rendering, not painted
     then rolled back. Hook payloads resolve editor state in the scheduled
-    callback and revalidate the path-to-buffer binding there, while stable
-    request/session identity is captured before scheduling. Hook dispatch is
-    delivery success; callback retry belongs to the hook
+    callback, but entity identity is captured before scheduling: the edit hook
+    captures its bound loaded buffer and only revalidates that handle in the
+    callback, never resolving a replacement buffer loaded later at the same
+    path. Stable request/session identity is also captured before scheduling.
+    Hook dispatch is delivery success; callback retry belongs to the hook
 
 ## Output
 

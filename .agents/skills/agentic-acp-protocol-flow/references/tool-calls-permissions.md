@@ -108,8 +108,14 @@ Phase 3: terminal update
   `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
   `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,
   `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
+  `lua/agentic/session_manager.test.lua::"does not resolve a buffer loaded after completion"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
   and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
+- Deferred `on_file_edit` payloads capture the bound loaded buffer at completion
+  and only revalidate that handle and path binding inside the scheduled
+  callback. They never look up a replacement buffer loaded later at the same
+  path; such a payload carries `bufnr = nil`. Regression:
+  `lua/agentic/session_manager.test.lua::"does not resolve a buffer loaded after completion"`.
 - Body accumulates across changed body updates.
 - Range extmark in `NS_TOOL_BLOCKS` is the block position source of truth.
 

@@ -217,10 +217,13 @@ ask often.
   suggestion with failure-specific discard cleanup instead of promoting it to a
   real-file view. Completion hooks are idempotent per tool call and path across
   repeated terminal updates. Hook payloads resolve
-  editor state inside the scheduled callback and revalidate the path-to-buffer
-  binding then; a buffer repurposed since completion is passed as nil, while
-  session identity is captured before scheduling so a late callback still has
-  the completed edit's session ID. Regressions:
+  editor state inside the scheduled callback, but entity identity is captured
+  before scheduling: the edit hook captures the bound loaded buffer at
+  completion and only revalidates that same handle and path binding in the
+  callback. A buffer repurposed since completion, or a different buffer loaded
+  later at the same path, is passed as nil. Session identity is also captured
+  before scheduling so a late callback still has the completed edit's session
+  ID. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"retains every accepted path for completion cleanup"`,
@@ -231,6 +234,7 @@ ask often.
   `lua/agentic/session_manager.test.lua::"discards all accepted and displayed suggestion paths on failure"`,
   `lua/agentic/ui/diff_preview.test.lua::"discards only the owning suggestion without promoting it"`,
   `lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
+  `lua/agentic/session_manager.test.lua::"does not resolve a buffer loaded after completion"`,
   `lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`,
   `lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,
   and

@@ -649,25 +649,44 @@ function SessionManager:_on_tool_call_update(
                     local abs_path = FileSystem.to_absolute_path(path)
                     if not delivered[abs_path] then
                         delivered[abs_path] = true
-                        Hooks.invoke("on_file_edit", function()
-                            local raw_bufnr = vim.fn.bufnr(abs_path)
-                            local binding_matches = false
+                        --- @type number|nil
+                        local captured_bufnr = nil
+                        local bound_bufnr = vim.fn.bufnr(abs_path)
+                        if
+                            bound_bufnr ~= -1
+                            and vim.api.nvim_buf_is_valid(bound_bufnr)
+                            and vim.api.nvim_buf_is_loaded(bound_bufnr)
+                        then
+                            local buf_name =
+                                vim.api.nvim_buf_get_name(bound_bufnr)
                             if
-                                raw_bufnr ~= -1
-                                and vim.api.nvim_buf_is_valid(raw_bufnr)
+                                buf_name ~= ""
+                                and FileSystem.to_absolute_path(buf_name)
+                                    == abs_path
+                            then
+                                captured_bufnr = bound_bufnr
+                            end
+                        end
+                        Hooks.invoke("on_file_edit", function()
+                            --- @type number|nil
+                            local bufnr = nil
+                            if
+                                captured_bufnr ~= nil
+                                and vim.api.nvim_buf_is_valid(captured_bufnr)
+                                and vim.api.nvim_buf_is_loaded(captured_bufnr)
                             then
                                 local buf_name =
-                                    vim.api.nvim_buf_get_name(raw_bufnr)
-                                binding_matches = buf_name ~= ""
+                                    vim.api.nvim_buf_get_name(captured_bufnr)
+                                if
+                                    buf_name ~= ""
                                     and FileSystem.to_absolute_path(
                                             buf_name
                                         )
                                         == abs_path
+                                then
+                                    bufnr = captured_bufnr
+                                end
                             end
-                            local is_loaded = binding_matches
-                                and vim.api.nvim_buf_is_loaded(raw_bufnr)
-                            --- @type number|nil
-                            local bufnr = is_loaded and raw_bufnr or nil
                             --- @type agentic.UserConfig.FileEditData
                             return {
                                 filepath = abs_path,

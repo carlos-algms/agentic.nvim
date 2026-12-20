@@ -30,11 +30,13 @@ do not remove one as a duplicate.
 Two contracts live in one table. `Hooks.invoke` is fire-and-forget: it defers
 through `vim.schedule`, and its return value is dropped. Its `data` may be a
 factory resolved inside the scheduled callback, so callers pass live editor
-state instead of stale pre-schedule values; revalidate the path-to-buffer
-binding there. Capture stable request/session identity before scheduling so a
-late callback still reports the completed edit's session. Regressions:
+state instead of stale pre-schedule values. Capture entity identity before
+scheduling, not only session identity: an edit hook captures its bound loaded
+buffer before scheduling and only revalidates that handle in the callback, never
+resolving a replacement buffer loaded later at the same path. Regressions:
 `lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,
 `lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
+`lua/agentic/session_manager.test.lua::"does not resolve a buffer loaded after completion"`,
 and
 `lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`. `Hooks.invoke_sync`
 waits for the hook and returns its value, so only the hooks typed in
