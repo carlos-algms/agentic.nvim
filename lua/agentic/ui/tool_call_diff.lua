@@ -509,4 +509,16 @@ function M.resolve_paths(tracker)
     return paths
 end
 
+--- Unique file paths from the latest provider update, not the frozen rendered
+--- diff list. Hooks use this; ACP content updates replace the whole array.
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @return string[] paths
+function M.resolve_latest_paths(tracker)
+    return M.resolve_paths({
+        tool_call_id = tracker.tool_call_id,
+        diffs = tracker.latest_diffs or tracker.diffs,
+        file_path = tracker.latest_file_path or tracker.file_path,
+    })
+end
+
 return M

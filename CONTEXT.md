@@ -207,7 +207,8 @@ pad lines. See ADR 0001.
 **ToolCallDiff**: A diff extracted from a **Tool Call** and rendered inside the
 chat buffer's **Tool Call Block**. A **Tool Call** can carry several, each with
 its own `path`; a nil path falls back to the **Tool Call Block**'s `file_path`.
-Immutable once rendered.
+Rendered diffs are immutable once shown; the provider's latest list drives
+completion hooks.
 
 **ToolBlockBorder**: `╭ │ ╰` glyphs drawn via `statuscolumn` to fence each
 **Tool Call Block**. See ADR 0002.

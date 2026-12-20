@@ -368,9 +368,13 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
     after_each(function()
         schedule_stub:revert()
 
-        pcall(function()
+        local cleanup_errors = {}
+        local destroy_ok, destroy_err = pcall(function()
             widget:destroy()
         end)
+        if not destroy_ok then
+            cleanup_errors[#cleanup_errors + 1] = tostring(destroy_err)
+        end
         widget = nil
         coordinator = nil
 
@@ -387,7 +391,11 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
                 not baseline_bufs[bufnr]
                 and vim.api.nvim_buf_is_valid(bufnr)
             then
-                pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+                local delete_ok, delete_err =
+                    pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+                if not delete_ok then
+                    cleanup_errors[#cleanup_errors + 1] = tostring(delete_err)
+                end
             end
         end
         os.remove(file_path)
@@ -397,6 +405,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
 
         Config.diff_preview.enabled = saved_enabled
         Config.diff_preview.layout = saved_layout
+        assert.same({}, cleanup_errors)
     end)
 
     --- @return integer|nil bufnr Buffer the coordinator armed a diff on

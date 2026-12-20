@@ -142,6 +142,41 @@ describe("DiffSplitView", function()
             assert.is_nil(diff_state.split_state)
         end)
 
+        it(
+            "rolls back target window diff mode when its diffthis fails",
+            function()
+                local original_cmd = vim.cmd
+                local target_winid = vim.api.nvim_get_current_win()
+                local cmd_stub = spy_module.stub(vim, "cmd")
+                cmd_stub:invokes(function(arg)
+                    if arg == "diffthis" then
+                        original_cmd("diffthis")
+                        error("E96: Cannot diff more than 8 buffers")
+                    end
+                    return original_cmd(arg)
+                end)
+                local bufnr = vim.fn.bufadd(test_file_path)
+                vim.fn.bufload(bufnr)
+
+                local ok, success = pcall(show_split, {
+                    file_path = test_file_path,
+                    diff = {
+                        old = { "local x = 1" },
+                        new = { "local x = 2" },
+                    },
+                    get_winid = function()
+                        return target_winid
+                    end,
+                })
+                cmd_stub:revert()
+
+                assert.is_true(ok)
+                assert.is_false(success)
+                assert.is_false(vim.wo[target_winid].diff)
+                assert.is_nil(diff_state.split_state)
+            end
+        )
+
         it("appends a same-file diff into the existing split", function()
             stub_file_content({ "local x = 1", "print(x)", "" })
             local first_ok = show_split({

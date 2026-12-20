@@ -127,6 +127,14 @@ clear thinking state first or the next thought extends the wrong extmark.
 - Replacing the whole tool-call range: manual fold dies.
 - Re-rendering tool-call body after `tracker.diffs` is non-empty: preview
   consistency breaks. Once a diff exists, refresh only header/status.
+- Freeze rendered state, never provider state. When a field must stay
+  immutable for display or preview, keep it as the render snapshot and store a
+  separate latest provider value for hooks, history, and completion. A
+  partial-merge freeze preserves only values that were already set, so a later
+  resolved value replaces a missing one. Regressions:
+  `lua/agentic/ui/message_writer.test.lua::"keeps rendered diffs after an update carries new diffs"`,
+  `::"accepts a later resolved file_path when earlier is missing"`, and
+  `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
 - Overwriting status/button rows while permission is pending: buttons disappear
   until the next focus repaint. Use `_render_permission_section`.
 

@@ -49,7 +49,9 @@ local TITLE_FENCE = "`````"
 --- @field extmark_id? integer Range extmark spanning the block
 --- @field status? agentic.acp.ToolCallStatus
 --- @field body? string[]
---- @field diffs? agentic.ui.MessageWriter.ToolCallDiff[]
+--- @field diffs? agentic.ui.MessageWriter.ToolCallDiff[] Rendered diffs, frozen once shown
+--- @field latest_diffs? agentic.ui.MessageWriter.ToolCallDiff[] Latest provider diffs; hooks and history use this
+--- @field latest_file_path? string Latest provider file path; hooks and history use this
 --- @field has_fold? boolean
 --- @field permission? agentic.ui.MessageWriter.PermissionState
 --- @field rendered_button_count? integer Rendered button-row count; lags `permission` state until the next `repaint_status_row`.
@@ -434,6 +436,8 @@ function MessageWriter:write_tool_call_block(tool_call_block)
     tool_call_block.kind = tool_call_block.kind or "other"
     tool_call_block.argument = tool_call_block.argument or "Pending"
     tool_call_block.status = tool_call_block.status or "pending"
+    tool_call_block.latest_diffs = tool_call_block.diffs
+    tool_call_block.latest_file_path = tool_call_block.file_path
 
     if tool_call_block.body then
         tool_call_block.body = JsonFormat.format_lines(tool_call_block.body)
@@ -530,11 +534,18 @@ function MessageWriter:update_tool_call_block(tool_call_block)
 
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
 
-    -- Rendered diffs and their file_path stay frozen once shown, so previews,
-    -- clears and hooks act on the same diff list as the block body.
+    -- Latest provider data drives hooks and history; rendered data stays
+    -- frozen once shown for previews and clears.
+    tracker.latest_diffs = tracker.diffs
+    tracker.latest_file_path = tracker.file_path
     if already_has_diff then
         tracker.diffs = previous_diffs
-        tracker.file_path = previous_file_path
+        if
+            type(previous_file_path) == "string"
+            and previous_file_path ~= ""
+        then
+            tracker.file_path = previous_file_path
+        end
     end
 
     -- Merge body: append new to previous with divider if both exist and are different

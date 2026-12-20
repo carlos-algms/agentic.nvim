@@ -487,6 +487,72 @@ describe("diff_preview", function()
             end
         )
 
+        it(
+            "keeps the existing split when an appended diff fails to match",
+            function()
+                Config.diff_preview.layout = "split"
+                local state = {}
+                local test_path = "/tmp/test_append_keep_split.lua"
+                local bufnr = vim.fn.bufadd(test_path)
+                vim.fn.bufload(bufnr)
+                vim.bo[bufnr].modifiable = true
+                vim.api.nvim_buf_set_lines(
+                    bufnr,
+                    0,
+                    -1,
+                    false,
+                    { "local x = 1", "print(x)", "" }
+                )
+                vim.api.nvim_win_set_buf(0, bufnr)
+                fs_stat_stub:returns({ type = "file" })
+                read_stub:invokes(function()
+                    return { "local x = 1", "print(x)", "" }, nil
+                end)
+
+                DiffPreview.show_diff({
+                    file_path = test_path,
+                    diff = {
+                        old = { "local x = 1" },
+                        new = { "local x = 2" },
+                    },
+                    state = state,
+                    get_winid = get_winid_spy --[[@as function]],
+                })
+
+                local abs_path = FileSystem.to_absolute_path(test_path)
+                local first_split = state.split_state
+                    and state.split_state[abs_path]
+                assert.is_not_nil(first_split)
+                local scratch_bufnr = first_split and first_split.new_bufnr
+
+                DiffPreview.show_diff({
+                    file_path = test_path,
+                    diff = {
+                        old = { "local x = 1" },
+                        new = { "local x = 3" },
+                    },
+                    state = state,
+                    append = true,
+                    get_winid = get_winid_spy --[[@as function]],
+                })
+
+                local kept_split = state.split_state
+                    and state.split_state[abs_path]
+                assert.is_not_nil(kept_split)
+                if kept_split then
+                    assert.equal(scratch_bufnr, kept_split.new_bufnr)
+                    local lines = vim.api.nvim_buf_get_lines(
+                        kept_split.new_bufnr,
+                        0,
+                        -1,
+                        false
+                    )
+                    assert.same({ "local x = 2", "print(x)", "" }, lines)
+                end
+                assert.is_nil(state.preview_bufnr)
+            end
+        )
+
         it("falls back to inline and warns when split view throws", function()
             Config.diff_preview.layout = "split"
             local test_path = "/tmp/test_split_throw_fallback.lua"

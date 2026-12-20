@@ -138,7 +138,7 @@ local function open_split_view(
     end
 
     if not ok_target or not ok_new then
-        if ok_target then
+        if BufHelpers.is_win_usable(target_winid) then
             pcall(vim.api.nvim_win_call, target_winid, function()
                 vim.cmd("diffoff")
             end)

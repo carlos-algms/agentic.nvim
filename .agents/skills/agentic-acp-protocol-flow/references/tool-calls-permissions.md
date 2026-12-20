@@ -41,7 +41,8 @@ Phase 1: initial `tool_call`
 
 Phase 2: `tool_call_update`
 
-- Updates are partial; only changed fields are sent.
+- Updates are partial; omitted fields keep prior values. `content` and
+  `locations` replace their whole collections when present.
 - `MessageWriter:update_tool_call_block(partial)` merges onto the tracker with
   `tbl_deep_extend`.
 - Body chunks with changed text are appended with separators.
@@ -55,8 +56,13 @@ Phase 3: terminal update
 
 ## Design rules
 
-- Updates are partial.
-- Diffs are immutable after first render.
+- Updates patch scalar fields but replace `content` and `locations`
+  collections wholesale.
+- Keep UI render snapshots separate from latest provider state. Side-effect
+  consumers (hooks, history, completion) read the latest state, not the frozen
+  render snapshot. Regressions:
+  `lua/agentic/ui/message_writer.test.lua::"keeps rendered diffs after an update carries new diffs"`
+  and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
 - Body accumulates across changed body updates.
 - Range extmark in `NS_TOOL_BLOCKS` is the block position source of truth.
 

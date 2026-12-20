@@ -128,6 +128,20 @@ ask often.
   buffer is shown in a window. Creating a buffer and changing it in the same
   tick costs no I/O and shows nothing.
 
+## Failure and partial state
+
+- A failed call can leave partial editor state: `:diffthis` can set `'diff'`
+  before raising E96. Roll back from live state (usable handles, actual option
+  values), never from the call's success flag. Regression:
+  `lua/agentic/ui/diff_split_view.test.lua::"rolls back target window diff mode when its diffthis fails"`.
+- A partial merge that preserves an earlier value must preserve it only when
+  present; a missing earlier value must never overwrite a later resolved one.
+  Keep frozen render snapshots separate from latest provider data read by side
+  effects (hooks, history, completion). ACP `tool_call_update.content` replaces
+  the whole content array. Regressions:
+  `lua/agentic/ui/message_writer.test.lua::"accepts a later resolved file_path when earlier is missing"`
+  and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
+
 ## Banned calls
 
 Root `AGENTS.md` lists these in one line each. This section holds the reason and

@@ -1542,6 +1542,46 @@ describe("agentic.SessionManager", function()
             assert.equal(second_path, hook_spy.calls[2][1].filepath)
         end)
 
+        it("prefers latest update diffs for on_file_edit", function()
+            local hook_spy = spy.new(function() end)
+            Config.hooks = Config.hooks or {}
+            Config.hooks.on_file_edit = function(data)
+                hook_spy(data)
+            end
+            local rendered_path = "/tmp/rendered.lua"
+            local latest_path = "/tmp/latest.lua"
+            local session = make_session({
+                ["tc-1"] = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = rendered_path,
+                    diffs = {
+                        {
+                            path = rendered_path,
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                    },
+                    latest_file_path = latest_path,
+                    latest_diffs = {
+                        {
+                            path = latest_path,
+                            old = { "c" },
+                            new = { "d" },
+                        },
+                    },
+                },
+            })
+
+            SessionManager._on_tool_call_update(
+                session,
+                { tool_call_id = "tc-1", status = "completed" }
+            )
+
+            assert.spy(hook_spy).was.called(1)
+            assert.equal(latest_path, hook_spy.calls[1][1].filepath)
+        end)
+
         it(
             "invokes on_file_edit with nil bufnr when file is not loaded",
             function()

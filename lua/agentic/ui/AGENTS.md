@@ -29,6 +29,10 @@ Chat-buffer content, tool-call blocks, permissions: skill
   unreadable; every diff still renders in the chat block. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"merges same-file diffs for the first path only"`
   and `lua/agentic/ui/diff_coordinator.test.lua::"previews only the first file's diffs in split layout"`
+- Live previews are non-destructive on failure: a failed same-file append must
+  keep the preview already shown for that file; never fall back to a path that
+  clears or replaces it. Regression:
+  `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`.
 
 ## Window and layout hard rules
 

@@ -320,6 +320,16 @@ function M.show_diff(opts)
         elseif success then
             return
         end
+        local split_state = opts.state.split_state
+        local existing_split = opts.append
+            and split_state
+            and split_state[FileSystem.to_absolute_path(opts.file_path)]
+        if existing_split then
+            Logger.debug(
+                "show_diff: keeping existing split preview after append failure"
+            )
+            return
+        end
         Logger.debug("show_diff: split view failed, falling back to inline")
     end
 

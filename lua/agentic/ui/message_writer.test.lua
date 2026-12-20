@@ -1569,7 +1569,36 @@ describe("agentic.ui.MessageWriter", function()
                 { path = "/one.lua", old = { "old" }, new = { "new" } },
             }, tracker.diffs)
             assert.equal("/one.lua", tracker.file_path)
+            assert.same({
+                { path = "/two.lua", old = { "x" }, new = { "y" } },
+            }, tracker.latest_diffs)
+            assert.equal("/two.lua", tracker.latest_file_path)
         end)
+
+        it(
+            "accepts a later resolved file_path when earlier is missing",
+            function()
+                read_stub:returns({ "old" })
+
+                writer:write_tool_call_block({
+                    tool_call_id = "late-path",
+                    status = "pending",
+                    kind = "edit",
+                    argument = "/one.lua",
+                    diffs = { { old = { "old" }, new = { "new" } } },
+                })
+
+                writer:update_tool_call_block({
+                    tool_call_id = "late-path",
+                    status = "in_progress",
+                    file_path = "/two.lua",
+                })
+
+                local tracker = writer.tool_call_blocks["late-path"]
+                assert.equal("/two.lua", tracker.file_path)
+                assert.equal("/two.lua", tracker.latest_file_path)
+            end
+        )
     end)
 
     describe("tool call title truncation", function()
