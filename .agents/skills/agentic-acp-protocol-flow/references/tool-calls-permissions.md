@@ -58,11 +58,17 @@ Phase 3: terminal update
 
 - Updates patch scalar fields but replace `content` and `locations`
   collections wholesale.
+- Normalize collection replacement explicitly: present `content` with no diff
+  blocks emits an empty diff list; omitted `content` emits no diff field. Never
+  deep-merge provider list fields.
 - Keep UI render snapshots separate from latest provider state. Side-effect
   consumers (hooks, history, completion) read the latest state, not the frozen
-  render snapshot. Regressions:
-  `lua/agentic/ui/message_writer.test.lua::"keeps rendered diffs after an update carries new diffs"`
-  and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
+  render snapshot; fresh renders such as history replay use latest provider
+  data. Regressions:
+  `lua/agentic/acp/acp_client.test.lua::"emits empty diffs when content replaces diffs with none"`,
+  `lua/agentic/ui/message_writer.test.lua::"replaces latest diffs with an explicit empty list"`,
+  `::"renders latest provider state and keeps latest metadata on replay"`, and
+  `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
 - Body accumulates across changed body updates.
 - Range extmark in `NS_TOOL_BLOCKS` is the block position source of truth.
 

@@ -1599,6 +1599,155 @@ describe("agentic.ui.MessageWriter", function()
                 assert.equal("/two.lua", tracker.latest_file_path)
             end
         )
+
+        it("keeps latest provider data when an update omits it", function()
+            read_stub:returns({ "old" })
+
+            writer:write_tool_call_block({
+                tool_call_id = "keep-latest",
+                status = "pending",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            })
+
+            writer:update_tool_call_block({
+                tool_call_id = "keep-latest",
+                status = "in_progress",
+                file_path = "/two.lua",
+                diffs = {
+                    { path = "/two.lua", old = { "x" }, new = { "y" } },
+                },
+            })
+            writer:update_tool_call_block({
+                tool_call_id = "keep-latest",
+                status = "completed",
+            })
+
+            local tracker = writer.tool_call_blocks["keep-latest"]
+            assert.same({
+                { path = "/one.lua", old = { "old" }, new = { "new" } },
+            }, tracker.diffs)
+            assert.equal("/one.lua", tracker.file_path)
+            assert.same({
+                { path = "/two.lua", old = { "x" }, new = { "y" } },
+            }, tracker.latest_diffs)
+            assert.equal("/two.lua", tracker.latest_file_path)
+        end)
+
+        it("replaces latest diffs with an explicit empty list", function()
+            read_stub:returns({ "old" })
+            local ToolCallDiff = require("agentic.ui.tool_call_diff")
+            writer:write_tool_call_block({
+                tool_call_id = "clear-latest",
+                status = "pending",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            })
+
+            writer:update_tool_call_block({
+                tool_call_id = "clear-latest",
+                status = "completed",
+                file_path = "/two.lua",
+                diffs = {},
+            })
+
+            local tracker = writer.tool_call_blocks["clear-latest"]
+            assert.same({
+                { path = "/one.lua", old = { "old" }, new = { "new" } },
+            }, tracker.diffs)
+            assert.equal("/one.lua", tracker.file_path)
+            assert.same({}, tracker.latest_diffs)
+            assert.equal("/two.lua", tracker.latest_file_path)
+            assert.same(
+                { "/two.lua" },
+                ToolCallDiff.resolve_latest_paths(tracker)
+            )
+        end)
+
+        it("replaces latest diffs without deep-merging list entries", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block({
+                tool_call_id = "replace-list",
+                status = "pending",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            })
+            writer:update_tool_call_block({
+                tool_call_id = "replace-list",
+                status = "in_progress",
+                diffs = {
+                    { path = "/two.lua", old = { "a" }, new = { "b" } },
+                    { path = "/three.lua", old = { "c" }, new = { "d" } },
+                },
+            })
+
+            writer:update_tool_call_block({
+                tool_call_id = "replace-list",
+                status = "completed",
+                diffs = {
+                    { path = "/four.lua", old = { "e" }, new = { "f" } },
+                },
+            })
+
+            local tracker = writer.tool_call_blocks["replace-list"]
+            assert.same({
+                { path = "/four.lua", old = { "e" }, new = { "f" } },
+            }, tracker.latest_diffs)
+        end)
+
+        it(
+            "renders latest provider state and keeps latest metadata on replay",
+            function()
+                read_stub:returns({ "old" })
+                writer:replay_history_messages({
+                    {
+                        type = "tool_call",
+                        tool_call_id = "replay-latest",
+                        kind = "edit",
+                        status = "completed",
+                        file_path = "/one.lua",
+                        diffs = {
+                            {
+                                path = "/one.lua",
+                                old = { "old" },
+                                new = { "new" },
+                            },
+                        },
+                        latest_file_path = "/two.lua",
+                        latest_diffs = {
+                            {
+                                path = "/two.lua",
+                                old = { "x" },
+                                new = { "y" },
+                            },
+                        },
+                        provider_name = "Claude",
+                    },
+                })
+
+                local tracker = writer.tool_call_blocks["replay-latest"]
+                assert.same({
+                    { path = "/two.lua", old = { "x" }, new = { "y" } },
+                }, tracker.diffs)
+                assert.equal("/two.lua", tracker.file_path)
+                assert.same({
+                    { path = "/two.lua", old = { "x" }, new = { "y" } },
+                }, tracker.latest_diffs)
+                assert.equal("/two.lua", tracker.latest_file_path)
+            end
+        )
     end)
 
     describe("tool call title truncation", function()

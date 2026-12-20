@@ -609,9 +609,9 @@ function ACPClient:__build_tool_call_message(update)
             end
         end
 
-        if #diffs > 0 then
-            message.diffs = diffs
-        end
+        -- Present content replaces the whole collection; an empty diff list
+        -- is an explicit clear, distinct from omitted content.
+        message.diffs = diffs
 
         if #body_parts > 0 then
             local merged = body_parts[1]

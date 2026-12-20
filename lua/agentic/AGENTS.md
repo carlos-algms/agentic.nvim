@@ -136,11 +136,15 @@ ask often.
   `lua/agentic/ui/diff_split_view.test.lua::"rolls back target window diff mode when its diffthis fails"`.
 - A partial merge that preserves an earlier value must preserve it only when
   present; a missing earlier value must never overwrite a later resolved one.
-  Keep frozen render snapshots separate from latest provider data read by side
-  effects (hooks, history, completion). ACP `tool_call_update.content` replaces
-  the whole content array. Regressions:
-  `lua/agentic/ui/message_writer.test.lua::"accepts a later resolved file_path when earlier is missing"`
-  and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
+  Provider collection fields replace whole; never deep-merge list fields. An
+  omitted field keeps the previous latest value; an explicit empty list clears
+  it. Keep frozen render snapshots separate from latest provider data read by
+  side effects (hooks, history, completion). Fresh renders such as history
+  replay use latest provider data, not a stale render snapshot. Regressions:
+  `lua/agentic/ui/message_writer.test.lua::"keeps latest provider data when an update omits it"`,
+  `::"replaces latest diffs with an explicit empty list"`,
+  `::"renders latest provider state and keeps latest metadata on replay"`, and
+  `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
 
 ## Banned calls
 

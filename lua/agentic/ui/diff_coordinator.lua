@@ -8,6 +8,7 @@ local ToolCallDiff = require("agentic.ui.tool_call_diff")
 --- @class agentic.ui.DiffState
 --- @field preview_bufnr? integer
 --- @field preview_winid? integer Window the diff was painted in
+--- @field preview_tool_call_id? string Tool call owning the inline preview
 --- @field split_state? table<string, agentic.ui.DiffSplitView.State>
 
 --- Coordinates edit-diff previews for one session.
@@ -94,6 +95,7 @@ function DiffCoordinator:show(tool_call_id)
             tabpage = tabpage,
             get_winid = get_winid,
             append = index > 1,
+            tool_call_id = tool_call_id,
         })
         if not ok then
             Logger.notify(

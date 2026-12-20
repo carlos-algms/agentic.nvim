@@ -436,8 +436,21 @@ function MessageWriter:write_tool_call_block(tool_call_block)
     tool_call_block.kind = tool_call_block.kind or "other"
     tool_call_block.argument = tool_call_block.argument or "Pending"
     tool_call_block.status = tool_call_block.status or "pending"
-    tool_call_block.latest_diffs = tool_call_block.diffs
-    tool_call_block.latest_file_path = tool_call_block.file_path
+    if tool_call_block.latest_diffs ~= nil then
+        tool_call_block.diffs = tool_call_block.latest_diffs
+    end
+    if
+        type(tool_call_block.latest_file_path) == "string"
+        and tool_call_block.latest_file_path ~= ""
+    then
+        tool_call_block.file_path = tool_call_block.latest_file_path
+    end
+    if tool_call_block.latest_diffs == nil then
+        tool_call_block.latest_diffs = tool_call_block.diffs
+    end
+    if tool_call_block.latest_file_path == nil then
+        tool_call_block.latest_file_path = tool_call_block.file_path
+    end
 
     if tool_call_block.body then
         tool_call_block.body = JsonFormat.format_lines(tool_call_block.body)
@@ -531,13 +544,32 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     local previous_body = tracker.body
     local previous_diffs = tracker.diffs
     local previous_file_path = tracker.file_path
+    local previous_latest_diffs = tracker.latest_diffs
+    if previous_latest_diffs == nil then
+        previous_latest_diffs = tracker.diffs
+    end
+    local previous_latest_file_path = tracker.latest_file_path
+    if previous_latest_file_path == nil then
+        previous_latest_file_path = tracker.file_path
+    end
+    local incoming_diffs = tool_call_block.diffs
+    local incoming_file_path = tool_call_block.file_path
 
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
 
     -- Latest provider data drives hooks and history; rendered data stays
-    -- frozen once shown for previews and clears.
-    tracker.latest_diffs = tracker.diffs
-    tracker.latest_file_path = tracker.file_path
+    -- frozen once shown for previews and clears. Collection fields replace
+    -- whole; omitted fields keep the previous latest value.
+    if incoming_diffs ~= nil then
+        tracker.latest_diffs = incoming_diffs
+    else
+        tracker.latest_diffs = previous_latest_diffs
+    end
+    if type(incoming_file_path) == "string" and incoming_file_path ~= "" then
+        tracker.latest_file_path = incoming_file_path
+    else
+        tracker.latest_file_path = previous_latest_file_path
+    end
     if already_has_diff then
         tracker.diffs = previous_diffs
         if
@@ -546,6 +578,8 @@ function MessageWriter:update_tool_call_block(tool_call_block)
         then
             tracker.file_path = previous_file_path
         end
+    elseif incoming_diffs ~= nil then
+        tracker.diffs = incoming_diffs
     end
 
     -- Merge body: append new to previous with divider if both exist and are different

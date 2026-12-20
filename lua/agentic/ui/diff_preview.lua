@@ -59,12 +59,14 @@ local function retire_previous_inline_preview(state, next_bufnr)
     if not vim.api.nvim_buf_is_valid(previous_bufnr) then
         state.preview_bufnr = nil
         state.preview_winid = nil
+        state.preview_tool_call_id = nil
         return
     end
 
     if vim.b[previous_bufnr]._agentic_inline_diff_owner ~= owner_for(state) then
         state.preview_bufnr = nil
         state.preview_winid = nil
+        state.preview_tool_call_id = nil
         return
     end
 
@@ -85,6 +87,7 @@ local function retire_previous_inline_preview(state, next_bufnr)
 
     state.preview_bufnr = nil
     state.preview_winid = nil
+    state.preview_tool_call_id = nil
 end
 
 --- @param file_path string
@@ -300,6 +303,7 @@ end
 --- @field state? agentic.ui.DiffState
 --- @field tabpage? integer
 --- @field append? boolean Append another same-file diff to the existing preview: inline keeps its highlights, split rewrites its scratch buffer, and initial navigation is skipped
+--- @field tool_call_id? string Tool call that owns this preview; append requires matching owner
 
 --- @param opts agentic.ui.DiffPreview.ShowOpts
 function M.show_diff(opts)
@@ -389,9 +393,22 @@ function M.show_diff(opts)
         return
     end
 
-    local appending = opts.append
-        and opts.state
-        and opts.state.preview_bufnr == bufnr
+    local state = opts.state
+    local owns_preview = state
+        and state.preview_bufnr == bufnr
+        and state.preview_tool_call_id == opts.tool_call_id
+    if
+        opts.append
+        and state
+        and state.preview_bufnr == bufnr
+        and not owns_preview
+    then
+        Logger.debug(
+            "show_diff: keeping inline preview owned by another tool call"
+        )
+        return
+    end
+    local appending = opts.append and owns_preview
     if not appending then
         retire_previous_inline_preview(opts.state, bufnr)
         M.clear_diff(bufnr, nil, opts.state)
@@ -461,6 +478,7 @@ function M.show_diff(opts)
         if opts.state then
             opts.state.preview_bufnr = bufnr
             opts.state.preview_winid = target_winid
+            opts.state.preview_tool_call_id = opts.tool_call_id
         end
 
         -- Make buffer read-only to prevent edits while diff is visible
@@ -531,6 +549,7 @@ function M.clear_diff(buf, is_rejection, state)
     if state and state.preview_bufnr == bufnr then
         state.preview_bufnr = nil
         state.preview_winid = nil
+        state.preview_tool_call_id = nil
     end
     if not is_suggestion or is_rejection then
         vim.b[bufnr]._agentic_inline_diff_owner = nil
@@ -707,6 +726,7 @@ function M._show_new_file_diff(opts, new_lines)
                 if opts.state and opts.state.preview_bufnr == bufnr then
                     opts.state.preview_bufnr = nil
                     opts.state.preview_winid = nil
+                    opts.state.preview_tool_call_id = nil
                 end
             end
         end
@@ -716,6 +736,7 @@ function M._show_new_file_diff(opts, new_lines)
     if opts.state then
         opts.state.preview_bufnr = bufnr
         opts.state.preview_winid = winid
+        opts.state.preview_tool_call_id = opts.tool_call_id
     end
     HunkNavigation.setup_keymaps(bufnr, opts.state)
     vim.schedule(function()
@@ -776,6 +797,7 @@ function M.cleanup_suggestion_buffer(file_path, state)
     if state and state.preview_bufnr == suggestion_bufnr then
         state.preview_bufnr = nil
         state.preview_winid = nil
+        state.preview_tool_call_id = nil
     end
 end
 

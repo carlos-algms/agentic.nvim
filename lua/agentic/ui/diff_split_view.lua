@@ -16,6 +16,7 @@ local M = {}
 --- @field new_bufnr number Buffer number of scratch buffer
 --- @field file_path string Path to file being diffed
 --- @field close_original_win? boolean Close an isolation split during teardown
+--- @field tool_call_id? string Tool call that owns this split
 
 --- Reconstruct full modified file from agent's partial diffs
 --- Uses ToolCallDiff.match_or_substring_fallback for matching, which includes
@@ -97,7 +98,8 @@ local function open_split_view(
     target_winid,
     modified_lines,
     diff_state,
-    close_original_win
+    close_original_win,
+    tool_call_id
 )
     local existing_split = diff_state.split_state
         and diff_state.split_state[abs_path]
@@ -205,6 +207,7 @@ local function open_split_view(
         new_bufnr = scratch_bufnr,
         file_path = abs_path,
         close_original_win = should_close_original_win,
+        tool_call_id = tool_call_id,
     }
 
     return true
@@ -360,6 +363,19 @@ function M.show_split_diff(opts)
     local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
 
     local abs_path = FileSystem.to_absolute_path(opts.file_path)
+    local existing_split = opts.state.split_state
+        and opts.state.split_state[abs_path]
+    if
+        opts.append
+        and existing_split
+        and existing_split.tool_call_id ~= opts.tool_call_id
+    then
+        Logger.debug(
+            "show_split_diff: refusing append to another tool call's split",
+            abs_path
+        )
+        return false
+    end
 
     -- Nothing to diff (e.g. Write tool initial call with empty content)
     if
@@ -428,7 +444,8 @@ function M.show_split_diff(opts)
         target_winid,
         modified_lines,
         opts.state,
-        close_original_win
+        close_original_win,
+        opts.tool_call_id
     )
 end
 

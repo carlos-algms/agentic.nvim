@@ -2470,5 +2470,44 @@ describe("ACPClient", function()
             assert.equal("/tmp/content.lua", message.diffs[1].path)
             assert.equal(false, message.diffs[1].all)
         end)
+
+        it("emits empty diffs when content replaces diffs with none", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                content = {
+                    {
+                        type = "content",
+                        content = { type = "text", text = "done" },
+                    },
+                },
+                locations = { { path = "/tmp/location.lua" } },
+                rawInput = {
+                    old_string = "raw old",
+                    new_string = "raw new",
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.same({}, message.diffs)
+            assert.equal("/tmp/location.lua", message.file_path)
+        end)
+
+        it("omits diffs when content is absent", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                status = "completed",
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.is_nil(message.diffs)
+        end)
     end)
 end)

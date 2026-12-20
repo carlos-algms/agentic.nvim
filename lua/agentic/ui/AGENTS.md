@@ -33,6 +33,12 @@ Chat-buffer content, tool-call blocks, permissions: skill
   keep the preview already shown for that file; never fall back to a path that
   clears or replaces it. Regression:
   `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`.
+- Preview ownership is per tool call: append hunks only to the preview owned by
+  the same tool call; a later hunk from another request must leave the existing
+  preview untouched, not attach to or replace it. Regressions:
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not append a later hunk to another tool call's split"`
+  and
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not append a later hunk to another tool call's inline preview"`.
 
 ## Window and layout hard rules
 

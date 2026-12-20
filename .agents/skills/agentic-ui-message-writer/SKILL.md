@@ -129,11 +129,16 @@ clear thinking state first or the next thought extends the wrong extmark.
   consistency breaks. Once a diff exists, refresh only header/status.
 - Freeze rendered state, never provider state. When a field must stay
   immutable for display or preview, keep it as the render snapshot and store a
-  separate latest provider value for hooks, history, and completion. A
-  partial-merge freeze preserves only values that were already set, so a later
-  resolved value replaces a missing one. Regressions:
+  separate latest provider value for hooks, history, and completion. A present
+  collection field replaces wholesale, including an empty list; an omitted
+  field keeps the prior latest value. A partial-merge freeze preserves only
+  values that were already set, so a later resolved value replaces a missing
+  one. Fresh renders such as history replay use latest provider data.
+  Regressions:
   `lua/agentic/ui/message_writer.test.lua::"keeps rendered diffs after an update carries new diffs"`,
-  `::"accepts a later resolved file_path when earlier is missing"`, and
+  `::"keeps latest provider data when an update omits it"`,
+  `::"replaces latest diffs with an explicit empty list"`,
+  `::"renders latest provider state and keeps latest metadata on replay"`, and
   `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
 - Overwriting status/button rows while permission is pending: buttons disappear
   until the next focus repaint. Use `_render_permission_section`.
