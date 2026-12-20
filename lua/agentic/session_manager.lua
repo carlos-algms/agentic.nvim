@@ -497,7 +497,9 @@ function SessionManager:_on_tool_call_update(
         then
             return
         end
-        self.message_writer:update_tool_call_block(tool_call_update)
+        self.message_writer:update_tool_call_block(tool_call_update, {
+            refresh_diff_scope = from_permission_request == true,
+        })
 
         local merged =
             self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]

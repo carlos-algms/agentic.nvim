@@ -532,8 +532,10 @@ function MessageWriter:write_tool_call_block(tool_call_block, is_replay)
 end
 
 --- @param tool_call_block agentic.ui.MessageWriter.ToolCallBlock
-function MessageWriter:update_tool_call_block(tool_call_block)
+--- @param opts? { refresh_diff_scope?: boolean } Replace rendered diffs with the current permission scope
+function MessageWriter:update_tool_call_block(tool_call_block, opts)
     local tracker = self.tool_call_blocks[tool_call_block.tool_call_id]
+    local refresh_diff_scope = opts ~= nil and opts.refresh_diff_scope == true
 
     if not tracker then
         Logger.debug(
@@ -798,7 +800,16 @@ function MessageWriter:update_tool_call_block(tool_call_block)
             raw_file_path = previous_raw_file_path,
         })
     end
-    if already_has_diff then
+    local refresh_rendered = refresh_diff_scope
+        and incoming_diffs ~= nil
+        and (
+            not vim.deep_equal(incoming_diffs, previous_diffs)
+            or (
+                has_incoming_file_path
+                and incoming_file_path ~= previous_file_path
+            )
+        )
+    if already_has_diff and not refresh_rendered then
         tracker.diffs = previous_diffs
         if
             type(previous_file_path) == "string"
@@ -808,6 +819,9 @@ function MessageWriter:update_tool_call_block(tool_call_block)
         end
     elseif incoming_diffs ~= nil then
         tracker.diffs = incoming_diffs
+    end
+    if refresh_rendered and has_incoming_file_path then
+        tracker.file_path = incoming_file_path
     end
 
     -- Merge body: append new to previous with divider if both exist and are different
@@ -862,7 +876,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
 
         -- Diff blocks don't change after the initial render
         -- only update status highlights - don't replace content
-        if already_has_diff then
+        if already_has_diff and not refresh_rendered then
             if old_end_row > vim.api.nvim_buf_line_count(bufnr) then
                 Logger.debug("Footer line index out of bounds", {
                     old_end_row = old_end_row,

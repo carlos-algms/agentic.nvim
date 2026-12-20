@@ -261,6 +261,28 @@ describe("agentic.ui.DiffCoordinator", function()
             )
         end)
 
+        it("continues after a harmless empty diff entry", function()
+            local block = edit_block()
+            block.diffs = {
+                { path = "/tmp/one.lua", old = {}, new = {} },
+                { path = "/tmp/one.lua", old = { "a" }, new = { "b" } },
+            }
+            local calls = 0
+            show_diff_stub:invokes(function()
+                calls = calls + 1
+                if calls == 1 then
+                    return false, nil, nil, true
+                end
+                return true
+            end)
+            local c = make_coordinator({ t1 = block })
+
+            c:show("t1")
+
+            assert.spy(show_diff_stub).was.called(2)
+            assert.equal("/tmp/one.lua", c:get_displayed_path("t1"))
+        end)
+
         it(
             "does not open a later hunk alone when the first hunk fails",
             function()

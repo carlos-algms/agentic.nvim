@@ -1575,6 +1575,46 @@ describe("agentic.ui.MessageWriter", function()
             assert.equal("/two.lua", tracker.latest_file_path)
         end)
 
+        it("refreshes rendered diffs for the first permission scope", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block({
+                tool_call_id = "permission-scope",
+                status = "in_progress",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            })
+
+            writer:update_tool_call_block({
+                tool_call_id = "permission-scope",
+                status = "in_progress",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                    { path = "/two.lua", old = { "x" }, new = { "y" } },
+                },
+            }, { refresh_diff_scope = true })
+
+            local tracker = writer.tool_call_blocks["permission-scope"]
+            assert.same({
+                { path = "/one.lua", old = { "old" }, new = { "new" } },
+                { path = "/two.lua", old = { "x" }, new = { "y" } },
+            }, tracker.diffs)
+            assert.same(tracker.diffs, tracker.latest_diffs)
+            local lines = vim.api.nvim_buf_get_lines(writer.bufnr, 0, -1, false)
+            local found_two = false
+            for _, line in ipairs(lines) do
+                if line == "/two.lua" then
+                    found_two = true
+                    break
+                end
+            end
+            assert.is_true(found_two)
+        end)
+
         it(
             "accepts a later resolved file_path when earlier is missing",
             function()

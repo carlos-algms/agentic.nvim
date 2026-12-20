@@ -143,6 +143,21 @@ describe("diff_preview", function()
             return bufnr
         end
 
+        it("returns a no-change outcome for an empty diff", function()
+            local shown, retired, incomplete, noop = DiffPreview.show_diff({
+                file_path = "/tmp/test_empty_diff.lua",
+                diff = { old = {}, new = {} },
+                state = {},
+                get_winid = get_winid_spy --[[@as function]],
+            })
+
+            assert.is_false(shown)
+            assert.is_nil(retired)
+            assert.is_nil(incomplete)
+            assert.is_true(noop)
+            assert.spy(get_winid_spy).was.called(0)
+        end)
+
         it("should not open a window when diff matching fails", function()
             DiffPreview.show_diff({
                 file_path = "/tmp/test_diff_preview_nomatch.lua",

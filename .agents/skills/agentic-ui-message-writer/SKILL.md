@@ -172,6 +172,12 @@ clear thinking state first or the next thought extends the wrong extmark.
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,
   and `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`.
+- The first permission update refreshes rendered diffs to the current approval
+  scope so files added or changed by the request appear in chat; ordinary
+  non-permission updates keep rendered diffs frozen. Tests:
+  `lua/agentic/ui/message_writer.test.lua::"refreshes rendered diffs for the first permission scope"`,
+  and
+  `lua/agentic/session_manager.test.lua::"marks first permission updates for rendered scope refresh"`.
 - A failed owned same-file append keeps the existing preview and returns an
   incomplete outcome instead of falling back to the original source or replacing
   earlier annotations; the coordinator stops later hunks and keeps the displayed
@@ -183,8 +189,11 @@ clear thinking state first or the next thought extends the wrong extmark.
   and
   `lua/agentic/ui/diff_coordinator.test.lua::"stops and keeps the displayed path when an append is incomplete"`.
   A failed first hunk stops the sequence instead of opening a later hunk alone;
-  a suggestion refresh resolves the window before rewriting and keeps earlier
-  content with an incomplete outcome when no window opens. Tests:
+  a harmless empty hunk is a distinct no-op outcome and does not stop later
+  hunks. A suggestion refresh resolves the window before rewriting and keeps
+  earlier content with an incomplete outcome when no window opens. Tests:
+  `lua/agentic/ui/diff_coordinator.test.lua::"continues after a harmless empty diff entry"`,
+  `lua/agentic/ui/diff_preview.test.lua::"returns a no-change outcome for an empty diff"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not open a later hunk alone when the first hunk fails"`,
   `lua/agentic/ui/diff_preview.test.lua::"preserves a same-owner suggestion when refresh cannot open"`,
   and

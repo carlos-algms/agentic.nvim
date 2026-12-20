@@ -1259,6 +1259,55 @@ describe("agentic.SessionManager", function()
             assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
         end)
 
+        it(
+            "marks first permission updates for rendered scope refresh",
+            function()
+                local session = make_session({
+                    ["tc-1"] = {
+                        kind = "edit",
+                        status = "in_progress",
+                        file_path = "/tmp/a.lua",
+                        diffs = {
+                            {
+                                path = "/tmp/a.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
+                        },
+                        latest_diffs = {
+                            {
+                                path = "/tmp/a.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
+                        },
+                        latest_paths = { "/tmp/a.lua" },
+                    },
+                })
+                local captured_opts
+                session.message_writer.update_tool_call_block = function(
+                    _self,
+                    _update,
+                    opts
+                )
+                    captured_opts = opts
+                end
+
+                SessionManager._on_tool_call_update(session, {
+                    tool_call_id = "tc-1",
+                    status = "in_progress",
+                    file_path = "/tmp/a.lua",
+                    diffs = {
+                        { path = "/tmp/a.lua", old = { "a" }, new = { "b" } },
+                        { path = "/tmp/b.lua", old = { "x" }, new = { "y" } },
+                    },
+                }, false, true)
+
+                assert.is_not_nil(captured_opts)
+                assert.is_true(captured_opts.refresh_diff_scope)
+            end
+        )
+
         it("cleans accepted suggestion path after retargeting", function()
             local session = make_session({
                 ["tc-1"] = {

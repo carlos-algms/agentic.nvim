@@ -148,6 +148,10 @@ Phase 3: terminal update
   `lua/agentic/session_manager.test.lua::"skips duplicate permission updates before rendering"`,
   and
   `lua/agentic/acp/acp_client.test.lua::"marks permission tool-call updates as permission-origin"`.
+- The first permission update for an existing tracker refreshes rendered diffs
+  to the current approval scope so added or changed files appear in chat before
+  approval controls. Regression:
+  `lua/agentic/session_manager.test.lua::"marks first permission updates for rendered scope refresh"`.
 - Missing tracker requests route through first render.
 - Missing fields default to `other(Pending)` and `pending`.
 - Permission rejection classification uses the selected option's `kind`

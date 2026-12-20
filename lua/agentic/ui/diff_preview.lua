@@ -338,6 +338,17 @@ function M.show_diff(opts)
         return false
     end
 
+    if
+        ToolCallDiff.is_empty_lines(
+            ToolCallDiff.normalize_to_lines(opts.diff.old)
+        )
+        and ToolCallDiff.is_empty_lines(
+            ToolCallDiff.normalize_to_lines(opts.diff.new)
+        )
+    then
+        return false, nil, nil, true
+    end
+
     local preview_bufnr = opts.state and opts.state.preview_bufnr
     if preview_bufnr and vim.api.nvim_buf_is_valid(preview_bufnr) then
         local abs_path = FileSystem.to_absolute_path(opts.file_path)

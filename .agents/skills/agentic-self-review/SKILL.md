@@ -92,9 +92,10 @@ for every changed file.
     inline, or new-file suggestion layout, carries an explicit incomplete
     outcome so callers stop applying later hunks instead of treating the
     partial preview as success; a failed first hunk stops the sequence instead
-    of opening a later hunk alone. Resolve the window before rewriting an owned
-    suggestion refresh so a nil window keeps earlier content and marks it
-    incomplete. A retirement is a handled outcome distinct from failure, so no
+    of opening a later hunk alone, while a harmless empty hunk is a distinct
+    no-op outcome that keeps later hunks running. Resolve the window before
+    rewriting an owned suggestion refresh so a nil window keeps earlier content
+    and marks it incomplete. A retirement is a handled outcome distinct from failure, so no
     fallback renders a false edit. A
     foreign-owned preview is never reported as displayed or allowed to fall
     through to another layout, and refusal warns with owner and requester IDs.
@@ -124,7 +125,9 @@ for every changed file.
     instead of promoting it. The persistent suggestion owner gates rejection
     too, and rejection classification reads option kind not option ID. Duplicate
     permission-origin updates are skipped before message rendering, not painted
-    then rolled back. Hook payloads resolve editor state in the scheduled
+    then rolled back. The first permission update refreshes rendered chat diffs
+    to the current approval scope so files added or changed by the request are
+    visible; ordinary updates keep rendered diffs frozen. Hook payloads resolve editor state in the scheduled
     callback, but entity identity is captured before scheduling: the edit hook
     captures its bound loaded buffer, then the callback revalidates that
     captured handle and its path binding, passing nil when the binding no longer

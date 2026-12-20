@@ -102,15 +102,16 @@ function DiffCoordinator:show(tool_call_id)
 
     local last_action = nil
     for index, diff in ipairs(diffs) do
-        local ok, shown, retired, incomplete = pcall(DiffPreview.show_diff, {
-            file_path = file_path,
-            diff = diff,
-            state = self.diff_state,
-            tabpage = tabpage,
-            get_winid = get_winid,
-            append = index > 1,
-            tool_call_id = tool_call_id,
-        })
+        local ok, shown, retired, incomplete, noop =
+            pcall(DiffPreview.show_diff, {
+                file_path = file_path,
+                diff = diff,
+                state = self.diff_state,
+                tabpage = tabpage,
+                get_winid = get_winid,
+                append = index > 1,
+                tool_call_id = tool_call_id,
+            })
         if not ok then
             Logger.notify(
                 "Failed to show diff preview: " .. tostring(shown),
@@ -123,6 +124,8 @@ function DiffCoordinator:show(tool_call_id)
             break
         elseif shown then
             last_action = "shown"
+        elseif noop then
+            -- Harmless empty hunk: keep the sequence going.
         else
             break
         end

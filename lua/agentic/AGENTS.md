@@ -147,7 +147,12 @@ ask often.
   every prior file; replacement paths replace that set. History records use
   latest provider data for their rendered fields so provider handoff replays
   the final state; replay itself preserves supplied latest metadata and renders
-  supplied rendered fields. Regressions:
+  supplied rendered fields. The first permission update for a tool call
+  refreshes rendered diffs to the current approval scope so files added or
+  changed by the request appear in chat; ordinary updates keep rendered diffs
+  frozen. Regressions:
+  `lua/agentic/ui/message_writer.test.lua::"refreshes rendered diffs for the first permission scope"`,
+  `lua/agentic/session_manager.test.lua::"marks first permission updates for rendered scope refresh"`,
   `lua/agentic/ui/message_writer.test.lua::"keeps latest provider data when an update omits it"`,
   `::"replaces latest diffs with an explicit empty list"`,
   `::"keeps all latest paths when a clear omits paths"`,
