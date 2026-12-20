@@ -18,55 +18,6 @@ local M = {}
 --- @field close_original_win? boolean Close an isolation split during teardown
 --- @field tool_call_id? string Tool call that owns this split
 
---- Reconstruct full modified file from agent's partial diffs
---- Uses ToolCallDiff.match_or_substring_fallback for matching, which includes
---- fuzzy matching and single-line substring replacement fallback.
---- @param original_lines string[] Original file content
---- @param old_lines string[] Old text from agent diff
---- @param new_lines string[] New text from agent diff
---- @param replace_all boolean|nil If true, replace all matches; if false, replace only first match
---- @return string[]|nil modified_lines Full modified file content, or nil if failed
-local function reconstruct_modified_file(
-    original_lines,
-    old_lines,
-    new_lines,
-    replace_all
-)
-    local blocks = ToolCallDiff.match_or_substring_fallback(
-        original_lines,
-        old_lines,
-        new_lines
-    )
-
-    if not blocks or #blocks == 0 then
-        return nil
-    end
-
-    if not replace_all then
-        blocks = { blocks[1] }
-    end
-
-    local modified_lines = vim.deepcopy(original_lines)
-
-    -- Process blocks in reverse order to maintain line indices
-    for i = #blocks, 1, -1 do
-        local block = blocks[i]
-
-        -- Remove old lines
-        for j = block.end_line, block.start_line, -1 do
-            table.remove(modified_lines, j)
-        end
-
-        -- Insert new lines (use block.new_lines, not raw new_lines —
-        -- substring fallback produces full modified lines)
-        for j = #block.new_lines, 1, -1 do
-            table.insert(modified_lines, block.start_line, block.new_lines[j])
-        end
-    end
-
-    return modified_lines
-end
-
 --- Clean up any existing suggestion buffer for the given path to avoid E95
 --- @param suggestion_name string
 local function cleanup_stale_suggestion_buf(suggestion_name)
@@ -125,6 +76,7 @@ local function open_split_view(
         win = target_winid,
     })
 
+    local target_was_diff = vim.wo[target_winid][0].diff == true
     local ok_target, err_target = pcall(
         vim.api.nvim_win_call,
         target_winid,
@@ -140,7 +92,7 @@ local function open_split_view(
     end
 
     if not ok_target or not ok_new then
-        if BufHelpers.is_win_usable(target_winid) then
+        if not target_was_diff and BufHelpers.is_win_usable(target_winid) then
             pcall(vim.api.nvim_win_call, target_winid, function()
                 vim.cmd("diffoff")
             end)
@@ -410,7 +362,7 @@ function M.show_split_diff(opts)
             return false
         end
 
-        local reconstructed = reconstruct_modified_file(
+        local reconstructed = ToolCallDiff.apply_diff(
             source_lines,
             old_lines,
             new_lines,

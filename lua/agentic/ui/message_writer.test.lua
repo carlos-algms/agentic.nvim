@@ -1666,8 +1666,39 @@ describe("agentic.ui.MessageWriter", function()
             assert.equal("/one.lua", tracker.file_path)
             assert.same({}, tracker.latest_diffs)
             assert.equal("/two.lua", tracker.latest_file_path)
+            assert.same({ "/two.lua" }, tracker.latest_paths)
             assert.same(
                 { "/two.lua" },
+                ToolCallDiff.resolve_latest_paths(tracker)
+            )
+        end)
+
+        it("keeps all latest paths when a clear omits paths", function()
+            read_stub:returns({ "old" })
+            local ToolCallDiff = require("agentic.ui.tool_call_diff")
+            writer:write_tool_call_block({
+                tool_call_id = "keep-paths",
+                status = "pending",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "a" }, new = { "b" } },
+                    { path = "/two.lua", old = { "c" }, new = { "d" } },
+                },
+            })
+
+            writer:update_tool_call_block({
+                tool_call_id = "keep-paths",
+                status = "completed",
+                diffs = {},
+            })
+
+            local tracker = writer.tool_call_blocks["keep-paths"]
+            assert.same({}, tracker.latest_diffs)
+            assert.same({ "/one.lua", "/two.lua" }, tracker.latest_paths)
+            assert.same(
+                { "/one.lua", "/two.lua" },
                 ToolCallDiff.resolve_latest_paths(tracker)
             )
         end)
@@ -1708,7 +1739,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it(
-            "renders latest provider state and keeps latest metadata on replay",
+            "keeps supplied latest metadata and rendered fields on replay",
             function()
                 read_stub:returns({ "old" })
                 writer:replay_history_messages({
@@ -1739,9 +1770,9 @@ describe("agentic.ui.MessageWriter", function()
 
                 local tracker = writer.tool_call_blocks["replay-latest"]
                 assert.same({
-                    { path = "/two.lua", old = { "x" }, new = { "y" } },
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
                 }, tracker.diffs)
-                assert.equal("/two.lua", tracker.file_path)
+                assert.equal("/one.lua", tracker.file_path)
                 assert.same({
                     { path = "/two.lua", old = { "x" }, new = { "y" } },
                 }, tracker.latest_diffs)

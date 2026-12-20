@@ -117,7 +117,12 @@ function DiffCoordinator:clear(tool_call_id, is_rejection)
     local diff = tracker.diffs[1]
     local file_path = ToolCallDiff.resolve_path(diff, tracker)
     if file_path then
-        DiffPreview.clear_diff(file_path, is_rejection, self.diff_state)
+        DiffPreview.clear_diff(
+            file_path,
+            is_rejection,
+            self.diff_state,
+            tool_call_id
+        )
     end
 end
 

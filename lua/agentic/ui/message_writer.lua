@@ -52,6 +52,7 @@ local TITLE_FENCE = "`````"
 --- @field diffs? agentic.ui.MessageWriter.ToolCallDiff[] Rendered diffs, frozen once shown
 --- @field latest_diffs? agentic.ui.MessageWriter.ToolCallDiff[] Latest provider diffs; hooks and history use this
 --- @field latest_file_path? string Latest provider file path; hooks and history use this
+--- @field latest_paths? string[] Latest resolved provider paths; hooks use this
 --- @field has_fold? boolean
 --- @field permission? agentic.ui.MessageWriter.PermissionState
 --- @field rendered_button_count? integer Rendered button-row count; lags `permission` state until the next `repaint_status_row`.
@@ -436,20 +437,18 @@ function MessageWriter:write_tool_call_block(tool_call_block)
     tool_call_block.kind = tool_call_block.kind or "other"
     tool_call_block.argument = tool_call_block.argument or "Pending"
     tool_call_block.status = tool_call_block.status or "pending"
-    if tool_call_block.latest_diffs ~= nil then
-        tool_call_block.diffs = tool_call_block.latest_diffs
-    end
-    if
-        type(tool_call_block.latest_file_path) == "string"
-        and tool_call_block.latest_file_path ~= ""
-    then
-        tool_call_block.file_path = tool_call_block.latest_file_path
-    end
     if tool_call_block.latest_diffs == nil then
         tool_call_block.latest_diffs = tool_call_block.diffs
     end
     if tool_call_block.latest_file_path == nil then
         tool_call_block.latest_file_path = tool_call_block.file_path
+    end
+    if tool_call_block.latest_paths == nil then
+        tool_call_block.latest_paths = ToolCallDiff.resolve_paths({
+            tool_call_id = tool_call_block.tool_call_id,
+            diffs = tool_call_block.latest_diffs,
+            file_path = tool_call_block.latest_file_path,
+        })
     end
 
     if tool_call_block.body then
@@ -554,6 +553,10 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     end
     local incoming_diffs = tool_call_block.diffs
     local incoming_file_path = tool_call_block.file_path
+    local has_incoming_diff_paths = incoming_diffs ~= nil
+        and #incoming_diffs > 0
+    local has_incoming_file_path = type(incoming_file_path) == "string"
+        and incoming_file_path ~= ""
 
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
 
@@ -565,10 +568,23 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     else
         tracker.latest_diffs = previous_latest_diffs
     end
-    if type(incoming_file_path) == "string" and incoming_file_path ~= "" then
+    if has_incoming_file_path then
         tracker.latest_file_path = incoming_file_path
     else
         tracker.latest_file_path = previous_latest_file_path
+    end
+    if has_incoming_diff_paths or has_incoming_file_path then
+        tracker.latest_paths = ToolCallDiff.resolve_paths({
+            tool_call_id = tracker.tool_call_id,
+            diffs = tracker.latest_diffs,
+            file_path = tracker.latest_file_path,
+        })
+    elseif tracker.latest_paths == nil then
+        tracker.latest_paths = ToolCallDiff.resolve_paths({
+            tool_call_id = tracker.tool_call_id,
+            diffs = previous_latest_diffs,
+            file_path = previous_latest_file_path,
+        })
     end
     if already_has_diff then
         tracker.diffs = previous_diffs

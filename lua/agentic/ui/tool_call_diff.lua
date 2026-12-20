@@ -381,6 +381,38 @@ function M.match_or_substring_fallback(file_lines, old_lines, new_lines)
     return nil
 end
 
+--- Apply one diff entry to source lines, replacing all or the first match.
+--- @param source_lines string[]
+--- @param old_lines string[]|nil
+--- @param new_lines string[]|nil
+--- @param replace_all boolean|nil
+--- @return string[]|nil modified_lines
+function M.apply_diff(source_lines, old_lines, new_lines, replace_all)
+    local old = M.normalize_to_lines(old_lines)
+    local new = M.normalize_to_lines(new_lines)
+    local blocks = M.match_or_substring_fallback(source_lines, old, new)
+    if not blocks or #blocks == 0 then
+        return nil
+    end
+
+    if not replace_all then
+        blocks = { blocks[1] }
+    end
+
+    local modified = vim.deepcopy(source_lines)
+    for i = #blocks, 1, -1 do
+        local block = blocks[i]
+        for j = block.end_line, block.start_line, -1 do
+            table.remove(modified, j)
+        end
+        for j = #block.new_lines, 1, -1 do
+            table.insert(modified, block.start_line, block.new_lines[j])
+        end
+    end
+
+    return modified
+end
+
 --- Find all substring replacement occurrences in file lines
 --- @param file_lines string[] File content lines
 --- @param search_text string Text to search for
@@ -514,6 +546,14 @@ end
 --- @param tracker agentic.ui.MessageWriter.ToolCallBlock
 --- @return string[] paths
 function M.resolve_latest_paths(tracker)
+    if tracker.latest_paths ~= nil then
+        local paths = {}
+        for i, path in ipairs(tracker.latest_paths) do
+            paths[i] = path
+        end
+        return paths
+    end
+
     return M.resolve_paths({
         tool_call_id = tracker.tool_call_id,
         diffs = tracker.latest_diffs or tracker.diffs,

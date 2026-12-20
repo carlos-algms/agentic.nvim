@@ -627,7 +627,11 @@ function ACPClient:__build_tool_call_message(update)
     local raw_input = type(update.rawInput) == "table" and update.rawInput
         or nil
 
-    if not message.diffs and update.kind == "edit" and raw_input then
+    if
+        (not message.diffs or #message.diffs == 0)
+        and update.kind == "edit"
+        and raw_input
+    then
         local new_string = raw_input.new_string or raw_input.newString
         local old_string = raw_input.old_string or raw_input.oldString
 
@@ -656,7 +660,7 @@ function ACPClient:__build_tool_call_message(update)
     -- `read` is skipped: its renderer treats `#body` as a line count.
     if
         not message.body
-        and not message.diffs
+        and (not message.diffs or #message.diffs == 0)
         and update.kind ~= "read"
         and raw_input
         and not vim.tbl_isempty(raw_input)

@@ -430,10 +430,20 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
 
         local merged =
             self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
+        local history_record = vim.tbl_deep_extend("force", {}, merged)
+        if history_record.latest_diffs ~= nil then
+            history_record.diffs = history_record.latest_diffs
+        end
+        if
+            type(history_record.latest_file_path) == "string"
+            and history_record.latest_file_path ~= ""
+        then
+            history_record.file_path = history_record.latest_file_path
+        end
         --- @type agentic.ui.ChatHistory.ToolCall
         local tool_msg = vim.tbl_deep_extend("force", {
             type = "tool_call",
-        }, merged)
+        }, history_record)
 
         self.chat_history:update_tool_call(
             tool_call_update.tool_call_id,
@@ -464,7 +474,8 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
         if path then
             DiffPreview.cleanup_suggestion_buffer(
                 path,
-                self.diff_coordinator.diff_state
+                self.diff_coordinator.diff_state,
+                tool_call_update.tool_call_id
             )
         end
     end

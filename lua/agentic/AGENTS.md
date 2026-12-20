@@ -132,19 +132,29 @@ ask often.
 
 - A failed call can leave partial editor state: `:diffthis` can set `'diff'`
   before raising E96. Roll back from live state (usable handles, actual option
-  values), never from the call's success flag. Regression:
-  `lua/agentic/ui/diff_split_view.test.lua::"rolls back target window diff mode when its diffthis fails"`.
+  values), never from the call's success flag. Restore prior state, not a
+  default: record whether the target was already in that mode and undo only
+  what setup enabled. Regressions:
+  `lua/agentic/ui/diff_split_view.test.lua::"rolls back target window diff mode when its diffthis fails"`
+  and `lua/agentic/ui/diff_split_view.test.lua::"preserves an existing target diff mode during rollback"`.
 - A partial merge that preserves an earlier value must preserve it only when
   present; a missing earlier value must never overwrite a later resolved one.
   Provider collection fields replace whole; never deep-merge list fields. An
   omitted field keeps the previous latest value; an explicit empty list clears
   it. Keep frozen render snapshots separate from latest provider data read by
-  side effects (hooks, history, completion). Fresh renders such as history
-  replay use latest provider data, not a stale render snapshot. Regressions:
+  side effects (hooks, completion). Keep resolved latest paths separately from
+  the diff list so clearing diffs without replacement paths still notifies
+  every prior file; replacement paths replace that set. History records use
+  latest provider data for their rendered fields so provider handoff replays
+  the final state; replay itself preserves supplied latest metadata and renders
+  supplied rendered fields. Regressions:
   `lua/agentic/ui/message_writer.test.lua::"keeps latest provider data when an update omits it"`,
   `::"replaces latest diffs with an explicit empty list"`,
-  `::"renders latest provider state and keeps latest metadata on replay"`, and
-  `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
+  `::"keeps all latest paths when a clear omits paths"`,
+  `::"keeps supplied latest metadata and rendered fields on replay"`,
+  `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
+  `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
+  and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
 
 ## Banned calls
 

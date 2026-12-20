@@ -636,6 +636,57 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         end
     )
 
+    it(
+        "does not clear another tool call's preview on terminal cleanup",
+        function()
+            widget:show({ focus_prompt = false })
+            local tracker = message_writer.tool_call_blocks.t1
+            tracker.diffs = {
+                {
+                    old = { "print(x)" },
+                    new = { "print(x + 1)" },
+                },
+            }
+            coordinator:show("t1")
+            message_writer.tool_call_blocks.t2 = {
+                tool_call_id = "t2",
+                kind = "edit",
+                file_path = file_path,
+                diffs = {
+                    {
+                        old = { "print(x)" },
+                        new = { "print(x + 2)" },
+                    },
+                },
+            }
+            coordinator:show("t2")
+            local bufnr = armed_bufnr()
+            assert.is_not_nil(bufnr)
+            ---@cast bufnr integer
+            local marks_before = vim.api.nvim_buf_get_extmarks(
+                bufnr,
+                HunkNavigation.NS_DIFF,
+                0,
+                -1,
+                { details = true }
+            )
+
+            coordinator:clear("t1")
+
+            assert.equal(bufnr, armed_bufnr())
+            assert.same(
+                marks_before,
+                vim.api.nvim_buf_get_extmarks(
+                    bufnr,
+                    HunkNavigation.NS_DIFF,
+                    0,
+                    -1,
+                    { details = true }
+                )
+            )
+        end
+    )
+
     it("clears only the calling coordinator's state", function()
         widget:show({ focus_prompt = false })
         coordinator:show("t1")

@@ -1188,11 +1188,13 @@ describe("diff_preview owner isolation", function()
     --- @param state agentic.ui.DiffState|nil
     --- @param line string
     --- @param can_open boolean|nil
-    local function show_new(path, state, line, can_open)
+    --- @param tool_call_id string|nil
+    local function show_new(path, state, line, can_open, tool_call_id)
         DiffPreview.show_diff({
             file_path = path,
             diff = { old = {}, new = { line } },
             state = state,
+            tool_call_id = tool_call_id,
             get_winid = function(bufnr)
                 if can_open == false then
                     return nil
@@ -1209,8 +1211,16 @@ describe("diff_preview owner isolation", function()
     --- @param line string
     --- @param tabpage integer|nil
     --- @param can_open boolean|nil
+    --- @param tool_call_id string|nil
     --- @return integer bufnr
-    local function show_existing(path, state, line, tabpage, can_open)
+    local function show_existing(
+        path,
+        state,
+        line,
+        tabpage,
+        can_open,
+        tool_call_id
+    )
         fs_stat_stub:returns({ type = "file" })
         local bufnr = vim.fn.bufadd(path)
         vim.fn.bufload(bufnr)
@@ -1229,6 +1239,7 @@ describe("diff_preview owner isolation", function()
             diff = { old = { "local x = 1" }, new = { line } },
             state = state,
             tabpage = tabpage,
+            tool_call_id = tool_call_id,
             get_winid = function(target)
                 if can_open == false then
                     return nil
@@ -1278,6 +1289,68 @@ describe("diff_preview owner isolation", function()
         assert.equal(
             "second",
             vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1]
+        )
+    end)
+
+    it("keeps another tool call's new-file suggestion on append", function()
+        local path = vim.fn.tempname() .. ".lua"
+        --- @type agentic.ui.DiffState
+        local state = {}
+        show_new(path, state, "first", nil, "t1")
+        local bufnr = state.preview_bufnr
+        assert.is_not_nil(bufnr)
+        ---@cast bufnr integer
+
+        DiffPreview.show_diff({
+            file_path = path,
+            diff = { old = {}, new = { "second" } },
+            state = state,
+            append = true,
+            tool_call_id = "t2",
+            get_winid = function(target)
+                local winid = vim.api.nvim_get_current_win()
+                vim.api.nvim_win_set_buf(winid, target)
+                return winid
+            end,
+        })
+
+        assert.equal(bufnr, state.preview_bufnr)
+        assert.equal("t1", state.preview_tool_call_id)
+        assert.same(
+            { "first" },
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+        )
+    end)
+
+    it("composes same-call diffs on a new-file suggestion", function()
+        local path = vim.fn.tempname() .. ".lua"
+        --- @type agentic.ui.DiffState
+        local state = {}
+        show_new(path, state, "first", nil, "t1")
+        local bufnr = state.preview_bufnr
+        assert.is_not_nil(bufnr)
+        ---@cast bufnr integer
+
+        DiffPreview.show_diff({
+            file_path = path,
+            diff = {
+                old = { "first" },
+                new = { "first", "second" },
+            },
+            state = state,
+            append = true,
+            tool_call_id = "t1",
+            get_winid = function(target)
+                local winid = vim.api.nvim_get_current_win()
+                vim.api.nvim_win_set_buf(winid, target)
+                return winid
+            end,
+        })
+
+        assert.equal(bufnr, state.preview_bufnr)
+        assert.same(
+            { "first", "second" },
+            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
         )
     end)
 
@@ -1513,6 +1586,40 @@ describe("diff_preview owner isolation", function()
         assert.equal(tostring(first), vim.b[bufnr]._agentic_inline_diff_owner)
         assert.is_false(vim.bo[bufnr].modifiable)
     end)
+
+    it("keeps another tool call's preview when clear owner differs", function()
+        local path = vim.fn.tempname() .. ".lua"
+        --- @type agentic.ui.DiffState
+        local state = {}
+        local bufnr = show_existing(path, state, "local x = 2", nil, nil, "t2")
+
+        DiffPreview.clear_diff(path, false, state, "t1")
+
+        assert.equal(bufnr, state.preview_bufnr)
+        assert.equal("t2", state.preview_tool_call_id)
+        assert.equal(tostring(state), vim.b[bufnr]._agentic_inline_diff_owner)
+        assert.is_false(vim.bo[bufnr].modifiable)
+    end)
+
+    it(
+        "keeps another tool call's suggestion when cleanup owner differs",
+        function()
+            local path = vim.fn.tempname() .. ".lua"
+            --- @type agentic.ui.DiffState
+            local state = {}
+            show_new(path, state, "content", nil, "t2")
+            local bufnr = state.preview_bufnr
+            assert.is_not_nil(bufnr)
+            ---@cast bufnr integer
+
+            DiffPreview.cleanup_suggestion_buffer(path, state, "t1")
+
+            assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
+            assert.equal(bufnr, state.preview_bufnr)
+            assert.equal("t2", state.preview_tool_call_id)
+            assert.equal(path, vim.b[bufnr]._agentic_suggestion_for)
+        end
+    )
 
     it(
         "nil-state clear leaves a state-owned inline preview unchanged",

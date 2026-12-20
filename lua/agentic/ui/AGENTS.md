@@ -35,10 +35,20 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`.
 - Preview ownership is per tool call: append hunks only to the preview owned by
   the same tool call; a later hunk from another request must leave the existing
-  preview untouched, not attach to or replace it. Regressions:
-  `lua/agentic/ui/diff_coordinator.test.lua::"does not append a later hunk to another tool call's split"`
+  preview untouched, not attach to or replace it. Ownership also gates terminal
+  clear and suggestion cleanup, and suggestion refresh before rewriting an
+  existing buffer. Regressions:
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not append a later hunk to another tool call's split"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not append a later hunk to another tool call's inline preview"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not clear another tool call's preview on terminal cleanup"`,
+  `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's new-file suggestion on append"`,
+  `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's preview when clear owner differs"`,
   and
-  `lua/agentic/ui/diff_coordinator.test.lua::"does not append a later hunk to another tool call's inline preview"`.
+  `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's suggestion when cleanup owner differs"`.
+- New-file suggestions compose same-call diffs against the active suggestion
+  buffer; a later entry whose old text matches only the suggestion must update
+  it, not fail against the absent file. Regression:
+  `lua/agentic/ui/diff_preview.test.lua::"composes same-call diffs on a new-file suggestion"`.
 
 ## Window and layout hard rules
 

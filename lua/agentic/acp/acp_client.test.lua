@@ -2485,15 +2485,59 @@ describe("ACPClient", function()
                     },
                 },
                 locations = { { path = "/tmp/location.lua" } },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.same({}, message.diffs)
+            assert.equal("/tmp/location.lua", message.file_path)
+        end)
+
+        it("uses rawInput diff when content has no diff entries", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                content = {
+                    {
+                        type = "content",
+                        content = { type = "text", text = "done" },
+                    },
+                },
                 rawInput = {
+                    file_path = "/tmp/raw.lua",
                     old_string = "raw old",
                     new_string = "raw new",
                 },
             })
             ---@diagnostic enable: invisible, assign-type-mismatch
 
+            assert.equal(1, #message.diffs)
+            assert.same({ "raw old" }, message.diffs[1].old)
+            assert.same({ "raw new" }, message.diffs[1].new)
+            assert.equal("/tmp/raw.lua", message.file_path)
+        end)
+
+        it("uses rawInput body when content has no diffs", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "execute",
+                title = "bash",
+                content = {},
+                rawInput = {
+                    command = "ls -la",
+                    description = "List files",
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
             assert.same({}, message.diffs)
-            assert.equal("/tmp/location.lua", message.file_path)
+            assert.equal("ls -la", message.argument)
+            assert.same({ "List files" }, message.body)
         end)
 
         it("omits diffs when content is absent", function()

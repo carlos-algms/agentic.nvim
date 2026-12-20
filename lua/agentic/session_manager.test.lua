@@ -1215,7 +1215,7 @@ describe("agentic.SessionManager", function()
 
             assert
                 .spy(cleanup_suggestion_buffer_stub).was
-                .called_with("/tmp/owned.lua", session.diff_coordinator.diff_state)
+                .called_with("/tmp/owned.lua", session.diff_coordinator.diff_state, "tc-1")
         end)
 
         it("cleans only the first diff's suggestion buffer", function()
@@ -1249,6 +1249,7 @@ describe("agentic.SessionManager", function()
                 "/tmp/first.lua",
                 cleanup_suggestion_buffer_stub.calls[1][1]
             )
+            assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
         end)
 
         it("keeps the diff preview for in-progress updates", function()
@@ -1308,6 +1309,7 @@ describe("agentic.SessionManager", function()
                         file_path = file_path,
                         diff = { old = {}, new = { "return true" } },
                         state = session.diff_coordinator.diff_state,
+                        tool_call_id = tool_call_id,
                         get_winid = function(bufnr)
                             suggestion_bufnr = bufnr
                             vim.api.nvim_win_set_buf(current_winid, bufnr)
@@ -1580,6 +1582,89 @@ describe("agentic.SessionManager", function()
 
             assert.spy(hook_spy).was.called(1)
             assert.equal(latest_path, hook_spy.calls[1][1].filepath)
+        end)
+
+        it("notifies all latest paths when completion clears diffs", function()
+            local hook_spy = spy.new(function() end)
+            Config.hooks = Config.hooks or {}
+            Config.hooks.on_file_edit = function(data)
+                hook_spy(data)
+            end
+            local session = make_session({
+                ["tc-1"] = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = "/tmp/first.lua",
+                    diffs = {
+                        {
+                            path = "/tmp/first.lua",
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                    },
+                    latest_diffs = {},
+                    latest_paths = {
+                        "/tmp/first.lua",
+                        "/tmp/second.lua",
+                    },
+                },
+            })
+
+            SessionManager._on_tool_call_update(
+                session,
+                { tool_call_id = "tc-1", status = "completed" }
+            )
+
+            assert.spy(hook_spy).was.called(2)
+            assert.equal("/tmp/first.lua", hook_spy.calls[1][1].filepath)
+            assert.equal("/tmp/second.lua", hook_spy.calls[2][1].filepath)
+        end)
+
+        it("stores latest provider diffs in history for replay", function()
+            local rendered_path = "/tmp/rendered.lua"
+            local latest_path = "/tmp/latest.lua"
+            local history_spy = spy.new(function() end)
+            local session = make_session({
+                ["tc-1"] = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = rendered_path,
+                    diffs = {
+                        {
+                            path = rendered_path,
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                    },
+                    latest_file_path = latest_path,
+                    latest_diffs = {
+                        {
+                            path = latest_path,
+                            old = { "c" },
+                            new = { "d" },
+                        },
+                    },
+                },
+            })
+            session.chat_history.update_tool_call = history_spy
+
+            SessionManager._on_tool_call_update(
+                session,
+                { tool_call_id = "tc-1", status = "completed" }
+            )
+
+            assert.spy(history_spy).was.called(1)
+            local tool_call_id = history_spy.calls[1][2]
+            local update = history_spy.calls[1][3]
+            assert.equal("tc-1", tool_call_id)
+            assert.same({
+                { path = latest_path, old = { "c" }, new = { "d" } },
+            }, update.diffs)
+            assert.equal(latest_path, update.file_path)
+            assert.same({
+                { path = latest_path, old = { "c" }, new = { "d" } },
+            }, update.latest_diffs)
+            assert.equal(latest_path, update.latest_file_path)
         end)
 
         it(

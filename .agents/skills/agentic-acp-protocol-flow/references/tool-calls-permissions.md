@@ -59,16 +59,25 @@ Phase 3: terminal update
 - Updates patch scalar fields but replace `content` and `locations`
   collections wholesale.
 - Normalize collection replacement explicitly: present `content` with no diff
-  blocks emits an empty diff list; omitted `content` emits no diff field. Never
-  deep-merge provider list fields.
+  blocks emits an empty diff list; omitted `content` emits no diff field. Empty
+  lists still allow independent `rawInput` diff and body fallbacks; structured
+  diffs take precedence over `rawInput`. Never deep-merge provider list fields.
 - Keep UI render snapshots separate from latest provider state. Side-effect
-  consumers (hooks, history, completion) read the latest state, not the frozen
-  render snapshot; fresh renders such as history replay use latest provider
-  data. Regressions:
+  consumers (hooks, completion) read the latest state, not the frozen render
+  snapshot. Keep resolved latest paths separately from the diff list so an
+  explicit clear without replacement paths still notifies every prior file.
+  History records use latest provider data for their rendered fields so
+  provider handoff replays the final state; replay itself preserves supplied
+  latest metadata and renders supplied rendered fields. Regressions:
   `lua/agentic/acp/acp_client.test.lua::"emits empty diffs when content replaces diffs with none"`,
+  `lua/agentic/acp/acp_client.test.lua::"uses rawInput diff when content has no diff entries"`,
+  `lua/agentic/acp/acp_client.test.lua::"uses rawInput body when content has no diffs"`,
   `lua/agentic/ui/message_writer.test.lua::"replaces latest diffs with an explicit empty list"`,
-  `::"renders latest provider state and keeps latest metadata on replay"`, and
-  `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
+  `::"keeps all latest paths when a clear omits paths"`,
+  `::"keeps supplied latest metadata and rendered fields on replay"`,
+  `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
+  `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
+  and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
 - Body accumulates across changed body updates.
 - Range extmark in `NS_TOOL_BLOCKS` is the block position source of truth.
 
