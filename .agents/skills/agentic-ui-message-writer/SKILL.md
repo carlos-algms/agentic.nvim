@@ -166,6 +166,15 @@ clear thinking state first or the next thought extends the wrong extmark.
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,
   and `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`.
+- A failed owned same-file append keeps the existing preview and returns an
+  incomplete outcome instead of falling back to the original source or replacing
+  earlier annotations; the coordinator stops later hunks and keeps the displayed
+  path. Tests:
+  `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`,
+  `lua/agentic/ui/diff_preview.test.lua::"marks inline preview incomplete when an append cannot compose and clears it on a later match"`,
+  `lua/agentic/ui/diff_split_view.test.lua::"marks a split incomplete when an appended diff cannot match and clears it on a later match"`,
+  and
+  `lua/agentic/ui/diff_coordinator.test.lua::"stops and keeps the displayed path when an append is incomplete"`.
 - Duplicate permission requests hit the pending map before hooks, preview show,
   or duplicate-callback clear; reject them and restore the pre-update provider
   snapshot so the cancelled request's extra paths cannot reach later hooks.

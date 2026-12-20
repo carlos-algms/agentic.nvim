@@ -84,12 +84,14 @@ for every changed file.
     blank lines, one-shot normalization, and duplicate path spellings; they are
     where regressions survive. Derived line arrays must not be normalized again
     and a successful no-change composition retires the preview instead of
-    falling back to a failed match, in every layout. A failed same-file append
-    keeps the preview already shown for that file, never clears it or falls
-    back to a path that replaces it; a split left showing an earlier prefix
-    carries an explicit incomplete outcome so callers stop applying later hunks
-    instead of treating the partial preview as success. A retirement is a
-    handled outcome distinct from failure, so no fallback renders a false edit. A
+    falling back to a failed match, in every layout. A failed owned same-file
+    append keeps the preview already shown for that file, never clears it, falls
+    back to matching against the original source, or lets a later hunk replace
+    earlier annotations. A preview left showing earlier content, in split or
+    inline layout, carries an explicit incomplete outcome so callers stop
+    applying later hunks instead of treating the partial preview as success. A
+    retirement is a handled outcome distinct from failure, so no fallback
+    renders a false edit. A
     foreign-owned preview is never reported as displayed or allowed to fall
     through to another layout, and refusal warns with owner and requester IDs.
     Retiring a preview clears its displayed record so it is not later stored as

@@ -463,6 +463,88 @@ describe("diff_preview", function()
         )
 
         it(
+            "marks inline preview incomplete when an append cannot compose and clears it on a later match",
+            function()
+                Config.diff_preview.layout = "inline"
+                fs_stat_stub:returns({ type = "file" })
+                read_stub:invokes(function()
+                    return { "local x = 1", "print(x)", "" }, nil
+                end)
+                local test_path = "/tmp/test_inline_incomplete.lua"
+                --- @type agentic.ui.DiffState
+                local state = {}
+                local bufnr = vim.fn.bufadd(test_path)
+                vim.fn.bufload(bufnr)
+                vim.bo[bufnr].modifiable = true
+                vim.api.nvim_buf_set_lines(
+                    bufnr,
+                    0,
+                    -1,
+                    false,
+                    { "local x = 1", "print(x)", "" }
+                )
+                local winid = vim.api.nvim_get_current_win()
+                vim.api.nvim_win_set_buf(winid, bufnr)
+                local function show(diff, append, tool_call_id)
+                    return DiffPreview.show_diff({
+                        file_path = test_path,
+                        diff = diff,
+                        state = state,
+                        append = append,
+                        tool_call_id = tool_call_id,
+                        get_winid = function(target)
+                            vim.api.nvim_win_set_buf(winid, target)
+                            return winid
+                        end,
+                    })
+                end
+
+                assert.is_true(
+                    show(
+                        { old = { "local x = 1" }, new = { "local x = 2" } },
+                        false,
+                        "t1"
+                    )
+                )
+                assert.same(
+                    { "local x = 2", "print(x)", "" },
+                    state.preview_lines
+                )
+
+                local shown, retired, incomplete = show(
+                    { old = { "local x = 1" }, new = { "local x = 9" } },
+                    true,
+                    "t1"
+                )
+
+                assert.is_false(shown)
+                assert.is_nil(retired)
+                assert.is_true(incomplete)
+                assert.is_true(state.preview_incomplete)
+                assert.equal(bufnr, state.preview_bufnr)
+                assert.same(
+                    { "local x = 2", "print(x)", "" },
+                    state.preview_lines
+                )
+
+                local later_shown, later_retired, later_incomplete = show(
+                    { old = { "local x = 2" }, new = { "local x = 3" } },
+                    true,
+                    "t1"
+                )
+
+                assert.is_true(later_shown)
+                assert.is_nil(later_retired)
+                assert.is_nil(later_incomplete)
+                assert.is_nil(state.preview_incomplete)
+                assert.same(
+                    { "local x = 3", "print(x)", "" },
+                    state.preview_lines
+                )
+            end
+        )
+
+        it(
             "composes inline diffs that depend on earlier inserted text",
             function()
                 fs_stat_stub:returns({ type = "file" })

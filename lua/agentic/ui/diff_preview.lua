@@ -433,13 +433,11 @@ function M.show_diff(opts)
     local abs_path = FileSystem.to_absolute_path(opts.file_path)
     local composed_lines = nil
     local diff_blocks = nil
-    if
-        opts.append
+    local owned_inline_append = opts.append
         and opts.state
-        and opts.state.preview_lines
         and opts.state.preview_path == abs_path
         and opts.state.preview_tool_call_id == opts.tool_call_id
-    then
+    if owned_inline_append and opts.state.preview_lines then
         local preview_lines = opts.state.preview_lines
         ---@cast preview_lines string[]
         local old_lines = ToolCallDiff.normalize_to_lines(opts.diff.old)
@@ -450,34 +448,34 @@ function M.show_diff(opts)
             new_lines,
             opts.diff.all
         )
-        if modified then
-            local original = preview_bufnr ~= nil
-                    and vim.api.nvim_buf_is_valid(preview_bufnr)
-                    and vim.api.nvim_buf_get_lines(preview_bufnr, 0, -1, false)
-                or FileSystem.read_from_buffer_or_disk(abs_path)
-            if original then
-                local blocks = ToolCallDiff.extract_diff_blocks({
-                    path = opts.file_path,
-                    old_text = original,
-                    new_text = modified,
-                    normalized = true,
-                    strict = true,
-                })
-                if #blocks > 0 then
-                    composed_lines = modified
-                    diff_blocks = blocks
-                elseif
-                    preview_bufnr and vim.api.nvim_buf_is_valid(preview_bufnr)
-                then
-                    M.clear_diff(
-                        preview_bufnr,
-                        nil,
-                        opts.state,
-                        opts.tool_call_id
-                    )
-                    return false, true
-                end
-            end
+        if not modified then
+            opts.state.preview_incomplete = true
+            return false, nil, true
+        end
+        local original = preview_bufnr ~= nil
+                and vim.api.nvim_buf_is_valid(preview_bufnr)
+                and vim.api.nvim_buf_get_lines(preview_bufnr, 0, -1, false)
+            or FileSystem.read_from_buffer_or_disk(abs_path)
+        if not original then
+            opts.state.preview_incomplete = true
+            return false, nil, true
+        end
+        local blocks = ToolCallDiff.extract_diff_blocks({
+            path = opts.file_path,
+            old_text = original,
+            new_text = modified,
+            normalized = true,
+            strict = true,
+        })
+        if #blocks > 0 then
+            composed_lines = modified
+            diff_blocks = blocks
+        elseif preview_bufnr and vim.api.nvim_buf_is_valid(preview_bufnr) then
+            M.clear_diff(preview_bufnr, nil, opts.state, opts.tool_call_id)
+            return false, true
+        else
+            opts.state.preview_incomplete = true
+            return false, nil, true
         end
     end
     if not diff_blocks then
@@ -627,6 +625,7 @@ function M.show_diff(opts)
             opts.state.preview_tool_call_id = opts.tool_call_id
             opts.state.preview_lines = preview_lines
             opts.state.preview_path = abs_path
+            opts.state.preview_incomplete = nil
         end
 
         -- Make buffer read-only to prevent edits while diff is visible
@@ -729,6 +728,7 @@ function M.clear_diff(buf, is_rejection, state, tool_call_id)
         state.preview_tool_call_id = nil
         state.preview_lines = nil
         state.preview_path = nil
+        state.preview_incomplete = nil
     end
     if not is_suggestion or is_rejection then
         vim.b[bufnr]._agentic_inline_diff_owner = nil

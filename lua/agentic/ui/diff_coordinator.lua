@@ -11,6 +11,7 @@ local ToolCallDiff = require("agentic.ui.tool_call_diff")
 --- @field preview_tool_call_id? string Tool call owning the inline preview
 --- @field preview_lines? string[] Virtual content after composed inline diffs
 --- @field preview_path? string Absolute path for the active inline preview
+--- @field preview_incomplete? boolean True when an inline append could not be composed; earlier preview stays
 --- @field split_state? table<string, agentic.ui.DiffSplitView.State>
 
 --- Coordinates edit-diff previews for one session.
