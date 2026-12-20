@@ -31,7 +31,7 @@ local TITLE_FENCE = "`````"
 --- @field new_line? string Modified line content (for diff types)
 
 --- @class agentic.ui.MessageWriter.ToolCallDiff
---- @field path? string
+--- @field path? string File this diff targets; nil falls back to the tool call's file_path
 --- @field new string[]
 --- @field old string[]
 --- @field all? boolean TODO: check if it's still necessary to replace all occurrences or the agents send multiple requests
@@ -486,7 +486,7 @@ function MessageWriter:write_tool_call_block(tool_call_block)
                 start_row = body_start,
                 end_row = body_end,
                 status = tool_call_block.status,
-                is_diff = self:_has_diff(tool_call_block),
+                is_diff = ToolCallDiff.has_diff(tool_call_block),
             })
         then
             Fold.close_range(
@@ -523,10 +523,19 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     self:_capture_scroll(self.bufnr)
 
     -- Some ACP providers don't send the diff on the first tool_call
-    local already_has_diff = self:_has_diff(tracker)
+    local already_has_diff = ToolCallDiff.has_diff(tracker)
     local previous_body = tracker.body
+    local previous_diffs = tracker.diffs
+    local previous_file_path = tracker.file_path
 
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
+
+    -- Rendered diffs and their file_path stay frozen once shown, so previews,
+    -- clears and hooks act on the same diff list as the block body.
+    if already_has_diff then
+        tracker.diffs = previous_diffs
+        tracker.file_path = previous_file_path
+    end
 
     -- Merge body: append new to previous with divider if both exist and are different
     if
@@ -650,7 +659,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
                 start_row = start_row + ToolCallBlocks.HEADER_HEIGHT,
                 end_row = new_end_row - 2,
                 status = tracker.status,
-                is_diff = self:_has_diff(tracker),
+                is_diff = ToolCallDiff.has_diff(tracker),
             })
         then
             Fold.close_range(
@@ -739,15 +748,8 @@ function MessageWriter:_should_render_full_title_body(tool_call_block)
 
     return max_length > 0
         and #argument > max_length
-        and not self:_has_diff(tool_call_block)
+        and not ToolCallDiff.has_diff(tool_call_block)
         and self:_title_kind_enabled(tool_call_block.kind)
-end
-
---- @param tool_call_block agentic.ui.MessageWriter.ToolCallBlock
---- @return boolean has_diff
-function MessageWriter:_has_diff(tool_call_block)
-    local diffs = tool_call_block.diffs
-    return diffs ~= nil and #diffs > 0
 end
 
 --- @param argument string
@@ -835,12 +837,13 @@ function MessageWriter:_prepare_block_lines(tool_call_block)
 
             table.insert(highlight_ranges, range)
         end
-    elseif self:_has_diff(tool_call_block) then
+    elseif ToolCallDiff.has_diff(tool_call_block) then
         local diffs = tool_call_block.diffs or {}
         local multiple = #diffs > 1
 
         for _, diff in ipairs(diffs) do
-            local diff_path = diff.path or tool_call_block.file_path or ""
+            local diff_path = ToolCallDiff.resolve_path(diff, tool_call_block)
+                or ""
 
             if multiple and diff_path ~= "" then
                 local path_line_index = #lines

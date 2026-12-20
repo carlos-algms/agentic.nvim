@@ -4,6 +4,7 @@ local ACPPayloads = require("agentic.acp.acp_payloads")
 local ChatHistory = require("agentic.ui.chat_history")
 local Config = require("agentic.config")
 local DiffPreview = require("agentic.ui.diff_preview")
+local ToolCallDiff = require("agentic.ui.tool_call_diff")
 local DiagnosticsList = require("agentic.ui.diagnostics_list")
 local FileSystem = require("agentic.utils.file_system")
 local Logger = require("agentic.utils.logger")
@@ -400,31 +401,7 @@ end
 --- @param tracker agentic.ui.MessageWriter.ToolCallBlock
 --- @return string[] paths
 function SessionManager:_tool_call_paths(tracker)
-    --- @type string[]
-    local paths = {}
-    local seen = {}
-    local diffs = tracker.diffs or {}
-
-    for _, diff in ipairs(diffs) do
-        local path = diff.path
-        if type(path) ~= "string" or path == "" then
-            path = tracker.file_path
-        end
-        if type(path) == "string" and path ~= "" and not seen[path] then
-            seen[path] = true
-            paths[#paths + 1] = path
-        end
-    end
-
-    if
-        #paths == 0
-        and type(tracker.file_path) == "string"
-        and tracker.file_path ~= ""
-    then
-        paths[1] = tracker.file_path
-    end
-
-    return paths
+    return ToolCallDiff.resolve_paths(tracker)
 end
 
 --- @param tool_call agentic.ui.MessageWriter.ToolCallBlock

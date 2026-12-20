@@ -1501,8 +1501,74 @@ describe("agentic.ui.MessageWriter", function()
 
             assert.truthy(joined:find("one new", 1, true))
             assert.truthy(joined:find("two new", 1, true))
-            assert.truthy(joined:find("/one.lua", 1, true))
-            assert.truthy(joined:find("/two.lua", 1, true))
+            local one_idx, two_idx
+            for i, line in ipairs(lines) do
+                if line == "/one.lua" then
+                    one_idx = i
+                end
+                if line == "/two.lua" then
+                    two_idx = i
+                end
+            end
+            assert.is_not_nil(one_idx)
+            assert.is_not_nil(two_idx)
+            assert.is_true(one_idx < two_idx)
+        end)
+
+        it("does not print a path line for a single diff", function()
+            read_stub:returns({ "old" })
+
+            --- @type agentic.ui.MessageWriter.ToolCallBlock
+            local block = {
+                tool_call_id = "test-single-diff-path",
+                status = "pending",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    {
+                        path = "/one.lua",
+                        old = { "old" },
+                        new = { "new" },
+                    },
+                },
+            }
+
+            local lines = writer:_prepare_block_lines(block)
+
+            for _, line in ipairs(lines) do
+                assert.is_not.equal("/one.lua", line)
+            end
+        end)
+
+        it("keeps rendered diffs after an update carries new diffs", function()
+            read_stub:returns({ "old" })
+
+            writer:write_tool_call_block({
+                tool_call_id = "keep-diffs",
+                status = "pending",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            })
+
+            writer:update_tool_call_block({
+                tool_call_id = "keep-diffs",
+                status = "in_progress",
+                file_path = "/two.lua",
+                diffs = {
+                    { path = "/two.lua", old = { "x" }, new = { "y" } },
+                },
+            })
+
+            local tracker = writer.tool_call_blocks["keep-diffs"]
+            assert.same({
+                { path = "/one.lua", old = { "old" }, new = { "new" } },
+            }, tracker.diffs)
+            assert.equal("/one.lua", tracker.file_path)
         end)
     end)
 

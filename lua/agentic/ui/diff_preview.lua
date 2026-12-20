@@ -2,6 +2,7 @@ local BufHelpers = require("agentic.utils.buf_helpers")
 local Config = require("agentic.config")
 local DiffHighlighter = require("agentic.utils.diff_highlighter")
 local DiffSplitView = require("agentic.ui.diff_split_view")
+local DiffStateIndex = require("agentic.ui.diff_state")
 local FileSystem = require("agentic.utils.file_system")
 local HunkNavigation = require("agentic.ui.hunk_navigation")
 local Logger = require("agentic.utils.logger")
@@ -44,73 +45,16 @@ local function delete_buffer_without_closing_windows(bufnr)
     pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
 end
 
---- @param state agentic.ui.DiffState|nil
---- @param bufnr integer
---- @return boolean tracked
-local function is_preview_tracked(state, bufnr)
-    if not state then
-        return false
-    end
-    if state.preview_bufnr == bufnr then
-        return true
-    end
-    local previews = state.preview_bufnrs
-    return previews ~= nil and previews[bufnr] ~= nil
-end
-
---- @param state agentic.ui.DiffState|nil
---- @param bufnr integer
---- @param winid integer
-local function track_preview(state, bufnr, winid)
-    if not state then
-        return
-    end
-    state.preview_bufnr = bufnr
-    state.preview_winid = winid
-    local previews = state.preview_bufnrs
-    if not previews then
-        previews = {}
-        state.preview_bufnrs = previews
-    end
-    previews[bufnr] = winid
-end
-
---- @param state agentic.ui.DiffState|nil
---- @param bufnr integer
-local function untrack_preview(state, bufnr)
-    if not state then
-        return
-    end
-    local previews = state.preview_bufnrs
-    if previews then
-        previews[bufnr] = nil
-    end
-    if state.preview_bufnr ~= bufnr then
-        return
-    end
-    local next_bufnr
-    local next_winid
-    if previews then
-        for candidate_bufnr, candidate_winid in pairs(previews) do
-            next_bufnr = candidate_bufnr
-            next_winid = candidate_winid
-            break
-        end
-    end
-    state.preview_bufnr = next_bufnr
-    state.preview_winid = next_winid
-end
-
 --- @param state agentic.ui.DiffState
 --- @param previous_bufnr integer
 local function retire_inline_buffer(state, previous_bufnr)
     if not vim.api.nvim_buf_is_valid(previous_bufnr) then
-        untrack_preview(state, previous_bufnr)
+        DiffStateIndex.untrack(state, previous_bufnr)
         return
     end
 
     if vim.b[previous_bufnr]._agentic_inline_diff_owner ~= owner_for(state) then
-        untrack_preview(state, previous_bufnr)
+        DiffStateIndex.untrack(state, previous_bufnr)
         return
     end
 
@@ -129,7 +73,7 @@ local function retire_inline_buffer(state, previous_bufnr)
         end
     end
 
-    untrack_preview(state, previous_bufnr)
+    DiffStateIndex.untrack(state, previous_bufnr)
 end
 
 --- @param state agentic.ui.DiffState|nil
@@ -144,27 +88,7 @@ local function retire_previous_inline_preview(
         return
     end
 
-    --- @type integer[]
-    local candidates = {}
-    local previews = state.preview_bufnrs
-    if previews then
-        for candidate_bufnr in pairs(previews) do
-            candidates[#candidates + 1] = candidate_bufnr
-        end
-    end
-    local primary_bufnr = state.preview_bufnr
-    if primary_bufnr then
-        local seen = false
-        for _, candidate_bufnr in ipairs(candidates) do
-            if candidate_bufnr == primary_bufnr then
-                seen = true
-                break
-            end
-        end
-        if not seen then
-            candidates[#candidates + 1] = primary_bufnr
-        end
-    end
+    local candidates = DiffStateIndex.all_bufnrs(state)
 
     for _, previous_bufnr in ipairs(candidates) do
         if previous_bufnr ~= next_bufnr then
@@ -199,7 +123,7 @@ function M.get_active_diff_buffer(state)
     if split_state then
         return split_state.original_bufnr
     end
-    return state.preview_bufnr
+    return DiffStateIndex.active_bufnr(state)
 end
 
 --- Builds a highlight map for all lines parsed as a block
@@ -385,22 +309,29 @@ end
 --- @field get_winid fun(bufnr: number): number|nil Called when buffer is not already visible, should return a winid
 --- @field state? agentic.ui.DiffState
 --- @field tabpage? integer
---- @field retire_existing? boolean Retire earlier previews for the state; false keeps them
+--- @field retire_existing? boolean Default true. Retire this session's earlier inline previews; split layout ignores it. Pass false for later diffs of one tool call
+--- @field keep_existing? boolean Keep highlights already painted in this buffer (another diff of the same tool call)
 
 --- @param opts agentic.ui.DiffPreview.ShowOpts
 --- @return boolean shown
+--- @return boolean retired Whether earlier inline previews were retired
 function M.show_diff(opts)
     -- Only show diff in normal mode to avoid disrupting user workflow
     local mode = vim.api.nvim_get_mode().mode
     if mode ~= "n" then
         Logger.debug("show_diff: skipped, not in normal mode:", mode)
-        return false
+        return false, false
     end
 
     if Config.diff_preview.layout == "split" and opts.state then
-        local success = DiffSplitView.show_split_diff(opts)
-        if success then
-            return true
+        local ok, success = pcall(DiffSplitView.show_split_diff, opts)
+        if not ok then
+            Logger.notify(
+                "Split diff preview failed: " .. tostring(success),
+                vim.log.levels.WARN
+            )
+        elseif success then
+            return true, false
         end
         Logger.debug("show_diff: split view failed, falling back to inline")
     end
@@ -414,9 +345,10 @@ function M.show_diff(opts)
         if not vim.uv.fs_stat(abs_path) then
             local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
             if not ToolCallDiff.is_empty_lines(new_lines) then
-                return M._show_new_file_diff(opts, new_lines)
+                local shown = M._show_new_file_diff(opts, new_lines)
+                return shown, shown and opts.keep_existing ~= true
             end
-            return false
+            return false, false
         end
     end
 
@@ -440,7 +372,7 @@ function M.show_diff(opts)
                 vim.log.levels.WARN
             )
         end
-        return false
+        return false, false
     end
 
     local bufnr = vim.fn.bufnr(opts.file_path)
@@ -448,21 +380,26 @@ function M.show_diff(opts)
         bufnr = vim.fn.bufadd(opts.file_path)
     end
 
-    -- Check if buffer is already visible, otherwise request a window
+    -- Check if buffer is already owned by a preview, otherwise request a window
     local owner = owner_for(opts.state)
+    if vim.b[bufnr]._agentic_diff_split_owner_count then
+        return false, false
+    end
     local inline_owner = vim.b[bufnr]._agentic_inline_diff_owner
     if inline_owner and inline_owner ~= owner then
-        return false
+        return false, false
     end
 
     local winid = BufHelpers.find_visible_win(bufnr, nil, opts.tabpage)
     local target_winid = winid or opts.get_winid(bufnr)
     if not target_winid then
-        return false
+        return false, false
     end
 
-    retire_previous_inline_preview(opts.state, bufnr, opts.retire_existing)
-    M.clear_diff(bufnr, nil, opts.state)
+    if not opts.keep_existing then
+        retire_previous_inline_preview(opts.state, bufnr, opts.retire_existing)
+        M.clear_diff(bufnr, nil, opts.state)
+    end
 
     for _, block in ipairs(diff_blocks) do
         local old_count = #block.old_lines
@@ -525,10 +462,12 @@ function M.show_diff(opts)
     -- Scroll target window to first diff block without moving cursor
     if #diff_blocks > 0 then
         vim.b[bufnr]._agentic_inline_diff_owner = owner
-        track_preview(opts.state, bufnr, target_winid)
+        DiffStateIndex.track(opts.state, bufnr, target_winid)
 
         -- Make buffer read-only to prevent edits while diff is visible
-        vim.b[bufnr]._agentic_prev_modifiable = vim.bo[bufnr].modifiable
+        if vim.b[bufnr]._agentic_prev_modifiable == nil then
+            vim.b[bufnr]._agentic_prev_modifiable = vim.bo[bufnr].modifiable
+        end
         vim.bo[bufnr].modifiable = false
 
         HunkNavigation.setup_keymaps(bufnr, opts.state)
@@ -536,10 +475,10 @@ function M.show_diff(opts)
         vim.schedule(function()
             HunkNavigation.navigate_next(bufnr, opts.state)
         end)
-        return true
+        return true, opts.keep_existing ~= true
     end
 
-    return false
+    return false, false
 end
 
 --- Clears the diff highlights from the given buffer
@@ -591,7 +530,7 @@ function M.clear_diff(buf, is_rejection, state)
     local is_suggestion = vim.b[bufnr]._agentic_suggestion_for ~= nil
 
     HunkNavigation.restore_keymaps(bufnr, state)
-    untrack_preview(state, bufnr)
+    DiffStateIndex.untrack(state, bufnr)
     if not is_suggestion or is_rejection then
         vim.b[bufnr]._agentic_inline_diff_owner = nil
     end
@@ -727,7 +666,7 @@ function M._show_new_file_diff(opts, new_lines)
         bufnr = vim.api.nvim_create_buf(false, true)
         vim.api.nvim_buf_set_name(bufnr, suggestion_name)
     end
-    local owned_refresh = is_preview_tracked(opts.state, bufnr)
+    local owned_refresh = DiffStateIndex.is_tracked(opts.state, bufnr)
         and vim.b[bufnr]._agentic_inline_diff_owner == owner_for(opts.state)
         and vim.b[bufnr]._agentic_suggestion_for == opts.file_path
 
@@ -764,13 +703,13 @@ function M._show_new_file_diff(opts, new_lines)
                 pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
             if deleted then
                 HunkNavigation.clear_state(bufnr)
-                untrack_preview(opts.state, bufnr)
+                DiffStateIndex.untrack(opts.state, bufnr)
             end
         end
         return false
     end
     retire_previous_inline_preview(opts.state, bufnr, opts.retire_existing)
-    track_preview(opts.state, bufnr, winid)
+    DiffStateIndex.track(opts.state, bufnr, winid)
     HunkNavigation.setup_keymaps(bufnr, opts.state)
     vim.schedule(function()
         HunkNavigation.navigate_next(bufnr, opts.state)
@@ -809,7 +748,11 @@ function M.cleanup_suggestion_buffer(file_path, state)
         return
     end
 
-    local preferred_winid = state and state.preview_winid or nil
+    local preferred_winid = DiffStateIndex.winid_for(state, suggestion_bufnr)
+        or DiffStateIndex.winid_for(
+            state,
+            DiffStateIndex.active_bufnr(state) or -1
+        )
     local winid = BufHelpers.find_visible_win(suggestion_bufnr, preferred_winid)
 
     -- Must delete suggestion buffer before bufadd because Neovim path
@@ -828,7 +771,7 @@ function M.cleanup_suggestion_buffer(file_path, state)
         pcall(vim.api.nvim_buf_delete, suggestion_bufnr, { force = true })
     end
 
-    untrack_preview(state, suggestion_bufnr)
+    DiffStateIndex.untrack(state, suggestion_bufnr)
 end
 
 return M

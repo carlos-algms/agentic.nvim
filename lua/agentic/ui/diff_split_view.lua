@@ -123,12 +123,43 @@ local function open_split_view(
         win = target_winid,
     })
 
-    vim.api.nvim_win_call(target_winid, function()
-        vim.cmd("diffthis")
-    end)
-    vim.api.nvim_win_call(new_winid, function()
-        vim.cmd("diffthis")
-    end)
+    local ok_target, err_target = pcall(
+        vim.api.nvim_win_call,
+        target_winid,
+        function()
+            vim.cmd("diffthis")
+        end
+    )
+    local ok_new, err_new
+    if ok_target then
+        ok_new, err_new = pcall(vim.api.nvim_win_call, new_winid, function()
+            vim.cmd("diffthis")
+        end)
+    end
+
+    if not ok_target or not ok_new then
+        if ok_target then
+            pcall(vim.api.nvim_win_call, target_winid, function()
+                vim.cmd("diffoff")
+            end)
+        end
+        if ok_new then
+            pcall(vim.api.nvim_win_call, new_winid, function()
+                vim.cmd("diffoff")
+            end)
+        end
+        if BufHelpers.is_win_usable(new_winid) then
+            pcall(vim.api.nvim_win_close, new_winid, true)
+        end
+        if vim.api.nvim_buf_is_valid(scratch_bufnr) then
+            pcall(vim.api.nvim_buf_delete, scratch_bufnr, { force = true })
+        end
+        Logger.notify(
+            "Failed to open split diff view: "
+                .. tostring(err_target or err_new)
+        )
+        return false
+    end
 
     if vim.b[bufnr]._agentic_prev_modifiable == nil then
         vim.b[bufnr]._agentic_prev_modifiable = vim.bo[bufnr].modifiable
@@ -279,6 +310,47 @@ local function resolve_buf_and_win(abs_path, get_winid, tabpage, diff_state)
     return bufnr, target_winid, false
 end
 
+--- Reuse an already-open split for this path, updating its scratch lines.
+--- @param abs_path string
+--- @param modified_lines string[]
+--- @param diff_state agentic.ui.DiffState
+--- @return boolean reused
+local function update_existing_split(abs_path, modified_lines, diff_state)
+    local existing_split = diff_state.split_state
+        and diff_state.split_state[abs_path]
+    if
+        not existing_split
+        or not vim.api.nvim_buf_is_valid(existing_split.new_bufnr)
+    then
+        return false
+    end
+    local scratch_bufnr = existing_split.new_bufnr
+    vim.bo[scratch_bufnr].modifiable = true
+    vim.api.nvim_buf_set_lines(scratch_bufnr, 0, -1, false, modified_lines)
+    vim.bo[scratch_bufnr].modifiable = false
+    return true
+end
+
+--- @param abs_path string
+--- @param diff_state agentic.ui.DiffState
+--- @return string[]|nil lines
+local function split_source_lines(abs_path, diff_state)
+    local existing_split = diff_state.split_state
+        and diff_state.split_state[abs_path]
+    if
+        existing_split
+        and vim.api.nvim_buf_is_valid(existing_split.new_bufnr)
+    then
+        return vim.api.nvim_buf_get_lines(
+            existing_split.new_bufnr,
+            0,
+            -1,
+            false
+        )
+    end
+    return FileSystem.read_from_buffer_or_disk(abs_path)
+end
+
 --- @param opts agentic.ui.DiffPreview.ShowOpts
 function M.show_split_diff(opts)
     if not opts.state then
@@ -288,6 +360,15 @@ function M.show_split_diff(opts)
     local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
 
     local abs_path = FileSystem.to_absolute_path(opts.file_path)
+
+    local existing_bufnr = vim.fn.bufnr(abs_path)
+    if
+        existing_bufnr ~= -1
+        and vim.b[existing_bufnr]._agentic_inline_diff_owner
+    then
+        Logger.debug("show_split_diff: buffer already has an inline preview")
+        return false
+    end
 
     -- Nothing to diff (e.g. Write tool initial call with empty content)
     if
@@ -307,6 +388,13 @@ function M.show_split_diff(opts)
             -- Truly new file, fallback to inline mode
             Logger.debug("show_split_diff: new file, fallback to inline mode")
             return false
+        end
+
+        if
+            opts.keep_existing
+            and update_existing_split(abs_path, new_lines, opts.state)
+        then
+            return true
         end
 
         local bufnr, target_winid, close_original_win = resolve_buf_and_win(
@@ -329,14 +417,19 @@ function M.show_split_diff(opts)
         )
     end
 
-    local original_lines, err = FileSystem.read_from_buffer_or_disk(abs_path)
-    if not original_lines then
-        Logger.notify("Failed to read file: " .. tostring(err))
+    local source_lines
+    if opts.keep_existing then
+        source_lines = split_source_lines(abs_path, opts.state)
+    else
+        source_lines = FileSystem.read_from_buffer_or_disk(abs_path)
+    end
+    if not source_lines then
+        Logger.notify("Failed to read file: " .. abs_path)
         return false
     end
 
     local modified_lines = reconstruct_modified_file(
-        original_lines,
+        source_lines,
         old_lines,
         new_lines,
         opts.diff.all
@@ -346,6 +439,13 @@ function M.show_split_diff(opts)
             "show_split_diff: could not match diff in file, the agent will most likely fail and retry"
         )
         return false
+    end
+
+    if
+        opts.keep_existing
+        and update_existing_split(abs_path, modified_lines, opts.state)
+    then
+        return true
     end
 
     local bufnr, target_winid, close_original_win =

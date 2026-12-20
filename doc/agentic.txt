@@ -923,6 +923,7 @@ Every other hook is fire-and-forget and cannot change what is sent.
         end
       end,
       on_file_edit = function(data)
+        -- Fires once per file touched by the completed tool call.
         -- data.filepath: string (absolute path)
         -- data.session_id: string
         -- data.session_key: integer

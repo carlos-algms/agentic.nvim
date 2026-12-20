@@ -595,7 +595,11 @@ function ACPClient:__build_tool_call_message(update)
                         all = false,
                     }
 
-                    if content.path and not message.file_path then
+                    if
+                        content.path
+                        and content.path ~= ""
+                        and not message.file_path
+                    then
                         message.file_path = content.path
                     end
                 end
@@ -648,7 +652,7 @@ function ACPClient:__build_tool_call_message(update)
 
     if message.diffs then
         for _, diff in ipairs(message.diffs) do
-            if not diff.path then
+            if not diff.path or diff.path == "" then
                 diff.path = message.file_path
             end
         end

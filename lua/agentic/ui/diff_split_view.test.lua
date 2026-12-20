@@ -97,6 +97,46 @@ describe("DiffSplitView", function()
     end
 
     describe("show_split_diff", function()
+        it("rolls back when diffthis fails with E96", function()
+            local original_cmd = vim.cmd
+            local diffthis_calls = 0
+            local cmd_stub = spy_module.stub(vim, "cmd")
+            cmd_stub:invokes(function(arg)
+                if arg == "diffthis" then
+                    diffthis_calls = diffthis_calls + 1
+                    if diffthis_calls > 1 then
+                        error("E96: Cannot diff more than 8 buffers")
+                    end
+                end
+                return original_cmd(arg)
+            end)
+            local bufnr = vim.fn.bufadd(test_file_path)
+            vim.fn.bufload(bufnr)
+            local wins_before = vim.api.nvim_tabpage_list_wins(test_tabpage)
+
+            local ok, success = pcall(show_split, {
+                file_path = test_file_path,
+                diff = {
+                    old = { "local x = 1" },
+                    new = { "local x = 2" },
+                },
+                get_winid = function()
+                    return vim.api.nvim_get_current_win()
+                end,
+            })
+            cmd_stub:revert()
+
+            assert.is_true(ok)
+            assert.is_false(success)
+            assert.equal(
+                #wins_before,
+                #vim.api.nvim_tabpage_list_wins(test_tabpage)
+            )
+            assert.is_true(vim.bo[bufnr].modifiable)
+            assert.is_nil(vim.b[bufnr]._agentic_prev_modifiable)
+            assert.is_nil(diff_state.split_state)
+        end)
+
         it(
             "should fallback to inline mode for new files (empty old, file does not exist)",
             function()

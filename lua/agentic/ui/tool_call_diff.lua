@@ -410,4 +410,53 @@ function M._find_substring_replacements(file_lines, search_text, replace_text)
     return diff_blocks
 end
 
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @return boolean has_diff
+function M.has_diff(tracker)
+    local diffs = tracker.diffs
+    return diffs ~= nil and #diffs > 0
+end
+
+--- Resolve the file a diff targets, falling back to the tool call's file_path.
+--- @param diff agentic.ui.MessageWriter.ToolCallDiff|nil
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @return string|nil path
+function M.resolve_path(diff, tracker)
+    if diff and type(diff.path) == "string" and diff.path ~= "" then
+        return diff.path
+    end
+    if type(tracker.file_path) == "string" and tracker.file_path ~= "" then
+        return tracker.file_path
+    end
+    return nil
+end
+
+--- Unique file paths touched by a tool call's diffs, normalized for dedup.
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @return string[] paths
+function M.resolve_paths(tracker)
+    local paths = {}
+    local seen = {}
+
+    for _, diff in ipairs(tracker.diffs or {}) do
+        local path = M.resolve_path(diff, tracker)
+        if path then
+            local key = FileSystem.to_absolute_path(path)
+            if not seen[key] then
+                seen[key] = true
+                paths[#paths + 1] = path
+            end
+        end
+    end
+
+    if #paths == 0 then
+        local fallback = M.resolve_path(nil, tracker)
+        if fallback then
+            paths[1] = fallback
+        end
+    end
+
+    return paths
+end
+
 return M

@@ -1,13 +1,15 @@
 local Config = require("agentic.config")
 local DiffPreview = require("agentic.ui.diff_preview")
+local DiffStateIndex = require("agentic.ui.diff_state")
 local Logger = require("agentic.utils.logger")
+local ToolCallDiff = require("agentic.ui.tool_call_diff")
 
 --- Mutated in place by the stateless `DiffPreview` / `DiffSplitView` /
 --- `HunkNavigation` modules, which receive it as an argument.
 --- @class agentic.ui.DiffState
---- @field preview_bufnr? integer
---- @field preview_winid? integer Window the diff was painted in
---- @field preview_bufnrs? table<integer, integer> Active preview buffers, bufnr -> winid
+--- @field preview_bufnr? integer Most recently tracked preview buffer for this session
+--- @field preview_winid? integer Window where preview_bufnr was painted
+--- @field preview_bufnrs? table<integer, integer> Active preview buffers for this session, bufnr -> winid
 --- @field split_state? table<string, agentic.ui.DiffSplitView.State>
 
 --- Coordinates edit-diff previews for one session.
@@ -44,8 +46,7 @@ function DiffCoordinator:_edit_tracker(tool_call_id)
     if
         not tracker
         or tracker.kind ~= "edit"
-        or tracker.diffs == nil
-        or #tracker.diffs == 0
+        or not ToolCallDiff.has_diff(tracker)
     then
         return nil
     end
@@ -57,10 +58,28 @@ end
 --- @param diff agentic.ui.MessageWriter.ToolCallDiff
 --- @return string|nil file_path
 function DiffCoordinator:_diff_path(tracker, diff)
-    if type(diff.path) == "string" and diff.path ~= "" then
-        return diff.path
+    return ToolCallDiff.resolve_path(diff, tracker)
+end
+
+--- @param winid integer
+--- @return boolean available
+function DiffCoordinator:_is_winid_available(winid)
+    local bufnr = vim.api.nvim_win_get_buf(winid)
+    if DiffStateIndex.is_tracked(self.diff_state, bufnr) then
+        return false
     end
-    return tracker.file_path
+    local split_states = self.diff_state.split_state
+    if split_states then
+        for _, split_state in pairs(split_states) do
+            if
+                split_state.original_winid == winid
+                or split_state.new_winid == winid
+            then
+                return false
+            end
+        end
+    end
+    return true
 end
 
 --- @param tool_call_id string
@@ -76,7 +95,12 @@ function DiffCoordinator:show(tool_call_id)
     end
 
     local function get_winid(bufnr)
-        local winid = self._widget:find_first_non_widget_window()
+        local winid = self._widget:find_first_non_widget_window(
+            tabpage,
+            function(candidate_winid)
+                return self:_is_winid_available(candidate_winid)
+            end
+        )
         if not winid then
             return self._widget:open_editor_window(bufnr)
         end
@@ -93,19 +117,33 @@ function DiffCoordinator:show(tool_call_id)
     end
 
     local retired_previous = false
+    local shown_paths = {}
     for _, diff in ipairs(tracker.diffs) do
         local file_path = self:_diff_path(tracker, diff)
         if file_path then
-            local shown = DiffPreview.show_diff({
+            local opts = {
                 file_path = file_path,
                 diff = diff,
                 state = self.diff_state,
                 tabpage = tabpage,
                 get_winid = get_winid,
                 retire_existing = not retired_previous,
-            })
+                keep_existing = shown_paths[file_path] == true,
+            }
+            local ok, shown, retired = pcall(DiffPreview.show_diff, opts)
+            if not ok then
+                Logger.notify(
+                    "Failed to show diff preview: " .. tostring(shown),
+                    vim.log.levels.WARN
+                )
+                shown = false
+                retired = false
+            end
             if shown then
-                retired_previous = true
+                shown_paths[file_path] = true
+                if retired then
+                    retired_previous = true
+                end
             end
         end
     end
@@ -119,13 +157,9 @@ function DiffCoordinator:clear(tool_call_id, is_rejection)
         return
     end
 
-    local cleared = {}
-    for _, diff in ipairs(tracker.diffs) do
-        local file_path = self:_diff_path(tracker, diff)
-        if file_path and not cleared[file_path] then
-            cleared[file_path] = true
-            DiffPreview.clear_diff(file_path, is_rejection, self.diff_state)
-        end
+    local paths = ToolCallDiff.resolve_paths(tracker)
+    for _, file_path in ipairs(paths) do
+        DiffPreview.clear_diff(file_path, is_rejection, self.diff_state)
     end
 end
 

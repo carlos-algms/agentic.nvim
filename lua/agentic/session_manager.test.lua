@@ -1256,6 +1256,52 @@ describe("agentic.SessionManager", function()
             )
         end)
 
+        it("dedupes diff paths and skips empty fallbacks", function()
+            local session = make_session({
+                ["tc-1"] = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = "/tmp/fallback.lua",
+                    diffs = {
+                        {
+                            path = "/tmp/dup.lua",
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                        {
+                            path = "/tmp/dup.lua",
+                            old = { "c" },
+                            new = { "d" },
+                        },
+                        {
+                            path = "",
+                            old = { "e" },
+                            new = { "f" },
+                        },
+                        {
+                            old = { "g" },
+                            new = { "h" },
+                        },
+                    },
+                },
+            })
+
+            SessionManager._on_tool_call_update(
+                session,
+                { tool_call_id = "tc-1", status = "completed" }
+            )
+
+            assert.spy(cleanup_suggestion_buffer_stub).was.called(2)
+            assert.equal(
+                "/tmp/dup.lua",
+                cleanup_suggestion_buffer_stub.calls[1][1]
+            )
+            assert.equal(
+                "/tmp/fallback.lua",
+                cleanup_suggestion_buffer_stub.calls[2][1]
+            )
+        end)
+
         it("keeps the diff preview for in-progress updates", function()
             local clear_spy = spy.new(function() end)
             local session = make_session({

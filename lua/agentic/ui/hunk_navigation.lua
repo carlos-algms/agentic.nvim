@@ -1,4 +1,5 @@
 local BufHelpers = require("agentic.utils.buf_helpers")
+local DiffStateIndex = require("agentic.ui.diff_state")
 local Config = require("agentic.config")
 local Logger = require("agentic.utils.logger")
 local Theme = require("agentic.theme")
@@ -215,14 +216,7 @@ local function navigate_hunk(bufnr, direction, diff_state)
                     and split_state.original_winid
                 or split_state.new_winid
         else
-            local previews = diff_state.preview_bufnrs
-            painted_winid = previews and previews[bufnr] or nil
-            if not painted_winid and diff_state.preview_bufnr == bufnr then
-                painted_winid = diff_state.preview_winid
-            end
-            if not painted_winid then
-                return
-            end
+            painted_winid = DiffStateIndex.winid_for(diff_state, bufnr)
         end
 
         if not painted_winid then
@@ -230,8 +224,19 @@ local function navigate_hunk(bufnr, direction, diff_state)
         end
     end
 
-    local target_winid = BufHelpers.find_visible_win(bufnr, painted_winid)
-    if diff_state and target_winid ~= painted_winid then
+    local fallback_tabpage
+    if
+        painted_winid
+        and BufHelpers.is_win_usable(painted_winid)
+        and vim.api.nvim_win_get_buf(painted_winid) ~= bufnr
+    then
+        fallback_tabpage = vim.api.nvim_win_get_tabpage(painted_winid)
+        painted_winid = nil
+    end
+
+    local target_winid =
+        BufHelpers.find_visible_win(bufnr, painted_winid, fallback_tabpage)
+    if diff_state and painted_winid and target_winid ~= painted_winid then
         return
     end
     if not target_winid then

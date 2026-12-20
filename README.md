@@ -1151,7 +1151,7 @@ return {
           end
       end,
 
-      -- Called after Agentic writes to a file (file-mutating tool call completed).
+      -- Called once per file touched when a file-mutating tool call completes.
       -- Note: mutating the file here (e.g. formatters that save) can cause the
       -- agent to re-read or retry edits on its next action.
       on_file_edit = function(data)

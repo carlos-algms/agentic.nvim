@@ -158,7 +158,9 @@ describe("agentic.ui.DiffCoordinator", function()
         end)
 
         it("shows every diff with its own path", function()
-            show_diff_stub:returns(true)
+            show_diff_stub:invokes(function()
+                return true, true
+            end)
             local block = edit_block()
             block.diffs = {
                 {
@@ -184,6 +186,100 @@ describe("agentic.ui.DiffCoordinator", function()
             assert.equal(true, first.retire_existing)
             assert.equal(false, second.retire_existing)
         end)
+
+        it(
+            "keeps earlier previews for a second diff of the same path",
+            function()
+                show_diff_stub:invokes(function()
+                    return true, true
+                end)
+                local block = edit_block()
+                block.diffs = {
+                    {
+                        path = "/tmp/same.lua",
+                        old = { "a" },
+                        new = { "b" },
+                    },
+                    {
+                        path = "/tmp/same.lua",
+                        old = { "c" },
+                        new = { "d" },
+                    },
+                }
+                local c = make_coordinator({ t1 = block })
+
+                c:show("t1")
+
+                assert.spy(show_diff_stub).was.called(2)
+                local first = show_diff_stub.calls[1][1]
+                local second = show_diff_stub.calls[2][1]
+                assert.is_false(first.keep_existing)
+                assert.is_true(second.keep_existing)
+                assert.is_true(first.retire_existing)
+                assert.is_false(second.retire_existing)
+            end
+        )
+
+        it("keeps retire_existing true until a diff actually shows", function()
+            local calls = 0
+            show_diff_stub:invokes(function()
+                calls = calls + 1
+                return calls > 1, calls > 1
+            end)
+            local block = edit_block()
+            block.diffs = {
+                {
+                    path = "/tmp/first.lua",
+                    old = { "a" },
+                    new = { "b" },
+                },
+                {
+                    path = "/tmp/second.lua",
+                    old = { "c" },
+                    new = { "d" },
+                },
+            }
+            local c = make_coordinator({ t1 = block })
+
+            c:show("t1")
+
+            assert.spy(show_diff_stub).was.called(2)
+            assert.is_true(show_diff_stub.calls[1][1].retire_existing)
+            assert.is_true(show_diff_stub.calls[2][1].retire_existing)
+        end)
+
+        it(
+            "does not count a split preview as retiring inline previews",
+            function()
+                local calls = 0
+                show_diff_stub:invokes(function()
+                    calls = calls + 1
+                    if calls == 1 then
+                        return true, false
+                    end
+                    return true, true
+                end)
+                local block = edit_block()
+                block.diffs = {
+                    {
+                        path = "/tmp/first.lua",
+                        old = { "a" },
+                        new = { "b" },
+                    },
+                    {
+                        path = "/tmp/second.lua",
+                        old = { "c" },
+                        new = { "d" },
+                    },
+                }
+                local c = make_coordinator({ t1 = block })
+
+                c:show("t1")
+
+                assert.spy(show_diff_stub).was.called(2)
+                assert.is_true(show_diff_stub.calls[2][1].retire_existing)
+            end
+        )
 
         it("does nothing for an unknown tool_call_id", function()
             local c = make_coordinator({})
@@ -266,6 +362,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
 
     local widget
     local coordinator
+    local message_writer
     local file_path
     local saved_enabled
     local saved_layout
@@ -301,7 +398,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         vim.cmd("tabnew")
         widget = ChatWidget:new(spy.new(function() end) --[[@as function]])
 
-        local message_writer = {
+        message_writer = {
             tool_call_blocks = {
                 t1 = {
                     tool_call_id = "t1",
@@ -396,6 +493,39 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         for _, winid in ipairs(vim.fn.win_findbuf(bufnr)) do
             assert.is_not.equal(other_tab, vim.api.nvim_win_get_tabpage(winid))
         end
+    end)
+
+    it("tracks a preview for every diff in one tool call", function()
+        local second_path = vim.fn.tempname() .. ".lua"
+        vim.fn.writefile(FILE_LINES, second_path)
+        widget:show({ focus_prompt = false })
+        local tracker = message_writer.tool_call_blocks.t1
+        tracker.diffs = {
+            {
+                old = { "print(x)" },
+                new = { "print(x + 1)" },
+            },
+            {
+                path = second_path,
+                old = { "print(x)" },
+                new = { "print(x + 2)" },
+            },
+        }
+
+        coordinator:show("t1")
+
+        local previews = coordinator.diff_state.preview_bufnrs or {}
+        local first_bufnr = vim.fn.bufnr(FileSystem.to_absolute_path(file_path))
+        local second_bufnr =
+            vim.fn.bufnr(FileSystem.to_absolute_path(second_path))
+        assert.is_not_nil(previews[first_bufnr])
+        assert.is_not_nil(previews[second_bufnr])
+        assert.is_not.equal(previews[first_bufnr], previews[second_bufnr])
+
+        os.remove(second_path)
+        local deleted =
+            pcall(vim.api.nvim_buf_delete, second_bufnr, { force = true })
+        assert.is_true(deleted)
     end)
 
     it("clears only the calling coordinator's state", function()

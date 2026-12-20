@@ -2366,6 +2366,47 @@ describe("ACPClient", function()
             assert.equal("/tmp/a.lua", message.file_path)
         end)
 
+        it("backfills a content diff path from the location path", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch, missing-fields
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                locations = { { path = "/tmp/loc.lua" } },
+                content = {
+                    {
+                        type = "diff",
+                        oldText = "old",
+                        newText = "new",
+                    },
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal(1, #message.diffs)
+            assert.equal("/tmp/loc.lua", message.diffs[1].path)
+        end)
+
+        it("backfills a rawInput diff path from file_path", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                rawInput = {
+                    file_path = "/tmp/raw.lua",
+                    oldString = "old",
+                    newString = "new",
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal(1, #message.diffs)
+            assert.equal("/tmp/raw.lua", message.diffs[1].path)
+        end)
+
         it("prefers content diffs over the rawInput fallback", function()
             local client = create_ready_client()
 
