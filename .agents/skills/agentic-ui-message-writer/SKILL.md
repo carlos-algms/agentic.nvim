@@ -182,6 +182,13 @@ clear thinking state first or the next thought extends the wrong extmark.
   `lua/agentic/ui/diff_split_view.test.lua::"marks a split incomplete when an appended diff cannot match and clears it on a later match"`,
   and
   `lua/agentic/ui/diff_coordinator.test.lua::"stops and keeps the displayed path when an append is incomplete"`.
+  A failed first hunk stops the sequence instead of opening a later hunk alone;
+  a suggestion refresh resolves the window before rewriting and keeps earlier
+  content with an incomplete outcome when no window opens. Tests:
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not open a later hunk alone when the first hunk fails"`,
+  `lua/agentic/ui/diff_preview.test.lua::"preserves a same-owner suggestion when refresh cannot open"`,
+  and
+  `lua/agentic/ui/diff_preview.test.lua::"keeps earlier suggestion content and marks incomplete when append refresh cannot open"`.
 - Duplicate permission requests hit the pending map before hooks, preview show,
   or duplicate-callback clear; reject them and restore the pre-update provider
   snapshot so the cancelled request's extra paths cannot reach later hooks.

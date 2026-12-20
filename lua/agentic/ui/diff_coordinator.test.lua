@@ -209,6 +209,7 @@ describe("agentic.ui.DiffCoordinator", function()
                     new = { "SECOND" },
                 },
             }
+            show_diff_stub:returns(true)
             local c = make_coordinator({ t1 = block })
 
             c:show("t1")
@@ -259,6 +260,30 @@ describe("agentic.ui.DiffCoordinator", function()
                 message:find("Failed to show diff preview", 1, true) ~= nil
             )
         end)
+
+        it(
+            "does not open a later hunk alone when the first hunk fails",
+            function()
+                local block = edit_block()
+                block.diffs = {
+                    {
+                        path = "/tmp/one.lua",
+                        old = { "missing" },
+                        new = { "b" },
+                    },
+                    { path = "/tmp/one.lua", old = { "a" }, new = { "c" } },
+                }
+                show_diff_stub:invokes(function()
+                    return false
+                end)
+                local c = make_coordinator({ t1 = block })
+
+                c:show("t1")
+
+                assert.spy(show_diff_stub).was.called(1)
+                assert.is_nil(c:get_displayed_path("t1"))
+            end
+        )
 
         it(
             "stops and keeps the displayed path when an append is incomplete",

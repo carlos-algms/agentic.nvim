@@ -199,7 +199,7 @@ ask often.
   `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"abandons raw target when replacement diffs move to a new location"`,
   `lua/agentic/acp/acp_client.test.lua::"drops rawInput target when explicit diffs target another path"`,
-  `::"includes location paths alongside diff paths"`,
+  `lua/agentic/ui/message_writer.test.lua::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,
   and

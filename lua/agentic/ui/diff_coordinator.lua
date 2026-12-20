@@ -123,6 +123,8 @@ function DiffCoordinator:show(tool_call_id)
             break
         elseif shown then
             last_action = "shown"
+        else
+            break
         end
     end
     if last_action == "shown" or last_action == "incomplete" then

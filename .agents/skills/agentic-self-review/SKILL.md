@@ -91,9 +91,11 @@ for every changed file.
     earlier annotations. A preview left showing earlier content, in split,
     inline, or new-file suggestion layout, carries an explicit incomplete
     outcome so callers stop applying later hunks instead of treating the
-    partial preview as success. A
-    retirement is a handled outcome distinct from failure, so no fallback
-    renders a false edit. A
+    partial preview as success; a failed first hunk stops the sequence instead
+    of opening a later hunk alone. Resolve the window before rewriting an owned
+    suggestion refresh so a nil window keeps earlier content and marks it
+    incomplete. A retirement is a handled outcome distinct from failure, so no
+    fallback renders a false edit. A
     foreign-owned preview is never reported as displayed or allowed to fall
     through to another layout, and refusal warns with owner and requester IDs.
     Retiring a preview clears its displayed record so it is not later stored as

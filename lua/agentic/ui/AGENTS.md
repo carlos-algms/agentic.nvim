@@ -44,6 +44,14 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_split_view.test.lua::"marks a split incomplete when an appended diff cannot match and clears it on a later match"`,
   and
   `lua/agentic/ui/diff_coordinator.test.lua::"stops and keeps the displayed path when an append is incomplete"`.
+  If a first hunk fails without a composed preview, the coordinator stops
+  instead of applying a later hunk alone; a suggestion refresh resolves the
+  target window before rewriting, keeps earlier content, and returns incomplete
+  when no window opens. Regressions:
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not open a later hunk alone when the first hunk fails"`,
+  `lua/agentic/ui/diff_preview.test.lua::"preserves a same-owner suggestion when refresh cannot open"`,
+  and
+  `lua/agentic/ui/diff_preview.test.lua::"keeps earlier suggestion content and marks incomplete when append refresh cannot open"`.
 - Preview ownership is per tool call and gates every path that reads, mutates,
   or clears a shared preview buffer: first diff and append, suggestion and
   existing-file previews, split and inline, clear and suggestion cleanup. An

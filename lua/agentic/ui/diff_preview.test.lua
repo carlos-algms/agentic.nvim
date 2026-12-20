@@ -1814,11 +1814,43 @@ describe("diff_preview owner isolation", function()
         assert.equal(bufnr, state.preview_bufnr)
         assert.equal(winid, state.preview_winid)
         assert.equal(tostring(state), vim.b[bufnr]._agentic_inline_diff_owner)
-        assert.equal(
-            "second",
-            vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1]
-        )
+        assert.equal("first", vim.api.nvim_buf_get_lines(bufnr, 0, 1, false)[1])
+        assert.is_true(state.preview_incomplete)
     end)
+
+    it(
+        "keeps earlier suggestion content and marks incomplete when append refresh cannot open",
+        function()
+            local path = vim.fn.tempname() .. ".lua"
+            --- @type agentic.ui.DiffState
+            local state = {}
+            show_new(path, state, "first", nil, "t1")
+            local bufnr = state.preview_bufnr
+            assert.is_not_nil(bufnr)
+            ---@cast bufnr integer
+
+            local shown, retired, incomplete = DiffPreview.show_diff({
+                file_path = path,
+                diff = { old = { "first" }, new = { "second" } },
+                state = state,
+                append = true,
+                tool_call_id = "t1",
+                get_winid = function()
+                    return nil
+                end,
+            })
+
+            assert.is_false(shown)
+            assert.is_nil(retired)
+            assert.is_true(incomplete)
+            assert.is_true(state.preview_incomplete)
+            assert.equal(bufnr, state.preview_bufnr)
+            assert.same(
+                { "first" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            )
+        end
+    )
 
     it("deletes a legacy suggestion when refresh cannot open", function()
         local path = vim.fn.tempname() .. ".lua"

@@ -80,7 +80,7 @@ Phase 3: terminal update
   `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"abandons raw target when replacement diffs move to a new location"`,
   `lua/agentic/acp/acp_client.test.lua::"drops rawInput target when explicit diffs target another path"`,
-  `::"preserves per-file diff paths on a multi-file location-only update"`,
+  `lua/agentic/ui/message_writer.test.lua::"preserves per-file diff paths on a multi-file location-only update"`,
   `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`,
   and
   `lua/agentic/ui/message_writer.test.lua::"preserves diff paths when an explicit empty location list clears locations"`.

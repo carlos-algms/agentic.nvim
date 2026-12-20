@@ -357,7 +357,15 @@ function M.show_diff(opts)
             local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
             if ToolCallDiff.is_empty_lines(old_lines) then
                 if not ToolCallDiff.is_empty_lines(new_lines) then
-                    return M._show_new_file_diff(opts, new_lines)
+                    local shown = M._show_new_file_diff(opts, new_lines)
+                    if
+                        not shown
+                        and opts.state
+                        and opts.state.preview_incomplete
+                    then
+                        return false, nil, true
+                    end
+                    return shown
                 end
                 return false
             end
@@ -370,7 +378,15 @@ function M.show_diff(opts)
                 opts.diff.all
             )
             if modified then
-                return M._show_new_file_diff(opts, modified)
+                local shown = M._show_new_file_diff(opts, modified)
+                if
+                    not shown
+                    and opts.state
+                    and opts.state.preview_incomplete
+                then
+                    return false, nil, true
+                end
+                return shown
             end
             Logger.notify(
                 "Diff preview: could not match diff in " .. opts.file_path,
@@ -899,6 +915,29 @@ function M._show_new_file_diff(opts, new_lines)
         and vim.b[bufnr]._agentic_inline_diff_owner == owner_for(opts.state)
         and vim.b[bufnr]._agentic_suggestion_for == opts.file_path
 
+    -- Resolve the window before changing buffer content. An owned refresh must
+    -- not overwrite the earlier suggestion when no window can show it.
+    local winid = opts.get_winid(bufnr)
+    if not winid then
+        if owned_refresh then
+            if opts.state then
+                opts.state.preview_incomplete = true
+            end
+        else
+            local deleted =
+                pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+            if deleted then
+                HunkNavigation.clear_state(bufnr)
+                if opts.state and opts.state.preview_bufnr == bufnr then
+                    opts.state.preview_bufnr = nil
+                    opts.state.preview_winid = nil
+                    opts.state.preview_tool_call_id = nil
+                end
+            end
+        end
+        return false
+    end
+
     -- Set buffer properties
     vim.bo[bufnr].buflisted = false
     vim.b[bufnr]._agentic_suggestion_for = opts.file_path
@@ -927,23 +966,6 @@ function M._show_new_file_diff(opts, new_lines)
 
     vim.bo[bufnr].modifiable = false
 
-    -- Display in window; delete orphaned buffer if no window available
-    local winid = opts.get_winid(bufnr)
-    if not winid then
-        if not owned_refresh then
-            local deleted =
-                pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
-            if deleted then
-                HunkNavigation.clear_state(bufnr)
-                if opts.state and opts.state.preview_bufnr == bufnr then
-                    opts.state.preview_bufnr = nil
-                    opts.state.preview_winid = nil
-                    opts.state.preview_tool_call_id = nil
-                end
-            end
-        end
-        return false
-    end
     retire_previous_inline_preview(opts.state, bufnr)
     if opts.state then
         opts.state.preview_bufnr = bufnr
