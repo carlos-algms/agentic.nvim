@@ -545,8 +545,10 @@ function SessionManager:_on_tool_call_update(
         end
     end
 
+    local is_completed = tool_call_update.status == "completed"
+    local is_failed = tool_call_update.status == "failed"
     if
-        tool_call_update.status == "completed"
+        (is_completed or is_failed)
         and tracker
         and tracker.kind
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
@@ -588,11 +590,19 @@ function SessionManager:_on_tool_call_update(
             end
         end
         for _, path in ipairs(cleanup_paths) do
-            DiffPreview.cleanup_suggestion_buffer(
-                path,
-                self.diff_coordinator.diff_state,
-                tool_call_update.tool_call_id
-            )
+            if is_completed then
+                DiffPreview.cleanup_suggestion_buffer(
+                    path,
+                    self.diff_coordinator.diff_state,
+                    tool_call_update.tool_call_id
+                )
+            else
+                DiffPreview.discard_suggestion_buffer(
+                    path,
+                    self.diff_coordinator.diff_state,
+                    tool_call_update.tool_call_id
+                )
+            end
         end
     end
 

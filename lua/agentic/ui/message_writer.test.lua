@@ -1846,6 +1846,36 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it(
+            "keeps raw target when a location update repeats the diff path",
+            function()
+                read_stub:returns({ "a" })
+                writer:write_tool_call_block({
+                    tool_call_id = "raw-repeat",
+                    status = "in_progress",
+                    kind = "edit",
+                    argument = "/b.lua",
+                    file_path = "/b.lua",
+                    raw_file_path = "/a.lua",
+                    file_paths = { "/b.lua" },
+                    diffs = {
+                        { path = "/b.lua", old = { "a" }, new = { "b" } },
+                    },
+                })
+
+                writer:update_tool_call_block({
+                    tool_call_id = "raw-repeat",
+                    status = "in_progress",
+                    file_path = "/b.lua",
+                    file_paths = { "/b.lua" },
+                })
+
+                local tracker = writer.tool_call_blocks["raw-repeat"]
+                assert.equal("/a.lua", tracker.raw_file_path)
+                assert.same({ "/b.lua", "/a.lua" }, tracker.latest_paths)
+            end
+        )
+
+        it(
             "abandons raw target when a location update retargets a single-file edit",
             function()
                 read_stub:returns({ "a" })

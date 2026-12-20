@@ -83,6 +83,8 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`,
   `lua/agentic/session_manager.test.lua::"cleans accepted suggestion path after retargeting"`,
   `lua/agentic/session_manager.test.lua::"cleans all accepted and displayed suggestion paths"`,
+  `lua/agentic/session_manager.test.lua::"discards all accepted and displayed suggestion paths on failure"`,
+  `lua/agentic/ui/diff_preview.test.lua::"discards only the owning suggestion without promoting it"`,
   and
   `lua/agentic/session_manager.test.lua::"cleans latest suggestion path after retargeting without a displayed preview"`.
 - Permission previews and hooks read latest provider state, not the frozen
@@ -92,10 +94,11 @@ Chat-buffer content, tool-call blocks, permissions: skill
   paths, while diffs and location paths merge for hooks instead of one
   suppressing the other; retained diffs still supply their paths when an empty
   locations list clears locations. The `raw_file_path` source is independent
-  of diffs and locations and survives an explicit empty locations list, but a
-  single-file location retarget abandons the stale raw target. Retarget guards
-  read effective stored `file_paths`, not only the incoming payload.
-  Regressions:
+  of diffs and locations and survives an explicit empty locations list; only an
+  actual canonical diff-path change on a single-file location retarget abandons
+  the stale raw target, while repeating the same diff path preserves it.
+  Retarget guards read effective stored `file_paths`, not only the incoming
+  payload. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
   `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
@@ -104,6 +107,7 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"keeps a retained pathless diff path when empty locations clear"`,
   `::"keeps rawInput target independent of diff and locations"`,
+  `::"keeps raw target when a location update repeats the diff path"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
   `lua/agentic/acp/acp_client.test.lua::"keeps rawInput target independent of locations"`,
   `::"includes location paths alongside diff paths"`,

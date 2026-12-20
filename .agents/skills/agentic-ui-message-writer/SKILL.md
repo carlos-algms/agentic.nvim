@@ -160,6 +160,7 @@ clear thinking state first or the next thought extends the wrong extmark.
   `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"keeps a retained pathless diff path when empty locations clear"`,
   `::"keeps rawInput target independent of diff and locations"`,
+  `::"keeps raw target when a location update repeats the diff path"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,

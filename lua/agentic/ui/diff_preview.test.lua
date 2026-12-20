@@ -1990,6 +1990,24 @@ describe("diff_preview owner isolation", function()
         end
     )
 
+    it("discards only the owning suggestion without promoting it", function()
+        local path = vim.fn.tempname() .. ".lua"
+        --- @type agentic.ui.DiffState
+        local state = {}
+        show_new(path, state, "content", nil, "t2")
+        local bufnr = state.preview_bufnr
+        assert.is_not_nil(bufnr)
+        ---@cast bufnr integer
+
+        DiffPreview.discard_suggestion_buffer(path, state, "t1")
+        assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
+
+        DiffPreview.discard_suggestion_buffer(path, state, "t2")
+        assert.is_false(vim.api.nvim_buf_is_valid(bufnr))
+        assert.is_nil(state.preview_bufnr)
+        assert.equal(-1, vim.fn.bufnr(FileSystem.to_absolute_path(path)))
+    end)
+
     it("normalizes split path before ownership check", function()
         local rel_path = "agentic_relative_split_owner_test.lua"
         local abs_path = FileSystem.to_absolute_path(rel_path)

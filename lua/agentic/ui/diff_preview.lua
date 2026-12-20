@@ -949,6 +949,64 @@ function M._show_new_file_diff(opts, new_lines)
     return true
 end
 
+--- Delete an owned suggestion buffer without promoting it to the real file.
+--- Used when a file-mutating tool call fails.
+--- @param file_path string|nil
+--- @param state agentic.ui.DiffState|nil
+--- @param tool_call_id string|nil Owner expected to own the suggestion
+function M.discard_suggestion_buffer(file_path, state, tool_call_id)
+    if not file_path then
+        return
+    end
+
+    local smart_path = FileSystem.to_smart_path(file_path)
+    local suggestion_name = state
+            and string.format(
+                "%s (suggestion %s)",
+                smart_path,
+                state_identity(state)
+            )
+        or smart_path
+    local suggestion_bufnr = vim.fn.bufnr(suggestion_name)
+    if
+        suggestion_bufnr == -1
+        or not vim.b[suggestion_bufnr]._agentic_suggestion_for
+    then
+        return
+    end
+
+    if
+        tool_call_id ~= nil
+        and vim.b[suggestion_bufnr]._agentic_suggestion_tool_call_id
+            ~= tool_call_id
+    then
+        return
+    end
+
+    if
+        state
+        and state.preview_bufnr == suggestion_bufnr
+        and tool_call_id ~= nil
+        and state.preview_tool_call_id ~= tool_call_id
+    then
+        return
+    end
+
+    if
+        vim.b[suggestion_bufnr]._agentic_inline_diff_owner ~= owner_for(state)
+    then
+        return
+    end
+
+    delete_buffer_without_closing_windows(suggestion_bufnr)
+    HunkNavigation.clear_state(suggestion_bufnr)
+    if state and state.preview_bufnr == suggestion_bufnr then
+        state.preview_bufnr = nil
+        state.preview_winid = nil
+        state.preview_tool_call_id = nil
+    end
+end
+
 --- Replace suggestion buffer with the real file in the same window.
 --- Called when a file-mutating tool call completes.
 --- @param file_path string|nil

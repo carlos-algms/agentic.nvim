@@ -70,6 +70,7 @@ Phase 3: terminal update
   `::"keeps all location paths for hooks"`,
   `::"keeps rawInput target independent of locations"`,
   `lua/agentic/ui/message_writer.test.lua::"keeps rawInput target independent of diff and locations"`,
+  `::"keeps raw target when a location update repeats the diff path"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`,
@@ -91,7 +92,9 @@ Phase 3: terminal update
   inherited hooks. Provider handoff strips latest provider hook fields from
   copied tool calls. Completion hooks fire once per tool call and path across
   repeated terminal updates; permission-resolution cleanup clears the preview
-  instance actually displayed, not the latest or rendered path. Regressions:
+  instance actually displayed, not the latest or rendered path. Failed calls
+  discard every owned suggestion rather than promoting it to a real file.
+  Regressions:
   `lua/agentic/acp/acp_client.test.lua::"emits empty diffs when content replaces diffs with none"`,
   `lua/agentic/acp/acp_client.test.lua::"uses rawInput diff when content has no diff entries"`,
   `lua/agentic/acp/acp_client.test.lua::"uses rawInput body when content has no diffs"`,

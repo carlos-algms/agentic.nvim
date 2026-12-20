@@ -74,8 +74,9 @@ for every changed file.
     state; omitted keeps prior. Merge independent sources for union effects
     instead of fallback-only; a pathless surviving diff uses the stored latest
     path only while diffs exist. Raw-input targets are independent provenance,
-    not a fallback suppressed by locations or diff presence, but a single-file
-    location retarget abandons the stale raw target. A location-only
+    not a fallback suppressed by locations or diff presence, but an actual
+    canonical diff-path change on a single-file location retarget abandons the
+    stale raw target; repeating the same path preserves it. A location-only
     update, an empty collection, or a replayed/copied tool-call ID is a boundary
     case
 14. **Layout and boundary parity.** When both inline and split layouts
@@ -104,7 +105,8 @@ for every changed file.
     per-tool-call owner check after acceptance clears active preview state, and
     cleanup falls back to the latest provider target before rendered data, and
     every accepted suggestion path is retained as a set until terminal cleanup
-    even after later retargets. The persistent suggestion owner gates rejection
+    even after later retargets, and failed calls discard every owned suggestion
+    instead of promoting it. The persistent suggestion owner gates rejection
     too, and rejection classification reads option kind not option ID. Duplicate
     permission-origin updates are skipped before message rendering, not painted
     then rolled back. Hook payloads resolve editor state in the scheduled

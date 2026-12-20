@@ -1099,6 +1099,7 @@ describe("agentic.SessionManager", function()
         local schedule_stub
         --- @type TestStub
         local cleanup_suggestion_buffer_stub
+        local discard_suggestion_buffer_stub
         --- @type TestStub|nil
         local debug_stub
         --- @type integer[]
@@ -1157,6 +1158,8 @@ describe("agentic.SessionManager", function()
             end)
             cleanup_suggestion_buffer_stub =
                 spy.stub(DiffPreview, "cleanup_suggestion_buffer")
+            discard_suggestion_buffer_stub =
+                spy.stub(DiffPreview, "discard_suggestion_buffer")
         end)
 
         after_each(function()
@@ -1170,6 +1173,7 @@ describe("agentic.SessionManager", function()
             checktime_stub:revert()
             schedule_stub:revert()
             cleanup_suggestion_buffer_stub:revert()
+            discard_suggestion_buffer_stub:revert()
             Config.hooks = Config.hooks or {}
             Config.hooks.on_file_edit = nil
             for _, bufnr in ipairs(created_buffers) do
@@ -1289,6 +1293,56 @@ describe("agentic.SessionManager", function()
             )
             assert.spy(forget_spy).was.called(1)
         end)
+
+        it(
+            "discards all accepted and displayed suggestion paths on failure",
+            function()
+                local session = make_session({
+                    ["tc-1"] = {
+                        kind = "edit",
+                        status = "in_progress",
+                        file_path = "/tmp/rendered.lua",
+                        latest_file_path = "/tmp/retarget.lua",
+                        diffs = {
+                            {
+                                path = "/tmp/rendered.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
+                        },
+                    },
+                })
+                session.diff_coordinator.get_accepted_paths = function()
+                    return { "/tmp/accepted-a.lua", "/tmp/accepted-b.lua" }
+                end
+                session.diff_coordinator.get_displayed_path = function()
+                    return "/tmp/displayed.lua"
+                end
+                local forget_spy = spy.new(function() end)
+                session.diff_coordinator.forget_accepted_paths = forget_spy
+
+                SessionManager._on_tool_call_update(
+                    session,
+                    { tool_call_id = "tc-1", status = "failed" }
+                )
+
+                assert.spy(cleanup_suggestion_buffer_stub).was.called(0)
+                assert.spy(discard_suggestion_buffer_stub).was.called(3)
+                assert.equal(
+                    "/tmp/accepted-a.lua",
+                    discard_suggestion_buffer_stub.calls[1][1]
+                )
+                assert.equal(
+                    "/tmp/accepted-b.lua",
+                    discard_suggestion_buffer_stub.calls[2][1]
+                )
+                assert.equal(
+                    "/tmp/displayed.lua",
+                    discard_suggestion_buffer_stub.calls[3][1]
+                )
+                assert.spy(forget_spy).was.called(1)
+            end
+        )
 
         it("cleans all accepted and displayed suggestion paths", function()
             local session = make_session({
@@ -2240,14 +2294,18 @@ describe("agentic.SessionManager", function()
         local hook_spy
         --- @type agentic.SessionManager
         local session
+        local original_on_file_edit
+        local created_buffers
 
         before_each(function()
+            created_buffers = {}
             schedule_stub = spy.stub(vim, "schedule")
             schedule_stub:invokes(function(fn)
                 fn()
             end)
             hook_spy = spy.new(function() end)
             Config.hooks = Config.hooks or {}
+            original_on_file_edit = Config.hooks.on_file_edit
             Config.hooks.on_request_permission = nil
 
             session = {
@@ -2286,8 +2344,20 @@ describe("agentic.SessionManager", function()
         end)
 
         after_each(function()
+            local cleanup_errors = {}
+            for _, bufnr in ipairs(created_buffers) do
+                if vim.api.nvim_buf_is_valid(bufnr) then
+                    local ok, err =
+                        pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+                    if not ok then
+                        cleanup_errors[#cleanup_errors + 1] = err
+                    end
+                end
+            end
             schedule_stub:revert()
             Config.hooks.on_request_permission = nil
+            Config.hooks.on_file_edit = original_on_file_edit
+            assert.same({}, cleanup_errors)
         end)
 
         it(
@@ -2584,6 +2654,7 @@ describe("agentic.SessionManager", function()
                 .. tostring(vim.loop.hrtime())
                 .. ".lua"
             local buffer = vim.api.nvim_create_buf(false, true)
+            created_buffers[#created_buffers + 1] = buffer
             vim.api.nvim_buf_set_name(buffer, second_path)
             local queued = {}
             schedule_stub:invokes(function(fn)
@@ -2634,7 +2705,6 @@ describe("agentic.SessionManager", function()
             assert.is_nil(revalidate_spy.calls[1][1].bufnr)
             assert.equal(second_path, revalidate_spy.calls[2][1].filepath)
             assert.is_nil(revalidate_spy.calls[2][1].bufnr)
-            pcall(vim.api.nvim_buf_delete, buffer, { force = true })
         end)
 
         it("classifies rejection by option kind, not option id", function()

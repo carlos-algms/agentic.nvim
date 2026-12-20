@@ -187,6 +187,7 @@ ask often.
   `::"preserves diff paths when an explicit empty location list clears locations"`,
   `::"keeps a retained pathless diff path when empty locations clear"`,
   `::"keeps rawInput target independent of diff and locations"`,
+  `::"keeps raw target when a location update repeats the diff path"`,
   `::"abandons raw target when a location update retargets a single-file edit"`,
   `::"includes location paths alongside diff paths"`,
   `::"preserves per-file diff paths on a multi-file location-only update"`,
@@ -212,8 +213,10 @@ ask often.
   `lua/agentic/ui/permission_manager.test.lua::"reports pending requests by tool call id"`.
 - Cleanup targets every accepted or displayed instance for a request, not the
   latest or rendered path. Retiring a preview clears its displayed record so it
-  cannot be copied into accepted paths later. Completion hooks are idempotent
-  per tool call and path across repeated terminal updates. Hook payloads resolve
+  cannot be copied into accepted paths later. Failed calls release every owned
+  suggestion with failure-specific discard cleanup instead of promoting it to a
+  real-file view. Completion hooks are idempotent per tool call and path across
+  repeated terminal updates. Hook payloads resolve
   editor state inside the scheduled callback and revalidate the path-to-buffer
   binding then; a buffer repurposed since completion is passed as nil, while
   session identity is captured before scheduling so a late callback still has
@@ -225,6 +228,8 @@ ask often.
   `lua/agentic/session_manager.test.lua::"cleans latest suggestion path after retargeting without a displayed preview"`,
   `lua/agentic/session_manager.test.lua::"cleans accepted suggestion path after retargeting"`,
   `lua/agentic/session_manager.test.lua::"cleans all accepted and displayed suggestion paths"`,
+  `lua/agentic/session_manager.test.lua::"discards all accepted and displayed suggestion paths on failure"`,
+  `lua/agentic/ui/diff_preview.test.lua::"discards only the owning suggestion without promoting it"`,
   `lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
   `lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`,
   `lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,

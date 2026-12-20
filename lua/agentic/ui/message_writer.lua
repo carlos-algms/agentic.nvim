@@ -633,9 +633,23 @@ function MessageWriter:update_tool_call_block(tool_call_block)
             location_count = 1
         end
         if diff_file_count <= 1 and location_count <= 1 then
-            did_retarget = true
+            ---@cast incoming_file_path string
+            local incoming_key = FileSystem.to_absolute_path(incoming_file_path)
+            local path_changed = false
             local retargeted = {}
             for i, diff in ipairs(tracker.latest_diffs or {}) do
+                local previous_path = type(diff.path) == "string"
+                        and diff.path ~= ""
+                        and diff.path
+                    or diff_fallback
+                if
+                    type(previous_path) == "string"
+                    and previous_path ~= ""
+                    and FileSystem.to_absolute_path(previous_path)
+                        ~= incoming_key
+                then
+                    path_changed = true
+                end
                 local copy = vim.deepcopy(diff)
                 copy.path = incoming_file_path
                 retargeted[i] = copy
@@ -643,6 +657,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
             if #retargeted > 0 then
                 tracker.latest_diffs = retargeted
             end
+            did_retarget = path_changed
         end
     end
     if did_retarget and not has_incoming_raw_file_path then
