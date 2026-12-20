@@ -48,6 +48,9 @@ describe("Reconnect session replacement", function()
                 self.cancelled[#self.cancelled + 1] = id
                 self.subscribers[id] = nil
             end
+            function agent:probe_liveness()
+                self.probe_count = (self.probe_count or 0) + 1
+            end
             function agent:reconnect()
                 self.reconnect_count = self.reconnect_count + 1
                 self.state = "connecting"
@@ -111,6 +114,121 @@ describe("Reconnect session replacement", function()
             "session-2",
             child.lua_get("registry.current().session_id")
         )
+    end)
+
+    it("offers provider recovery when Stop gets no probe reply", function()
+        child.lua([[
+            local transport_module = require("agentic.acp.acp_transport")
+            local provider = "claude-acp"
+            local next_session = 0
+            local restarts = 0
+            local frozen = false
+
+            transport_module.create_stdio_transport = function(_, callbacks)
+                return {
+                    start = function()
+                        callbacks.on_state_change("connected")
+                    end,
+                    stop = function()
+                        restarts = restarts + 1
+                        frozen = false
+                        callbacks.on_state_change("disconnected")
+                    end,
+                    send = function(_, data)
+                        local request = vim.json.decode(data)
+                        local result
+                        if request.method == "initialize" then
+                            result = {
+                                protocolVersion = 1,
+                                agentCapabilities = { loadSession = true },
+                            }
+                        elseif request.method == "session/new" then
+                            next_session = next_session + 1
+                            result = { sessionId = "live-" .. next_session }
+                        elseif request.method == "_agentic/ping" and not frozen then
+                            result = {}
+                        elseif request.method == "session/load" then
+                            result = {}
+                        end
+                        if result then
+                            callbacks.on_message({ id = request.id, result = result })
+                        end
+                        return true
+                    end,
+                }
+            end
+
+            _G.stop_provider = require("agentic.acp.agent_instance").get_instance(provider)
+            _G.live_chat = registry.create(provider, nil, stop_provider)
+            _G.freeze_provider = function()
+                frozen = true
+            end
+            _G.restart_count = function()
+                return restarts
+            end
+        ]])
+        child.flush()
+        child.lua([[
+            local defer = vim.defer_fn
+            vim.defer_fn = function(callback, delay)
+                if delay == 5000 then
+                    _G.expire_probe = callback
+                    return assert(vim.uv.new_timer())
+                end
+                return defer(callback, delay)
+            end
+            vim.ui.select = function(_, opts, on_choice)
+                _G.restart_prompt = opts.prompt
+                _G.confirm_restart = on_choice
+            end
+            registry.show_session(live_chat.session_key)
+            _G.submitted = live_chat:_handle_input_submit("hello")
+            freeze_provider()
+            require("agentic").stop_generation()
+            if expire_probe then expire_probe() end
+        ]])
+
+        assert.is_true(child.lua_get("submitted"))
+        assert.equal(
+            "Agent is not responding. Restart it?",
+            child.lua_get("restart_prompt")
+        )
+        assert.equal(0, child.lua_get("restart_count()"))
+        child.lua([[confirm_restart("Yes")]])
+        child.flush()
+        child.flush()
+
+        assert.equal(1, child.lua_get("restart_count()"))
+        assert.is_true(child.lua_get("registry.current() ~= live_chat"))
+        assert.equal("live-1", child.lua_get("registry.current().session_id"))
+        assert.is_true(
+            child.lua_get("registry.get(source.session_key) == source")
+        )
+    end)
+
+    it("retries recovery after a confirmed restart while reloading", function()
+        child.lua([[
+            agent.defer_load = true
+            registry.reconnect(source.session_key)
+        ]])
+        finish_reconnect()
+        assert.equal(1, child.lua_get("agent.load_count"))
+        assert.is_true(child.lua_get("source.reconnecting"))
+
+        child.lua([[
+            registry.reconnect(source.session_key)
+            agent.defer_load = false
+            registry.reconnect_agent(agent, true)
+        ]])
+        finish_reconnect()
+        assert.equal(1, child.lua_get("agent.probe_count"))
+        assert.equal(2, child.lua_get("agent.reconnect_count"))
+        assert.equal(2, child.lua_get("agent.load_count"))
+        assert.equal(
+            "session-1",
+            child.lua_get("registry.current().session_id")
+        )
+        assert.is_true(child.lua_get("registry.current() ~= source"))
     end)
 
     it("keeps hidden recovery hidden", function()
@@ -292,6 +410,36 @@ describe("Reconnect session replacement", function()
             )
             assert.equal(0, child.lua_get("agent.reconnect_count"))
             assert.is_false(child.lua_get("source.reconnecting"))
+        end
+    )
+
+    it(
+        "cancels a stalled startup and restores existing chats on probe restart",
+        function()
+            child.lua([[
+            agent.defer_load = true
+            _G.pending = registry.create("claude-acp", {
+                kind = "load", session_id = "stalled",
+            }, agent)
+        ]])
+            child.flush()
+            child.lua([[
+            _G.started_load = agent.loaded_id
+            agent.defer_load = false
+            registry.reconnect_agent(agent, true)
+        ]])
+            finish_reconnect()
+
+            assert.equal("stalled", child.lua_get("started_load"))
+            assert.equal(1, child.lua_get("agent.reconnect_count"))
+            assert.is_true(
+                child.lua_get("registry.get(pending.session_key) == nil")
+            )
+            assert.equal(
+                "session-1",
+                child.lua_get("registry.current().session_id")
+            )
+            assert.is_true(child.lua_get("registry.current() ~= source"))
         end
     )
 

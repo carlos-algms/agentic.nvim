@@ -66,8 +66,9 @@ describe("ACPClient", function()
     }
 
     --- @param agent_caps agentic.acp.AgentCapabilities|nil
+    --- @param on_restart fun(client: agentic.acp.ACPClient)|nil
     --- @return agentic.acp.ACPClient client
-    local function create_ready_client(agent_caps)
+    local function create_ready_client(agent_caps, on_restart)
         create_transport_stub:invokes(function(_config, callbacks)
             captured_on_state_change = callbacks.on_state_change
             captured_on_message = callbacks.on_message
@@ -99,7 +100,11 @@ describe("ACPClient", function()
             end
         end)
 
-        local client = ACPClient:new({ command = "test-agent" }, function() end)
+        local client = ACPClient:new(
+            { command = "test-agent" },
+            function() end,
+            on_restart
+        )
 
         transport_send_stub:reset()
         transport_send_stub:invokes(function() end)
@@ -2325,196 +2330,246 @@ describe("ACPClient", function()
         end)
     end)
 
-    describe("request watchdog", function()
-        local uv = vim.uv or vim.loop
-        local original_schedule
-        --- @type agentic.acp.ACPClient|nil
-        local watched_client
+    describe("liveness probe", function()
+        local client
+        local select_stub
+        local defer_stub
+        local restart_spy
+        local timers
+        local sent
+
+        --- @param message agentic.acp.ResponseRaw
+        local function deliver(message)
+            local handler = captured_on_message
+            if not handler then
+                error("Missing ACP response handler")
+            end
+            handler(message)
+        end
+
+        local function disconnect()
+            local handler = captured_on_state_change
+            if not handler then
+                error("Missing ACP state handler")
+            end
+            handler("disconnected")
+        end
 
         before_each(function()
-            -- Run scheduled work inline so the stall/send-fail paths, which
-            -- defer rejection via vim.schedule, resolve within the test.
-            original_schedule = vim.schedule
-            vim.schedule = function(fn)
-                fn()
-            end
+            timers = {}
+            defer_stub = spy.stub(vim, "defer_fn")
+            defer_stub:invokes(function()
+                local timer = vim.uv.new_timer()
+                timers[#timers + 1] = timer
+                return timer
+            end)
+            select_stub = spy.stub(vim.ui, "select")
+            restart_spy = spy.new()
+            client = create_ready_client(LIST_CAPS, function(agent)
+                restart_spy(agent)
+            end)
+            sent = capture_sent()
         end)
 
         after_each(function()
-            vim.schedule = original_schedule
-            -- Release any real timer a test left armed.
-            if watched_client then
-                watched_client:_disarm_watchdog()
-                watched_client = nil
-            end
-        end)
-
-        it(
-            "rejects a pending control request with a timeout after silence",
-            function()
-                watched_client = create_ready_client(LIST_CAPS)
-
-                --- @type agentic.acp.ACPError|nil
-                local received_err
-                watched_client:list_sessions("/tmp", function(_result, err)
-                    received_err = err
-                end)
-                -- No response stubbed: the callback is still parked.
-                assert.is_nil(received_err)
-
-                -- Pretend no message has arrived for far longer than the timeout.
-                watched_client._last_activity = uv.now() - 70000
-                watched_client:_check_watchdog()
-
-                assert.is_not_nil(received_err)
-                --- @cast received_err agentic.acp.ACPError
-                assert.equal(
-                    watched_client.ERROR_CODES.TIMEOUT_ERROR,
-                    received_err.code
-                )
-            end
-        )
-
-        it("does not trip while inbound activity keeps arriving", function()
-            watched_client = create_ready_client(LIST_CAPS)
-
-            --- @type agentic.acp.ACPError|nil
-            local received_err
-            watched_client:list_sessions("/tmp", function(_result, err)
-                received_err = err
-            end)
-
-            -- Activity just happened: the silence window has not elapsed.
-            watched_client._last_activity = uv.now()
-            watched_client:_check_watchdog()
-
-            assert.is_nil(received_err)
-        end)
-
-        it(
-            "rearms after resumed activity so a later stall still times out",
-            function()
-                watched_client = create_ready_client(LIST_CAPS)
-
-                --- @type agentic.acp.ACPError|nil
-                local received_err
-                watched_client:list_sessions("/tmp", function(_result, err)
-                    received_err = err
-                end)
-
-                local immediate_schedule = vim.schedule
-                local scheduled = {}
-                vim.schedule = function(callback)
-                    scheduled[#scheduled + 1] = callback
+            defer_stub:revert()
+            select_stub:revert()
+            for _, timer in ipairs(timers) do
+                if not timer:is_closing() then
+                    timer:close()
                 end
-                watched_client._last_activity = uv.now() - 70000
-                watched_client:_check_watchdog()
-                assert.is_nil(watched_client._watchdog_timer)
-                assert.equal(1, #scheduled)
-
-                -- Activity resumes while the stall handler waits in the queue.
-                watched_client._last_activity = uv.now()
-                vim.schedule = immediate_schedule
-                scheduled[1]()
-
-                assert.is_nil(received_err)
-                assert.is_not_nil(watched_client._watchdog_timer)
-
-                -- The still-pending request must remain protected if traffic
-                -- stops again, without needing another outbound request.
-                watched_client._last_activity = uv.now() - 70000
-                watched_client:_check_watchdog()
-                assert.is_not_nil(received_err)
-                --- @cast received_err agentic.acp.ACPError
-                assert.equal(
-                    watched_client.ERROR_CODES.TIMEOUT_ERROR,
-                    received_err.code
-                )
             end
-        )
-
-        it("never times out session/prompt, even after long silence", function()
-            watched_client = create_ready_client(LOAD_CAPS)
-
-            --- @type agentic.acp.ACPError|nil
-            local received_err
-            watched_client:send_prompt("sess-1", {}, function(_result, err)
-                received_err = err
-            end)
-
-            -- A prompt must not arm the silence watchdog at all.
-            assert.is_nil(watched_client._watchdog_timer)
-
-            watched_client._last_activity = uv.now() - 70000
-            watched_client:_check_watchdog()
-
-            assert.is_nil(received_err)
         end)
 
         it(
-            "times out a stalled control request without touching an in-flight prompt",
+            "accepts a method-not-found reply while the prompt is pending",
             function()
-                watched_client = create_ready_client(LIST_CAPS)
+                local on_prompt = spy.new()
+                client:send_prompt("sess-1", {}, on_prompt)
 
-                --- @type agentic.acp.ACPError|nil
-                local prompt_err
-                watched_client:send_prompt("sess-1", {}, function(_result, err)
-                    prompt_err = err
-                end)
+                assert.equal("session/prompt", sent[1].method)
+                assert.equal("_agentic/ping", sent[2] and sent[2].method)
+                assert.equal(5000, defer_stub.calls[1][2])
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[2].id,
+                    error = { code = -32601, message = "Method not found" },
+                })
+                defer_stub.calls[1][1]()
 
-                --- @type agentic.acp.ACPError|nil
-                local control_err
-                watched_client:list_sessions("/tmp", function(_result, err)
-                    control_err = err
-                end)
-
-                watched_client._last_activity = uv.now() - 70000
-                watched_client:_check_watchdog()
-
-                -- Only the control request is rejected; the prompt is left alone.
-                assert.is_not_nil(control_err)
-                --- @cast control_err agentic.acp.ACPError
-                assert.equal(
-                    watched_client.ERROR_CODES.TIMEOUT_ERROR,
-                    control_err.code
-                )
-                assert.is_nil(prompt_err)
+                assert.is_true(timers[1]:is_closing())
+                assert.spy(select_stub).was.called(0)
+                assert.spy(on_prompt).was.called(0)
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[1].id,
+                    result = {},
+                })
+                assert.spy(on_prompt).was.called(1)
             end
         )
+
+        it(
+            "offers one restart without completing either pending request",
+            function()
+                local on_prompt = spy.new()
+                local on_list = spy.new()
+                client:send_prompt("sess-1", {}, on_prompt)
+                client:list_sessions("/tmp", on_list)
+
+                assert.equal("session/list", sent[3] and sent[3].method)
+                assert.spy(defer_stub).was.called(1)
+                defer_stub.calls[1][1]()
+                assert.spy(select_stub).was.called(1)
+                assert.spy(on_prompt).was.called(0)
+                assert.spy(on_list).was.called(0)
+
+                select_stub.calls[1][3]("No")
+                assert.spy(restart_spy).was.called(0)
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[1].id,
+                    result = {},
+                })
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[3].id,
+                    result = { sessions = {} },
+                })
+                assert.spy(on_prompt).was.called(1)
+                assert.spy(on_list).was.called(1)
+            end
+        )
+
+        it(
+            "probes again on Stop and restarts the provider on confirmation",
+            function()
+                client:send_prompt("sess-1", {}, function() end)
+                assert.equal("_agentic/ping", sent[2] and sent[2].method)
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[2].id,
+                    result = {},
+                })
+
+                client:stop_generation("sess-1")
+                assert.equal("session/cancel", sent[3].method)
+                assert.is_nil(sent[3].id)
+                assert.equal("_agentic/ping", sent[4] and sent[4].method)
+                defer_stub.calls[2][1]()
+                select_stub.calls[1][3]("Yes")
+                assert.spy(restart_spy).was.called(1)
+                assert.equal(client, restart_spy.calls[1][1])
+            end
+        )
+
+        it(
+            "ignores confirmation if the probe replied while the picker was open",
+            function()
+                client:list_sessions("/tmp", function() end)
+                assert.equal("_agentic/ping", sent[2] and sent[2].method)
+                defer_stub.calls[1][1]()
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[2].id,
+                    result = {},
+                })
+                select_stub.calls[1][3]("Yes")
+
+                assert.spy(restart_spy).was.called(0)
+            end
+        )
+
+        it("drops the probe when the provider disconnects", function()
+            local queue = queue_schedules()
+            client:list_sessions("/tmp", function() end)
+            assert.spy(defer_stub).was.called(1)
+            disconnect()
+            drain(queue)
+            defer_stub.calls[1][1]()
+
+            assert.is_true(timers[1]:is_closing())
+            assert.spy(select_stub).was.called(0)
+        end)
+
+        it(
+            "keeps a new handshake alive when the previous one drains",
+            function()
+                local queue = queue_schedules()
+                transport_stop_stub:invokes(disconnect)
+                client:reconnect()
+                client:reconnect()
+                local on_ready = spy.new()
+                local on_failure = spy.new()
+                client:when_ready(on_ready, on_failure)
+
+                assert.equal("initialize", sent[1].method)
+                assert.equal("initialize", sent[2].method)
+                drain(queue)
+                for i = #queue, 1, -1 do
+                    queue[i] = nil
+                end
+                assert.equal("initializing", client.state)
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[2].id,
+                    result = { protocolVersion = 1 },
+                })
+                drain(queue)
+                assert.spy(on_ready).was.called(1)
+                assert.spy(on_failure).was.called(0)
+            end
+        )
+
+        for _, method in ipairs({ "initialize", "authenticate" }) do
+            it("fails readiness when " .. method .. " times out", function()
+                local queue = queue_schedules()
+                transport_stop_stub:invokes(function()
+                    disconnect()
+                end)
+                client.provider_config.timeout = 1234
+                if method == "authenticate" then
+                    client.provider_config.auth_method = "test"
+                    stub_send_response(
+                        client,
+                        "initialize",
+                        { protocolVersion = 1 },
+                        nil
+                    )
+                end
+                client:reconnect()
+                local on_ready = spy.new()
+                local on_failure = spy.new()
+                client:when_ready(on_ready, on_failure)
+
+                assert.equal(
+                    1234,
+                    defer_stub.calls[1] and defer_stub.calls[1][2]
+                )
+                defer_stub.calls[1][1]()
+                drain(queue)
+
+                assert.equal("error", client.state)
+                assert.spy(on_ready).was.called(0)
+                assert.spy(on_failure).was.called(1)
+            end)
+        end
 
         it("rejects immediately when the transport send fails", function()
-            watched_client = create_ready_client(LIST_CAPS)
-            transport_send_stub:reset()
+            local queue = queue_schedules()
             transport_send_stub:invokes(function()
                 return false
             end)
+            local on_list = spy.new()
+            client:list_sessions("/tmp", on_list)
+            drain(queue)
 
-            --- @type agentic.acp.ACPError|nil
-            local received_err
-            watched_client:list_sessions("/tmp", function(_result, err)
-                received_err = err
-            end)
-
-            assert.is_not_nil(received_err)
-            --- @cast received_err agentic.acp.ACPError
+            assert.spy(on_list).was.called(1)
             assert.equal(
-                watched_client.ERROR_CODES.TRANSPORT_ERROR,
-                received_err.code
+                client.ERROR_CODES.TRANSPORT_ERROR,
+                on_list.calls[1][2].code
             )
-        end)
-
-        it("disarms the timer once no control request is pending", function()
-            watched_client = create_ready_client(LIST_CAPS)
-            -- The initialize round-trip during setup resolved, so nothing armed.
-            assert.is_nil(watched_client._watchdog_timer)
-
-            stub_send_response(watched_client, "session/list", {
-                sessions = {},
-            }, nil)
-            watched_client:list_sessions("/tmp", function() end)
-
-            -- Response resolved synchronously, so the watchdog disarmed again.
-            assert.is_nil(watched_client._watchdog_timer)
+            assert.spy(defer_stub).was.called(0)
         end)
     end)
 

@@ -335,22 +335,45 @@ function SessionRegistry.reconnect(session_key)
     if not requested then
         return
     end
-    local agent = requested.agent
+    SessionRegistry.reconnect_agent(requested.agent)
+end
 
+--- @param agent agentic.acp.ACPClient
+--- @param interrupt_startups boolean|nil
+function SessionRegistry.reconnect_agent(agent, interrupt_startups)
     --- @type agentic.SessionManager[]
     local sources = {}
+    --- @type table<agentic.SessionManager, agentic.SessionStartAttempt>
+    local pending = {}
+    --- @type table<integer, boolean>
+    local pending_reloads = {}
     for _, session in pairs(SessionRegistry.sessions) do
         if session.agent == agent then
-            if session.reconnecting then
+            local attempt = SessionRegistry._start_attempts[session]
+            if not interrupt_startups and (attempt or session.reconnecting) then
+                agent:probe_liveness()
                 return
             end
-            if SessionRegistry._start_attempts[session] then
-                Logger.notify(
-                    "Session is still starting; retry recovery after startup finishes"
-                )
-                return
+            if attempt then
+                pending[session] = attempt
+                if session.reconnect_source_key then
+                    pending_reloads[session.reconnect_source_key] = true
+                end
+            else
+                sources[#sources + 1] = session
             end
-            sources[#sources + 1] = session
+        end
+    end
+    for _, source in ipairs(sources) do
+        if source.reconnecting and not pending_reloads[source.session_key] then
+            return
+        end
+    end
+    for session, attempt in pairs(pending) do
+        if session.reconnect_source_key and session.session_key then
+            SessionRegistry.destroy(session.session_key)
+        else
+            attempt:cancel()
         end
     end
     table.sort(sources, function(a, b)
