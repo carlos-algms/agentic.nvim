@@ -1992,6 +1992,47 @@ describe("agentic.SessionManager", function()
         )
 
         it(
+            "does not redeliver a path after a nil-buffer hook on repeated completion",
+            function()
+                local hook_spy = spy.new(function() end)
+                Config.hooks = Config.hooks or {}
+                Config.hooks.on_file_edit = function(data)
+                    hook_spy(data)
+                end
+                local path = vim.fn.fnamemodify(
+                    "./tests/fixtures/hook-late-retry-"
+                        .. tostring(vim.loop.hrtime())
+                        .. ".lua",
+                    ":p"
+                )
+                local session = make_session({
+                    ["tc-1"] = {
+                        kind = "edit",
+                        status = "in_progress",
+                        file_path = path,
+                    },
+                })
+
+                SessionManager._on_tool_call_update(
+                    session,
+                    { tool_call_id = "tc-1", status = "completed" }
+                )
+                local buffer = vim.api.nvim_create_buf(false, true)
+                created_buffers[#created_buffers + 1] = buffer
+                vim.api.nvim_buf_set_name(buffer, path)
+                SessionManager._on_tool_call_update(
+                    session,
+                    { tool_call_id = "tc-1", status = "completed" }
+                )
+
+                assert.spy(hook_spy).was.called(1)
+                local data = hook_spy.calls[1][1]
+                assert.equal(path, data.filepath)
+                assert.is_nil(data.bufnr)
+            end
+        )
+
+        it(
             "does not invoke on_file_edit when tracker has no file_path",
             function()
                 local hook_spy = spy.new(function() end)

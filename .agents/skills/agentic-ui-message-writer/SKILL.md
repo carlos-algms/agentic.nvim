@@ -172,10 +172,12 @@ clear thinking state first or the next thought extends the wrong extmark.
   `::"preserves per-file diff paths on a multi-file location-only update"`,
   `::"uses stored locations when retargeting a diff path"`,
   and `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`.
-- The first permission update refreshes rendered diffs to the current approval
-  scope so files added or changed by the request appear in chat; ordinary
-  non-permission updates keep rendered diffs frozen. Tests:
+- The first permission update refreshes rendered diffs from the effective
+  latest state so files added or changed by an earlier ordinary update appear
+  in chat even when the permission request omits diffs; ordinary non-permission
+  updates keep rendered diffs frozen. Tests:
   `lua/agentic/ui/message_writer.test.lua::"refreshes rendered diffs for the first permission scope"`,
+  `lua/agentic/ui/message_writer.test.lua::"refreshes permission scope from retained latest diffs when update omits them"`,
   and
   `lua/agentic/session_manager.test.lua::"marks first permission updates for rendered scope refresh"`.
 - A failed owned same-file append keeps the existing preview and returns an
@@ -188,12 +190,16 @@ clear thinking state first or the next thought extends the wrong extmark.
   `lua/agentic/ui/diff_split_view.test.lua::"marks a split incomplete when an appended diff cannot match and clears it on a later match"`,
   and
   `lua/agentic/ui/diff_coordinator.test.lua::"stops and keeps the displayed path when an append is incomplete"`.
-  A failed first hunk stops the sequence instead of opening a later hunk alone;
-  a harmless empty hunk is a distinct no-op outcome and does not stop later
-  hunks. A suggestion refresh resolves the window before rewriting and keeps
-  earlier content with an incomplete outcome when no window opens. Tests:
+  A failed first hunk stops the sequence instead of opening a later hunk alone,
+  and a thrown hunk also stops while keeping earlier previews. A harmless empty
+  hunk is a distinct no-op outcome and does not stop later hunks; an empty
+  replacement on an existing nonempty file stays a deletion preview. A
+  suggestion refresh resolves the window before rewriting and keeps earlier
+  content with an incomplete outcome when no window opens. Tests:
+  `lua/agentic/ui/diff_coordinator.test.lua::"stops after a thrown hunk while keeping the earlier preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"continues after a harmless empty diff entry"`,
   `lua/agentic/ui/diff_preview.test.lua::"returns a no-change outcome for an empty diff"`,
+  `lua/agentic/ui/diff_preview.test.lua::"keeps deletion preview for an empty replacement on an existing nonempty file"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not open a later hunk alone when the first hunk fails"`,
   `lua/agentic/ui/diff_preview.test.lua::"preserves a same-owner suggestion when refresh cannot open"`,
   and

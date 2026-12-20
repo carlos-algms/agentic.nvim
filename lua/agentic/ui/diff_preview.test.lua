@@ -158,6 +158,41 @@ describe("diff_preview", function()
             assert.spy(get_winid_spy).was.called(0)
         end)
 
+        it(
+            "keeps deletion preview for an empty replacement on an existing nonempty file",
+            function()
+                local test_path = "/tmp/test_empty_replacement_existing.lua"
+                fs_stat_stub:returns({ type = "file" })
+                read_stub:returns({ "line one", "" }, nil)
+                local bufnr = vim.fn.bufadd(test_path)
+                vim.fn.bufload(bufnr)
+                vim.bo[bufnr].modifiable = true
+                vim.api.nvim_buf_set_lines(
+                    bufnr,
+                    0,
+                    -1,
+                    false,
+                    { "line one", "" }
+                )
+                vim.api.nvim_win_set_buf(0, bufnr)
+                --- @type agentic.ui.DiffState
+                local state = {}
+
+                local shown, retired, incomplete, noop = DiffPreview.show_diff({
+                    file_path = test_path,
+                    diff = { old = {}, new = {} },
+                    state = state,
+                    get_winid = get_winid_spy --[[@as function]],
+                })
+
+                assert.is_true(shown)
+                assert.is_nil(retired)
+                assert.is_nil(incomplete)
+                assert.is_nil(noop)
+                assert.equal(bufnr, state.preview_bufnr)
+            end
+        )
+
         it("should not open a window when diff matching fails", function()
             DiffPreview.show_diff({
                 file_path = "/tmp/test_diff_preview_nomatch.lua",

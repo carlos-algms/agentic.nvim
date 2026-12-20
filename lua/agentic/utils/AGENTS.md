@@ -39,7 +39,11 @@ resolving a replacement buffer loaded later at the same path. Regressions:
 `lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
 `lua/agentic/session_manager.test.lua::"does not resolve a buffer loaded after completion"`,
 and
-`lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`. `Hooks.invoke_sync`
+`lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`.
+A path delivered with `bufnr = nil` is still recorded delivered; repeated
+completions do not redeliver after the buffer loads, so buffer-only hooks own
+recovery for skipped work. Regression:
+`lua/agentic/session_manager.test.lua::"does not redeliver a path after a nil-buffer hook on repeated completion"`. `Hooks.invoke_sync`
 waits for the hook and returns its value, so only the hooks typed in
 `Hooks.SyncName` may use it. Calling `invoke` on a sync hook gives the caller
 `nil` and runs the hook after the prompt was already sent; calling `invoke_sync`

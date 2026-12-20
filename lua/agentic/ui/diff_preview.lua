@@ -346,7 +346,16 @@ function M.show_diff(opts)
             ToolCallDiff.normalize_to_lines(opts.diff.new)
         )
     then
-        return false, nil, nil, true
+        local abs_path = FileSystem.to_absolute_path(opts.file_path)
+        local has_existing_content = false
+        if vim.uv.fs_stat(abs_path) then
+            local original = FileSystem.read_from_buffer_or_disk(abs_path)
+            has_existing_content = original ~= nil
+                and not ToolCallDiff.is_empty_lines(original)
+        end
+        if not has_existing_content then
+            return false, nil, nil, true
+        end
     end
 
     local preview_bufnr = opts.state and opts.state.preview_bufnr

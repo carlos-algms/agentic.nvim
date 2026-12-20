@@ -117,6 +117,7 @@ function DiffCoordinator:show(tool_call_id)
                 "Failed to show diff preview: " .. tostring(shown),
                 vim.log.levels.WARN
             )
+            break
         elseif retired then
             last_action = "retired"
         elseif incomplete then

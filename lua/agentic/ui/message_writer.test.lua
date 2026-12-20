@@ -1616,6 +1616,76 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it(
+            "refreshes permission scope from retained latest diffs when update omits them",
+            function()
+                read_stub:returns({ "old" })
+                writer:write_tool_call_block({
+                    tool_call_id = "permission-omitted",
+                    status = "in_progress",
+                    kind = "edit",
+                    argument = "/one.lua",
+                    file_path = "/one.lua",
+                    diffs = {
+                        {
+                            path = "/one.lua",
+                            old = { "old" },
+                            new = { "new" },
+                        },
+                    },
+                })
+                writer:update_tool_call_block({
+                    tool_call_id = "permission-omitted",
+                    status = "in_progress",
+                    diffs = {
+                        {
+                            path = "/one.lua",
+                            old = { "old" },
+                            new = { "new" },
+                        },
+                        {
+                            path = "/two.lua",
+                            old = { "x" },
+                            new = { "y" },
+                        },
+                    },
+                })
+                assert.equal(
+                    1,
+                    #writer.tool_call_blocks["permission-omitted"].diffs
+                )
+
+                writer:update_tool_call_block({
+                    tool_call_id = "permission-omitted",
+                    status = "in_progress",
+                }, { refresh_diff_scope = true })
+
+                local tracker = writer.tool_call_blocks["permission-omitted"]
+                assert.same({
+                    {
+                        path = "/one.lua",
+                        old = { "old" },
+                        new = { "new" },
+                    },
+                    {
+                        path = "/two.lua",
+                        old = { "x" },
+                        new = { "y" },
+                    },
+                }, tracker.diffs)
+                local lines =
+                    vim.api.nvim_buf_get_lines(writer.bufnr, 0, -1, false)
+                local found_two = false
+                for _, line in ipairs(lines) do
+                    if line == "/two.lua" then
+                        found_two = true
+                        break
+                    end
+                end
+                assert.is_true(found_two)
+            end
+        )
+
+        it(
             "accepts a later resolved file_path when earlier is missing",
             function()
                 read_stub:returns({ "old" })

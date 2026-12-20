@@ -225,41 +225,42 @@ describe("agentic.ui.DiffCoordinator", function()
             assert.is_true(second.append)
         end)
 
-        it("continues with later same-file diffs when one throws", function()
-            local block = edit_block()
-            block.diffs = {
-                {
-                    path = "/tmp/a.lua",
-                    old = { "one" },
-                    new = { "ONE" },
-                },
-                {
-                    path = "/tmp/a.lua",
-                    old = { "two" },
-                    new = { "TWO" },
-                },
-            }
-            local attempts = 0
-            show_diff_stub:invokes(function()
-                attempts = attempts + 1
-                if attempts == 1 then
-                    error("preview exploded")
-                end
-            end)
-            local notify_stub = spy.stub(Logger, "notify")
-            local c = make_coordinator({ t1 = block })
+        it(
+            "stops after a thrown hunk while keeping the earlier preview",
+            function()
+                local block = edit_block()
+                block.diffs = {
+                    { path = "/tmp/a.lua", old = { "one" }, new = { "ONE" } },
+                    { path = "/tmp/a.lua", old = { "two" }, new = { "TWO" } },
+                    {
+                        path = "/tmp/a.lua",
+                        old = { "three" },
+                        new = { "THREE" },
+                    },
+                }
+                local attempts = 0
+                show_diff_stub:invokes(function()
+                    attempts = attempts + 1
+                    if attempts == 2 then
+                        error("preview exploded")
+                    end
+                    return true
+                end)
+                local notify_stub = spy.stub(Logger, "notify")
+                local c = make_coordinator({ t1 = block })
 
-            c:show("t1")
-            notify_stub:revert()
+                c:show("t1")
+                notify_stub:revert()
 
-            assert.spy(show_diff_stub).was.called(2)
-            assert.is_true(show_diff_stub.calls[2][1].append)
-            assert.spy(notify_stub).was.called(1)
-            local message = tostring(notify_stub.calls[1][1])
-            assert.is_true(
-                message:find("Failed to show diff preview", 1, true) ~= nil
-            )
-        end)
+                assert.spy(show_diff_stub).was.called(2)
+                assert.equal("/tmp/a.lua", c:get_displayed_path("t1"))
+                assert.spy(notify_stub).was.called(1)
+                local message = tostring(notify_stub.calls[1][1])
+                assert.is_true(
+                    message:find("Failed to show diff preview", 1, true) ~= nil
+                )
+            end
+        )
 
         it("continues after a harmless empty diff entry", function()
             local block = edit_block()

@@ -800,14 +800,21 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
             raw_file_path = previous_raw_file_path,
         })
     end
+    local effective_scope_diffs = tracker.latest_diffs
+    if effective_scope_diffs == nil then
+        effective_scope_diffs = previous_diffs
+    end
+    local effective_scope_file_path = tracker.latest_file_path
+    if
+        type(effective_scope_file_path) ~= "string"
+        or effective_scope_file_path == ""
+    then
+        effective_scope_file_path = previous_file_path
+    end
     local refresh_rendered = refresh_diff_scope
-        and incoming_diffs ~= nil
         and (
-            not vim.deep_equal(incoming_diffs, previous_diffs)
-            or (
-                has_incoming_file_path
-                and incoming_file_path ~= previous_file_path
-            )
+            not vim.deep_equal(effective_scope_diffs, previous_diffs)
+            or effective_scope_file_path ~= previous_file_path
         )
     if already_has_diff and not refresh_rendered then
         tracker.diffs = previous_diffs
@@ -817,11 +824,18 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
         then
             tracker.file_path = previous_file_path
         end
-    elseif incoming_diffs ~= nil then
-        tracker.diffs = incoming_diffs
+    else
+        tracker.diffs = effective_scope_diffs
     end
-    if refresh_rendered and has_incoming_file_path then
-        tracker.file_path = incoming_file_path
+    if refresh_rendered then
+        if
+            type(effective_scope_file_path) == "string"
+            and effective_scope_file_path ~= ""
+        then
+            tracker.file_path = effective_scope_file_path
+        end
+    elseif not already_has_diff and incoming_diffs ~= nil then
+        tracker.diffs = incoming_diffs
     end
 
     -- Merge body: append new to previous with divider if both exist and are different

@@ -148,10 +148,11 @@ ask often.
   latest provider data for their rendered fields so provider handoff replays
   the final state; replay itself preserves supplied latest metadata and renders
   supplied rendered fields. The first permission update for a tool call
-  refreshes rendered diffs to the current approval scope so files added or
-  changed by the request appear in chat; ordinary updates keep rendered diffs
-  frozen. Regressions:
+  refreshes rendered diffs from the effective latest state so files added or
+  changed by an earlier ordinary update appear in chat even when the permission
+  request omits diffs; ordinary updates keep rendered diffs frozen. Regressions:
   `lua/agentic/ui/message_writer.test.lua::"refreshes rendered diffs for the first permission scope"`,
+  `lua/agentic/ui/message_writer.test.lua::"refreshes permission scope from retained latest diffs when update omits them"`,
   `lua/agentic/session_manager.test.lua::"marks first permission updates for rendered scope refresh"`,
   `lua/agentic/ui/message_writer.test.lua::"keeps latest provider data when an update omits it"`,
   `::"replaces latest diffs with an explicit empty list"`,
@@ -236,9 +237,11 @@ ask often.
   before scheduling: the edit hook captures the bound loaded buffer at
   completion and only revalidates that same handle and path binding in the
   callback. A buffer repurposed since completion, or a different buffer loaded
-  later at the same path, is passed as nil. Session identity is also captured
-  before scheduling so a late callback still has the completed edit's session
-  ID. Regressions:
+  later at the same path, is passed as nil. A path delivered with `bufnr = nil`
+  is still recorded delivered; repeated completions do not redeliver after the
+  buffer loads, so buffer-only hooks own recovery for skipped work. Session
+  identity is also captured before scheduling so a late callback still has the
+  completed edit's session ID. Regressions:
   `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"retains every accepted path for completion cleanup"`,
@@ -250,6 +253,7 @@ ask often.
   `lua/agentic/ui/diff_preview.test.lua::"discards only the owning suggestion without promoting it"`,
   `lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
   `lua/agentic/session_manager.test.lua::"does not resolve a buffer loaded after completion"`,
+  `lua/agentic/session_manager.test.lua::"does not redeliver a path after a nil-buffer hook on repeated completion"`,
   `lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`,
   `lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,
   and
