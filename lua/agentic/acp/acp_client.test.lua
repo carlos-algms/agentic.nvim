@@ -2319,8 +2319,80 @@ describe("ACPClient", function()
             })
             ---@diagnostic enable: invisible, assign-type-mismatch
 
-            assert.is_true(message.diff ~= nil)
+            assert.is_not_nil(message.diffs)
+            assert.equal(1, #message.diffs)
+            assert.equal(false, message.diffs[1].all)
             assert.equal(nil, message.body)
+        end)
+
+        it("keeps every content diff entry", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                content = {
+                    {
+                        type = "diff",
+                        path = "/tmp/a.lua",
+                        oldText = "old a",
+                        newText = "new a",
+                    },
+                    {
+                        type = "diff",
+                        path = "/tmp/b.lua",
+                        oldText = "old b",
+                        newText = "new b",
+                    },
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.same({
+                {
+                    path = "/tmp/a.lua",
+                    old = { "old a" },
+                    new = { "new a" },
+                    all = false,
+                },
+                {
+                    path = "/tmp/b.lua",
+                    old = { "old b" },
+                    new = { "new b" },
+                    all = false,
+                },
+            }, message.diffs)
+            assert.equal("/tmp/a.lua", message.file_path)
+        end)
+
+        it("prefers content diffs over the rawInput fallback", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                rawInput = {
+                    file_path = "/tmp/raw.lua",
+                    old_string = "raw old",
+                    new_string = "raw new",
+                    replace_all = true,
+                },
+                content = {
+                    {
+                        type = "diff",
+                        path = "/tmp/content.lua",
+                        oldText = "content old",
+                        newText = "content new",
+                    },
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal(1, #message.diffs)
+            assert.equal("/tmp/content.lua", message.diffs[1].path)
+            assert.equal(false, message.diffs[1].all)
         end)
     end)
 end)

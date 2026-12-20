@@ -202,8 +202,9 @@ rendering — use Tool Call Block.
 **ToolCallFold**: Manual fold over a **Tool Call Block**'s body, anchored by the
 pad lines. See ADR 0001.
 
-**ToolCallDiff**: Diff extracted from a **Tool Call** and rendered inside the
-chat buffer's **Tool Call Block**. Immutable once rendered.
+**ToolCallDiff**: A diff extracted from a **Tool Call** and rendered inside the
+chat buffer's **Tool Call Block**. A **Tool Call** can carry several. Immutable
+once rendered.
 
 **ToolBlockBorder**: `╭ │ ╰` glyphs drawn via `statuscolumn` to fence each
 **Tool Call Block**. See ADR 0002.
@@ -347,7 +348,7 @@ enabled by default.
   Resolved: **Tool Call** for the event, **Tool Call Block** for the rendering.
 - "Diff" was used to mean both the in-chat diff and the file-buffer preview.
   Resolved: **ToolCallDiff** (in-chat) vs **DiffPreview** (in-file).
-- "Tracker" appears in `MessageWriter` code (`tracker.diff`,
+- "Tracker" appears in `MessageWriter` code (`tracker.diffs`,
   `tracker.permission`). Local-variable name, not a domain concept. Do not
   introduce it in docs.
 - "Focus" was used to mean Neovim window focus and **PermissionManager** focus

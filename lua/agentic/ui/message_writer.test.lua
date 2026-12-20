@@ -1395,9 +1395,11 @@ describe("agentic.ui.MessageWriter", function()
                 kind = "edit",
                 argument = "/test.lua",
                 file_path = "/test.lua",
-                diff = {
-                    old = { "line1", "line2", "line3" },
-                    new = { "line1", "inserted", "line2", "line3" },
+                diffs = {
+                    {
+                        old = { "line1", "line2", "line3" },
+                        new = { "line1", "inserted", "line2", "line3" },
+                    },
                 },
             }
 
@@ -1436,9 +1438,11 @@ describe("agentic.ui.MessageWriter", function()
                     kind = "edit",
                     argument = "README.md",
                     file_path = "README.md",
-                    diff = {
-                        old = { "old line" },
-                        new = { "new line", "```", "still new" },
+                    diffs = {
+                        {
+                            old = { "old line" },
+                            new = { "new line", "```", "still new" },
+                        },
                     },
                 }
 
@@ -1462,6 +1466,44 @@ describe("agentic.ui.MessageWriter", function()
                 assert.is_true(inner_idx < close_idx)
             end
         )
+
+        it("renders every diff in the block", function()
+            read_stub:invokes(function(path)
+                if path == "/one.lua" then
+                    return { "one old" }
+                end
+                return { "two old" }
+            end)
+
+            --- @type agentic.ui.MessageWriter.ToolCallBlock
+            local block = {
+                tool_call_id = "test-multi-diff",
+                status = "pending",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    {
+                        path = "/one.lua",
+                        old = { "one old" },
+                        new = { "one new" },
+                    },
+                    {
+                        path = "/two.lua",
+                        old = { "two old" },
+                        new = { "two new" },
+                    },
+                },
+            }
+
+            local lines = writer:_prepare_block_lines(block)
+            local joined = table.concat(lines, "\n")
+
+            assert.truthy(joined:find("one new", 1, true))
+            assert.truthy(joined:find("two new", 1, true))
+            assert.truthy(joined:find("/one.lua", 1, true))
+            assert.truthy(joined:find("/two.lua", 1, true))
+        end)
     end)
 
     describe("tool call title truncation", function()

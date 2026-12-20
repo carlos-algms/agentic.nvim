@@ -214,10 +214,15 @@ local function navigate_hunk(bufnr, direction, diff_state)
             painted_winid = split_state.original_bufnr == bufnr
                     and split_state.original_winid
                 or split_state.new_winid
-        elseif diff_state.preview_bufnr == bufnr then
-            painted_winid = diff_state.preview_winid
         else
-            return
+            local previews = diff_state.preview_bufnrs
+            painted_winid = previews and previews[bufnr] or nil
+            if not painted_winid and diff_state.preview_bufnr == bufnr then
+                painted_winid = diff_state.preview_winid
+            end
+            if not painted_winid then
+                return
+            end
         end
 
         if not painted_winid then

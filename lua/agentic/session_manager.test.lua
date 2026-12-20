@@ -1131,6 +1131,7 @@ describe("agentic.SessionManager", function()
                 status_animation = { start = function() end },
                 is_generating = true,
                 _start_spinner = SessionManager._start_spinner,
+                _tool_call_paths = SessionManager._tool_call_paths,
                 diff_coordinator = {
                     clear = function() end,
                     diff_state = {},
@@ -1218,6 +1219,43 @@ describe("agentic.SessionManager", function()
                 .called_with("/tmp/owned.lua", session.diff_coordinator.diff_state)
         end)
 
+        it("cleans suggestion buffers for every diff path", function()
+            local session = make_session({
+                ["tc-1"] = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = "/tmp/first.lua",
+                    diffs = {
+                        {
+                            path = "/tmp/first.lua",
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                        {
+                            path = "/tmp/second.lua",
+                            old = { "c" },
+                            new = { "d" },
+                        },
+                    },
+                },
+            })
+
+            SessionManager._on_tool_call_update(
+                session,
+                { tool_call_id = "tc-1", status = "completed" }
+            )
+
+            assert.spy(cleanup_suggestion_buffer_stub).was.called(2)
+            assert.equal(
+                "/tmp/first.lua",
+                cleanup_suggestion_buffer_stub.calls[1][1]
+            )
+            assert.equal(
+                "/tmp/second.lua",
+                cleanup_suggestion_buffer_stub.calls[2][1]
+            )
+        end)
+
         it("keeps the diff preview for in-progress updates", function()
             local clear_spy = spy.new(function() end)
             local session = make_session({
@@ -1249,7 +1287,7 @@ describe("agentic.SessionManager", function()
                     kind = "edit",
                     status = "in_progress",
                     file_path = file_path,
-                    diff = { changed_pairs = {} },
+                    diffs = { { old = { "old" }, new = { "new" } } },
                 }
                 local session = make_session({ [tool_call_id] = tracker })
                 local current_winid = vim.api.nvim_get_current_win()
@@ -1273,7 +1311,7 @@ describe("agentic.SessionManager", function()
                 local function show_suggestion()
                     DiffPreview._show_new_file_diff({
                         file_path = file_path,
-                        diff = { changed_pairs = {} },
+                        diff = { old = {}, new = { "return true" } },
                         state = session.diff_coordinator.diff_state,
                         get_winid = function(bufnr)
                             suggestion_bufnr = bufnr
@@ -1465,6 +1503,49 @@ describe("agentic.SessionManager", function()
                 assert.equal(test_bufnr, data.bufnr)
             end
         )
+
+        it("invokes on_file_edit for every diff path", function()
+            local hook_spy = spy.new(function() end)
+            Config.hooks = Config.hooks or {}
+            Config.hooks.on_file_edit = function(data)
+                hook_spy(data)
+            end
+
+            local first_path =
+                vim.fn.fnamemodify("./tests/fixtures/edit_hook.lua", ":p")
+            local second_path = vim.fn.fnamemodify(
+                "./tests/fixtures/edit_hook.lua",
+                ":p"
+            ) .. ".second"
+            local session = make_session({
+                ["tc-1"] = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = first_path,
+                    diffs = {
+                        {
+                            path = first_path,
+                            old = { "a" },
+                            new = { "b" },
+                        },
+                        {
+                            path = second_path,
+                            old = { "c" },
+                            new = { "d" },
+                        },
+                    },
+                },
+            })
+
+            SessionManager._on_tool_call_update(
+                session,
+                { tool_call_id = "tc-1", status = "completed" }
+            )
+
+            assert.spy(hook_spy).was.called(2)
+            assert.equal(first_path, hook_spy.calls[1][1].filepath)
+            assert.equal(second_path, hook_spy.calls[2][1].filepath)
+        end)
 
         it(
             "invokes on_file_edit with nil bufnr when file is not loaded",

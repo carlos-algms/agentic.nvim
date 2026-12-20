@@ -570,6 +570,9 @@ function ACPClient:__build_tool_call_message(update)
 
     if type(update.content) == "table" then
         local body_parts = {}
+        --- @type agentic.ui.MessageWriter.ToolCallDiff[]
+        local diffs = {}
+
         for _, content in ipairs(update.content) do
             if content then
                 if
@@ -585,17 +588,22 @@ function ACPClient:__build_tool_call_message(update)
                     local new_string = content.newText
                     local old_string = content.oldText
 
-                    message.diff = {
+                    diffs[#diffs + 1] = {
+                        path = content.path,
                         new = self:safe_split(new_string),
                         old = self:safe_split(old_string),
                         all = false,
                     }
 
-                    if content.path then
+                    if content.path and not message.file_path then
                         message.file_path = content.path
                     end
                 end
             end
+        end
+
+        if #diffs > 0 then
+            message.diffs = diffs
         end
 
         if #body_parts > 0 then
@@ -612,15 +620,17 @@ function ACPClient:__build_tool_call_message(update)
     local raw_input = type(update.rawInput) == "table" and update.rawInput
         or nil
 
-    if not message.diff and update.kind == "edit" and raw_input then
+    if not message.diffs and update.kind == "edit" and raw_input then
         local new_string = raw_input.new_string or raw_input.newString
         local old_string = raw_input.old_string or raw_input.oldString
 
         if new_string then
-            message.diff = {
-                new = self:safe_split(new_string),
-                old = self:safe_split(old_string),
-                all = raw_input.replace_all or false,
+            message.diffs = {
+                {
+                    new = self:safe_split(new_string),
+                    old = self:safe_split(old_string),
+                    all = raw_input.replace_all or false,
+                },
             }
         end
     end
@@ -636,10 +646,18 @@ function ACPClient:__build_tool_call_message(update)
         end
     end
 
+    if message.diffs then
+        for _, diff in ipairs(message.diffs) do
+            if not diff.path then
+                diff.path = message.file_path
+            end
+        end
+    end
+
     -- `read` is skipped: its renderer treats `#body` as a line count.
     if
         not message.body
-        and not message.diff
+        and not message.diffs
         and update.kind ~= "read"
         and raw_input
         and not vim.tbl_isempty(raw_input)

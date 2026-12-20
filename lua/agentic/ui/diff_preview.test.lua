@@ -410,6 +410,53 @@ describe("diff_preview", function()
             end
         )
 
+        it("keeps earlier previews when retire_existing is false", function()
+            local first_path = "/tmp/test_multi_preview_one.lua"
+            local second_path = "/tmp/test_multi_preview_two.lua"
+            --- @type agentic.ui.DiffState
+            local state = {}
+            local first_bufnr =
+                show_existing_diff(first_path, state, "local x = 2")
+
+            fs_stat_stub:returns({ type = "file" })
+            read_stub:invokes(function()
+                return { "local x = 1", "print(x)", "" }, nil
+            end)
+            local winid = vim.api.nvim_get_current_win()
+            DiffPreview.show_diff({
+                file_path = second_path,
+                diff = {
+                    old = { "local x = 1" },
+                    new = { "local x = 3" },
+                },
+                state = state,
+                retire_existing = false,
+                get_winid = function(target)
+                    vim.api.nvim_win_set_buf(winid, target)
+                    return winid
+                end,
+            })
+
+            local second_bufnr = vim.fn.bufnr(second_path)
+            assert.is_not.equal(-1, second_bufnr)
+            assert.equal(
+                tostring(state),
+                vim.b[first_bufnr]._agentic_inline_diff_owner
+            )
+            assert.equal(
+                tostring(state),
+                vim.b[second_bufnr]._agentic_inline_diff_owner
+            )
+            local first_marks = vim.api.nvim_buf_get_extmarks(
+                first_bufnr,
+                HunkNavigation.NS_DIFF,
+                0,
+                -1,
+                {}
+            )
+            assert.is_true(#first_marks > 0)
+        end)
+
         it(
             "does NOT create suggestion buffer when file exists"
                 .. " (Write tool overwrite)",

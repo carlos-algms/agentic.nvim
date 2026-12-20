@@ -57,7 +57,9 @@ describe("agentic.ProviderSwitcher", function()
                 tool_call_id = "tool-1",
                 status = "completed",
                 body = { "result" },
-                diff = { old = { "before" }, new = { "after" } },
+                diffs = {
+                    { old = { "before" }, new = { "after" } },
+                },
                 extmark_id = 41,
                 has_fold = true,
                 permission = {
@@ -327,8 +329,8 @@ describe("agentic.ProviderSwitcher", function()
         local stored_tool_call = target.chat_history.messages[2]
         assert.same({ "result" }, stored_tool_call.body)
         assert.same(
-            { old = { "before" }, new = { "after" } },
-            stored_tool_call.diff
+            { { old = { "before" }, new = { "after" } } },
+            stored_tool_call.diffs
         )
         assert.is_nil(stored_tool_call.extmark_id)
         assert.is_nil(stored_tool_call.has_fold)

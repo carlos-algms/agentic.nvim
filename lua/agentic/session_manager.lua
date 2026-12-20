@@ -397,6 +397,36 @@ function SessionManager:_on_session_update(update, replaying)
     Hooks.invoke("on_session_update", hook_data)
 end
 
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @return string[] paths
+function SessionManager:_tool_call_paths(tracker)
+    --- @type string[]
+    local paths = {}
+    local seen = {}
+    local diffs = tracker.diffs or {}
+
+    for _, diff in ipairs(diffs) do
+        local path = diff.path
+        if type(path) ~= "string" or path == "" then
+            path = tracker.file_path
+        end
+        if type(path) == "string" and path ~= "" and not seen[path] then
+            seen[path] = true
+            paths[#paths + 1] = path
+        end
+    end
+
+    if
+        #paths == 0
+        and type(tracker.file_path) == "string"
+        and tracker.file_path ~= ""
+    then
+        paths[1] = tracker.file_path
+    end
+
+    return paths
+end
+
 --- @param tool_call agentic.ui.MessageWriter.ToolCallBlock
 --- @param replaying boolean|nil
 function SessionManager:_on_tool_call(tool_call, replaying)
@@ -456,10 +486,13 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
         and tracker.kind
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
     then
-        DiffPreview.cleanup_suggestion_buffer(
-            tracker.file_path,
-            self.diff_coordinator.diff_state
-        )
+        local paths = self:_tool_call_paths(tracker)
+        for _, path in ipairs(paths) do
+            DiffPreview.cleanup_suggestion_buffer(
+                path,
+                self.diff_coordinator.diff_state
+            )
+        end
     end
 
     -- Terminal status: clear the inline permission buttons.
@@ -482,26 +515,25 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
 
             -- Skip the hook during restore replay: the provider replays
             -- historical tool calls as "completed" but no write happened now.
-            if
-                not replaying
-                and type(tracker.file_path) == "string"
-                and tracker.file_path ~= ""
-            then
-                local abs_path = FileSystem.to_absolute_path(tracker.file_path)
-                local raw_bufnr = vim.fn.bufnr(abs_path)
-                local is_loaded = raw_bufnr ~= -1
-                    and vim.api.nvim_buf_is_loaded(raw_bufnr)
-                --- @type number|nil
-                local bufnr = is_loaded and raw_bufnr or nil
-                --- @type agentic.UserConfig.FileEditData
-                local hook_data = {
-                    filepath = abs_path,
-                    session_id = self.session_id,
-                    session_key = self.session_key,
-                    tab_page_id = self.widget:get_visible_tab_id(),
-                    bufnr = bufnr,
-                }
-                Hooks.invoke("on_file_edit", hook_data)
+            if not replaying then
+                local paths = self:_tool_call_paths(tracker)
+                for _, path in ipairs(paths) do
+                    local abs_path = FileSystem.to_absolute_path(path)
+                    local raw_bufnr = vim.fn.bufnr(abs_path)
+                    local is_loaded = raw_bufnr ~= -1
+                        and vim.api.nvim_buf_is_loaded(raw_bufnr)
+                    --- @type number|nil
+                    local bufnr = is_loaded and raw_bufnr or nil
+                    --- @type agentic.UserConfig.FileEditData
+                    local hook_data = {
+                        filepath = abs_path,
+                        session_id = self.session_id,
+                        session_key = self.session_key,
+                        tab_page_id = self.widget:get_visible_tab_id(),
+                        bufnr = bufnr,
+                    }
+                    Hooks.invoke("on_file_edit", hook_data)
+                end
             end
         end
     end

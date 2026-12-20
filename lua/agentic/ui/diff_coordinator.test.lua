@@ -66,7 +66,7 @@ describe("agentic.ui.DiffCoordinator", function()
             tool_call_id = "t1",
             kind = "edit",
             file_path = "/tmp/a.lua",
-            diff = { changed_pairs = {} },
+            diffs = { { old = { "old" }, new = { "new" } } },
         } --[[@as any]]
     end
 
@@ -149,12 +149,40 @@ describe("agentic.ui.DiffCoordinator", function()
 
         it("does nothing when the tracker has no diff", function()
             local block = edit_block()
-            block.diff = nil
+            block.diffs = nil
             local c = make_coordinator({ t1 = block })
 
             c:show("t1")
 
             assert.spy(show_diff_stub).was.called(0)
+        end)
+
+        it("shows every diff with its own path", function()
+            show_diff_stub:returns(true)
+            local block = edit_block()
+            block.diffs = {
+                {
+                    path = "/tmp/one.lua",
+                    old = { "one" },
+                    new = { "ONE" },
+                },
+                {
+                    path = "/tmp/two.lua",
+                    old = { "two" },
+                    new = { "TWO" },
+                },
+            }
+            local c = make_coordinator({ t1 = block })
+
+            c:show("t1")
+
+            assert.spy(show_diff_stub).was.called(2)
+            local first = show_diff_stub.calls[1][1]
+            local second = show_diff_stub.calls[2][1]
+            assert.equal("/tmp/one.lua", first.file_path)
+            assert.equal("/tmp/two.lua", second.file_path)
+            assert.equal(true, first.retire_existing)
+            assert.equal(false, second.retire_existing)
         end)
 
         it("does nothing for an unknown tool_call_id", function()
@@ -176,6 +204,35 @@ describe("agentic.ui.DiffCoordinator", function()
             assert.equal("/tmp/a.lua", clear_diff_stub.calls[1][1])
             assert.equal(true, clear_diff_stub.calls[1][2])
             assert.equal(c.diff_state, clear_diff_stub.calls[1][3])
+        end)
+
+        it("clears every unique diff path", function()
+            local block = edit_block()
+            block.file_path = nil
+            block.diffs = {
+                {
+                    path = "/tmp/one.lua",
+                    old = { "one" },
+                    new = { "ONE" },
+                },
+                {
+                    path = "/tmp/two.lua",
+                    old = { "two" },
+                    new = { "TWO" },
+                },
+                {
+                    path = "/tmp/one.lua",
+                    old = { "one" },
+                    new = { "ONE2" },
+                },
+            }
+            local c = make_coordinator({ t1 = block })
+
+            c:clear("t1", false)
+
+            assert.spy(clear_diff_stub).was.called(2)
+            assert.equal("/tmp/one.lua", clear_diff_stub.calls[1][1])
+            assert.equal("/tmp/two.lua", clear_diff_stub.calls[2][1])
         end)
 
         it("clears only its own state", function()
@@ -250,7 +307,12 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
                     tool_call_id = "t1",
                     kind = "edit",
                     file_path = file_path,
-                    diff = { old = { "print(x)" }, new = { "print(x + 1)" } },
+                    diffs = {
+                        {
+                            old = { "print(x)" },
+                            new = { "print(x + 1)" },
+                        },
+                    },
                 },
             },
         }

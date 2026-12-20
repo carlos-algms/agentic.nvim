@@ -125,8 +125,8 @@ clear thinking state first or the next thought extends the wrong extmark.
 
 - `vim.schedule` between mutation and `G0zb`: redraw can run with stale topline.
 - Replacing the whole tool-call range: manual fold dies.
-- Re-rendering tool-call body after `tracker.diff` exists: preview consistency
-  breaks. Once a diff exists, refresh only header/status.
+- Re-rendering tool-call body after `tracker.diffs` is non-empty: preview
+  consistency breaks. Once a diff exists, refresh only header/status.
 - Overwriting status/button rows while permission is pending: buttons disappear
   until the next focus repaint. Use `_render_permission_section`.
 

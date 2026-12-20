@@ -7,6 +7,7 @@ local Logger = require("agentic.utils.logger")
 --- @class agentic.ui.DiffState
 --- @field preview_bufnr? integer
 --- @field preview_winid? integer Window the diff was painted in
+--- @field preview_bufnrs? table<integer, integer> Active preview buffers, bufnr -> winid
 --- @field split_state? table<string, agentic.ui.DiffSplitView.State>
 
 --- Coordinates edit-diff previews for one session.
@@ -43,13 +44,23 @@ function DiffCoordinator:_edit_tracker(tool_call_id)
     if
         not tracker
         or tracker.kind ~= "edit"
-        or tracker.diff == nil
-        or not tracker.file_path
+        or tracker.diffs == nil
+        or #tracker.diffs == 0
     then
         return nil
     end
 
     return tracker
+end
+
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @param diff agentic.ui.MessageWriter.ToolCallDiff
+--- @return string|nil file_path
+function DiffCoordinator:_diff_path(tracker, diff)
+    if type(diff.path) == "string" and diff.path ~= "" then
+        return diff.path
+    end
+    return tracker.file_path
 end
 
 --- @param tool_call_id string
@@ -64,28 +75,40 @@ function DiffCoordinator:show(tool_call_id)
         return
     end
 
-    DiffPreview.show_diff({
-        file_path = tracker.file_path,
-        diff = tracker.diff,
-        state = self.diff_state,
-        tabpage = tabpage,
-        get_winid = function(bufnr)
-            local winid = self._widget:find_first_non_widget_window()
-            if not winid then
-                return self._widget:open_editor_window(bufnr)
-            end
-            local ok, err = pcall(vim.api.nvim_win_set_buf, winid, bufnr)
+    local function get_winid(bufnr)
+        local winid = self._widget:find_first_non_widget_window()
+        if not winid then
+            return self._widget:open_editor_window(bufnr)
+        end
+        local ok, err = pcall(vim.api.nvim_win_set_buf, winid, bufnr)
 
-            if not ok then
-                Logger.notify(
-                    "Failed to set buffer in window: " .. tostring(err),
-                    vim.log.levels.WARN
-                )
-                return nil
+        if not ok then
+            Logger.notify(
+                "Failed to set buffer in window: " .. tostring(err),
+                vim.log.levels.WARN
+            )
+            return nil
+        end
+        return winid
+    end
+
+    local retired_previous = false
+    for _, diff in ipairs(tracker.diffs) do
+        local file_path = self:_diff_path(tracker, diff)
+        if file_path then
+            local shown = DiffPreview.show_diff({
+                file_path = file_path,
+                diff = diff,
+                state = self.diff_state,
+                tabpage = tabpage,
+                get_winid = get_winid,
+                retire_existing = not retired_previous,
+            })
+            if shown then
+                retired_previous = true
             end
-            return winid
-        end,
-    })
+        end
+    end
 end
 
 --- @param tool_call_id string
@@ -96,7 +119,14 @@ function DiffCoordinator:clear(tool_call_id, is_rejection)
         return
     end
 
-    DiffPreview.clear_diff(tracker.file_path, is_rejection, self.diff_state)
+    local cleared = {}
+    for _, diff in ipairs(tracker.diffs) do
+        local file_path = self:_diff_path(tracker, diff)
+        if file_path and not cleared[file_path] then
+            cleared[file_path] = true
+            DiffPreview.clear_diff(file_path, is_rejection, self.diff_state)
+        end
+    end
 end
 
 return DiffCoordinator
