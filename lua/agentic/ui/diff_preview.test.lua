@@ -1774,10 +1774,40 @@ describe("diff_preview owner isolation", function()
 
         assert.is_true(DiffPreview.has_target_content(path, state))
 
-        show_new(path, state, "")
+        show_new(path, state, "", nil, "tc-old")
 
-        assert.is_false(DiffPreview.has_target_content(path, state))
+        assert.is_false(DiffPreview.has_target_content(path, state, "tc-old"))
+        assert.is_true(DiffPreview.has_target_content(path, state, "tc-new"))
     end)
+
+    it(
+        "ignores another call's empty split when classifying empty replacement",
+        function()
+            local path = vim.fn.tempname() .. ".lua"
+            local split_bufnr = vim.api.nvim_create_buf(false, true)
+            vim.api.nvim_buf_set_lines(split_bufnr, 0, -1, false, { "" })
+            --- @type agentic.ui.DiffState
+            local state = {
+                split_state = {
+                    [FileSystem.to_absolute_path(path)] = {
+                        tool_call_id = "tc-old",
+                        file_path = path,
+                        original_winid = 0,
+                        original_bufnr = split_bufnr,
+                        new_winid = 0,
+                        new_bufnr = split_bufnr,
+                    },
+                },
+            }
+
+            assert.is_false(
+                DiffPreview.has_target_content(path, state, "tc-old")
+            )
+            assert.is_true(
+                DiffPreview.has_target_content(path, state, "tc-new")
+            )
+        end
+    )
 
     it("renders an empty composed suggestion as read-only", function()
         local path = vim.fn.tempname() .. ".lua"

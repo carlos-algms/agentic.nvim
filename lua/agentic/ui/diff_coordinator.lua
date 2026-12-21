@@ -1,5 +1,6 @@
 local Config = require("agentic.config")
 local DiffPreview = require("agentic.ui.diff_preview")
+local FileSystem = require("agentic.utils.file_system")
 local Logger = require("agentic.utils.logger")
 local ToolCallDiff = require("agentic.ui.tool_call_diff")
 
@@ -104,7 +105,11 @@ function DiffCoordinator:show(tool_call_id)
             and ToolCallDiff.is_empty_lines(new_lines)
         if
             not empty_replacement
-            or DiffPreview.has_target_content(file_path, self.diff_state)
+            or DiffPreview.has_target_content(
+                file_path,
+                self.diff_state,
+                tool_call_id
+            )
         then
             local ok, shown, retired = pcall(DiffPreview.show_diff, {
                 file_path = file_path,
@@ -159,7 +164,12 @@ function DiffCoordinator:clear(tool_call_id, is_rejection)
     end
     local active_owner = self.diff_state.preview_tool_call_id
     if active_owner ~= nil and active_owner ~= tool_call_id then
-        return
+        local abs_path = FileSystem.to_absolute_path(file_path)
+        local split = self.diff_state.split_state
+            and self.diff_state.split_state[abs_path]
+        if not split or split.tool_call_id ~= tool_call_id then
+            return
+        end
     end
     DiffPreview.clear_diff(
         file_path,

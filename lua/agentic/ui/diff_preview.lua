@@ -811,17 +811,29 @@ end
 --- Used to classify empty replacements as deletions instead of no-ops.
 --- @param file_path string
 --- @param state agentic.ui.DiffState|nil
+--- @param tool_call_id string|nil Tool call that must own the preview
 --- @return boolean has_content
-function M.has_target_content(file_path, state)
+function M.has_target_content(file_path, state, tool_call_id)
     local abs_path = FileSystem.to_absolute_path(file_path)
     if state then
         local split = state.split_state and state.split_state[abs_path]
-        if split and vim.api.nvim_buf_is_valid(split.new_bufnr) then
+        if
+            split
+            and vim.api.nvim_buf_is_valid(split.new_bufnr)
+            and (tool_call_id == nil or split.tool_call_id == tool_call_id)
+        then
             local lines =
                 vim.api.nvim_buf_get_lines(split.new_bufnr, 0, -1, false)
             return not ToolCallDiff.is_empty_lines(lines)
         end
-        if state.preview_bufnr and state.preview_path == abs_path then
+        if
+            state.preview_bufnr
+            and state.preview_path == abs_path
+            and (
+                tool_call_id == nil
+                or state.preview_tool_call_id == tool_call_id
+            )
+        then
             if state.preview_lines then
                 return not ToolCallDiff.is_empty_lines(state.preview_lines)
             end
@@ -836,7 +848,14 @@ function M.has_target_content(file_path, state)
             end
         end
         local suggestion_bufnr = find_suggestion_buffer(file_path, state)
-        if suggestion_bufnr ~= -1 then
+        if
+            suggestion_bufnr ~= -1
+            and (
+                tool_call_id == nil
+                or vim.b[suggestion_bufnr]._agentic_suggestion_tool_call_id
+                    == tool_call_id
+            )
+        then
             local lines =
                 vim.api.nvim_buf_get_lines(suggestion_bufnr, 0, -1, false)
             return not ToolCallDiff.is_empty_lines(lines)

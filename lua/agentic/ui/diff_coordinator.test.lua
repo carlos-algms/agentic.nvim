@@ -777,6 +777,48 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         assert.is_nil(coordinator.diff_state.split_state)
     end)
 
+    it("clears a split while another call owns an inline suggestion", function()
+        Config.diff_preview.layout = "split"
+        vim.fn.writefile(FILE_LINES, file_path)
+        widget:show({ focus_prompt = false })
+        local suggestion_path = vim.fn.tempname() .. ".lua"
+        extra_files[#extra_files + 1] = suggestion_path
+        message_writer.tool_call_blocks.t1.diffs = {
+            { old = { "print(x)" }, new = { "print(x + 1)" } },
+        }
+        message_writer.tool_call_blocks.t2 = {
+            tool_call_id = "t2",
+            kind = "edit",
+            file_path = suggestion_path,
+            diffs = { { old = {}, new = { "hello" } } },
+        }
+
+        coordinator:show("t1")
+        local abs_path = FileSystem.to_absolute_path(file_path)
+        assert.is_not_nil(
+            coordinator.diff_state.split_state
+                and coordinator.diff_state.split_state[abs_path]
+        )
+
+        coordinator:show("t2")
+        local suggestion_bufnr = coordinator.diff_state.preview_bufnr
+        assert.is_not_nil(suggestion_bufnr)
+        assert.equal("t2", coordinator.diff_state.preview_tool_call_id)
+
+        coordinator:clear("t1", false)
+
+        assert.is_nil(
+            coordinator.diff_state.split_state
+                and coordinator.diff_state.split_state[abs_path]
+        )
+        assert.equal(suggestion_bufnr, coordinator.diff_state.preview_bufnr)
+        assert.equal("t2", coordinator.diff_state.preview_tool_call_id)
+        assert.is_true(
+            suggestion_bufnr ~= nil
+                and vim.api.nvim_buf_is_valid(suggestion_bufnr)
+        )
+    end)
+
     it("previews only the first file's diffs in split layout", function()
         Config.diff_preview.layout = "split"
         local second_path = vim.fn.tempname() .. ".lua"

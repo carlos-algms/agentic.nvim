@@ -47,8 +47,12 @@ Chat-buffer content, tool-call blocks, permissions: skill
   after rendered diffs are emptied. Clear and terminal cleanup use only that
   recorded path, never a tracker fallback. Completion cleans and failure
   discards only a suggestion whose path that call displayed and that still
-  belongs to that tool call. Clear skips when another tool call owns the active
-  inline preview, split entry, or persisted suggestion buffer. A pending
+  belongs to that tool call. Clear checks ownership on the resource being
+  cleared: a matching split clears even when another call owns an unrelated
+  inline preview, and clearing skips a successor inline preview, split entry,
+  or persisted suggestion buffer. Empty-replacement classification uses preview
+  content only from the owning tool call; otherwise it checks the original
+  target. A pending
   duplicate permission request is ignored before block, history, or
   latest-metadata updates and cancelled without showing a preview or refreshing
   rendered chat diffs. Preview ownership is per session state: a second session
@@ -66,6 +70,7 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/session_manager.test.lua::"does not discard a suggestion for a failed call with no display"`,
   `lua/agentic/session_manager.test.lua::"keeps an accepted successor suggestion when an earlier call fails"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"keeps a successor split when an earlier call clears"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"clears a split while another call owns an inline suggestion"`,
   `lua/agentic/ui/diff_preview.test.lua::"skips a second inline owner for an existing-file buffer"`,
   `lua/agentic/ui/diff_preview.test.lua::"cleans only the owning session's same-path suggestion"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps a successor suggestion after an earlier call cleans up"`,
@@ -91,6 +96,7 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_coordinator.test.lua::"continues same-file composition after an intermediate retirement in split layout"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps a suggestion on another path spelling without a window"`,
   `lua/agentic/ui/diff_preview.test.lua::"classifies suggestion content for empty replacement"`,
+  `lua/agentic/ui/diff_preview.test.lua::"ignores another call's empty split when classifying empty replacement"`,
   `lua/agentic/ui/diff_preview.test.lua::"does not compose a successor diff against an unapproved suggestion"`,
   `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps a trailing blank line in a composed inline preview"`,

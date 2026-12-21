@@ -1734,6 +1734,7 @@ describe("agentic.SessionManager", function()
                         tool_call_id = tool_call_id,
                         get_winid = function(bufnr)
                             suggestion_bufnr = bufnr
+                            created_buffers[#created_buffers + 1] = bufnr
                             vim.api.nvim_win_set_buf(current_winid, bufnr)
                             return current_winid
                         end,
@@ -1761,13 +1762,9 @@ describe("agentic.SessionManager", function()
                         )
                     or {}
 
-                pcall(vim.api.nvim_win_set_buf, current_winid, original_bufnr)
+                vim.api.nvim_win_set_buf(current_winid, original_bufnr)
                 if still_valid then
-                    pcall(
-                        vim.api.nvim_buf_delete,
-                        suggestion_bufnr,
-                        { force = true }
-                    )
+                    vim.api.nvim_buf_delete(suggestion_bufnr, { force = true })
                 end
 
                 assert.is_true(still_valid)
