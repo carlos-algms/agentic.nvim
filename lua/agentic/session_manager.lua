@@ -585,7 +585,25 @@ function SessionManager:_on_tool_call_update(
                             tab_page_id = self.widget:get_visible_tab_id(),
                             bufnr = bufnr,
                         }
-                        Hooks.invoke("on_file_edit", hook_data)
+                        Hooks.invoke("on_file_edit", function()
+                            local live_bufnr = hook_data.bufnr
+                            if live_bufnr ~= nil then
+                                local is_bound = false
+                                if vim.api.nvim_buf_is_valid(live_bufnr) then
+                                    local name =
+                                        vim.api.nvim_buf_get_name(live_bufnr)
+                                    is_bound = vim.api.nvim_buf_is_loaded(
+                                        live_bufnr
+                                    ) and name ~= "" and FileSystem.to_absolute_path(
+                                        name
+                                    ) == abs_path
+                                end
+                                if not is_bound then
+                                    hook_data.bufnr = nil
+                                end
+                            end
+                            return hook_data
+                        end)
                     end
                 end
             end

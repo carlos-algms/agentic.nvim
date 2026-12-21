@@ -2558,6 +2558,90 @@ describe("agentic.SessionManager", function()
             assert.is_nil(data.bufnr)
         end)
 
+        it("passes nil bufnr when the captured buffer is renamed", function()
+            local rename_hook_spy = spy.new(function() end)
+            Config.hooks = Config.hooks or {}
+            Config.hooks.on_file_edit = function(data)
+                rename_hook_spy(data)
+            end
+            local path = vim.fn.fnamemodify(
+                "./tests/fixtures/hook-rename-"
+                    .. tostring(vim.loop.hrtime())
+                    .. ".lua",
+                ":p"
+            )
+            local queued = {}
+            schedule_stub:invokes(function(fn)
+                queued[#queued + 1] = fn
+            end)
+            local buffer = vim.api.nvim_create_buf(false, true)
+            created_buffers[#created_buffers + 1] = buffer
+            vim.api.nvim_buf_set_name(buffer, path)
+            local hook_session = make_hook_session({
+                tool_call_id = "tc-1",
+                kind = "edit",
+                status = "in_progress",
+                file_path = path,
+                latest_paths = { path },
+            })
+
+            SessionManager._on_tool_call_update(hook_session, {
+                tool_call_id = "tc-1",
+                status = "completed",
+            })
+            vim.api.nvim_buf_set_name(buffer, path .. ".renamed")
+            for _, fn in ipairs(queued) do
+                fn()
+            end
+
+            assert.spy(rename_hook_spy).was.called(1)
+            local data = rename_hook_spy.calls[1][1]
+            assert.equal(path, data.filepath)
+            assert.is_nil(data.bufnr)
+        end)
+
+        it("passes nil bufnr when the captured buffer is unloaded", function()
+            local unload_hook_spy = spy.new(function() end)
+            Config.hooks = Config.hooks or {}
+            Config.hooks.on_file_edit = function(data)
+                unload_hook_spy(data)
+            end
+            local path = vim.fn.fnamemodify(
+                "./tests/fixtures/hook-unload-"
+                    .. tostring(vim.loop.hrtime())
+                    .. ".lua",
+                ":p"
+            )
+            local queued = {}
+            schedule_stub:invokes(function(fn)
+                queued[#queued + 1] = fn
+            end)
+            local buffer = vim.api.nvim_create_buf(false, true)
+            created_buffers[#created_buffers + 1] = buffer
+            vim.api.nvim_buf_set_name(buffer, path)
+            local hook_session = make_hook_session({
+                tool_call_id = "tc-1",
+                kind = "edit",
+                status = "in_progress",
+                file_path = path,
+                latest_paths = { path },
+            })
+
+            SessionManager._on_tool_call_update(hook_session, {
+                tool_call_id = "tc-1",
+                status = "completed",
+            })
+            vim.api.nvim_buf_delete(buffer, { force = true })
+            for _, fn in ipairs(queued) do
+                fn()
+            end
+
+            assert.spy(unload_hook_spy).was.called(1)
+            local data = unload_hook_spy.calls[1][1]
+            assert.equal(path, data.filepath)
+            assert.is_nil(data.bufnr)
+        end)
+
         it("classifies rejection by option kind, not option id", function()
             session._start_spinner = function() end
             local cases = {
