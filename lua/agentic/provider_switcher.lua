@@ -48,7 +48,6 @@ local function copy_transcript(messages)
             message.latest_file_path = nil
             message.latest_paths = nil
             message.file_paths = nil
-            message.raw_file_path = nil
         end
     end
 

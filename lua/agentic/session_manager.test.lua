@@ -1206,7 +1206,7 @@ describe("agentic.SessionManager", function()
             end
         end)
 
-        it("cleans up only its coordinator-owned suggestion", function()
+        it("cleans up its suggestion buffer on completion", function()
             local session = make_session({
                 ["tc-1"] = {
                     kind = "edit",
@@ -1220,9 +1220,37 @@ describe("agentic.SessionManager", function()
                 { tool_call_id = "tc-1", status = "completed" }
             )
 
-            assert
-                .spy(cleanup_suggestion_buffer_stub).was
-                .called_with("/tmp/owned.lua", session.diff_coordinator.diff_state, "tc-1")
+            assert.spy(cleanup_suggestion_buffer_stub).was.called(1)
+            assert.equal(
+                "/tmp/owned.lua",
+                cleanup_suggestion_buffer_stub.calls[1][1]
+            )
+            assert.equal(
+                session.diff_coordinator.diff_state,
+                cleanup_suggestion_buffer_stub.calls[1][2]
+            )
+        end)
+
+        it("discards the suggestion buffer on failure", function()
+            local session = make_session({
+                ["tc-1"] = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = "/tmp/failed.lua",
+                },
+            })
+
+            SessionManager._on_tool_call_update(
+                session,
+                { tool_call_id = "tc-1", status = "failed" }
+            )
+
+            assert.spy(discard_suggestion_buffer_stub).was.called(1)
+            assert.equal(
+                "/tmp/failed.lua",
+                discard_suggestion_buffer_stub.calls[1][1]
+            )
+            assert.spy(cleanup_suggestion_buffer_stub).was.called(0)
         end)
 
         it("cleans only the first diff's suggestion buffer", function()
@@ -1256,7 +1284,6 @@ describe("agentic.SessionManager", function()
                 "/tmp/first.lua",
                 cleanup_suggestion_buffer_stub.calls[1][1]
             )
-            assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
         end)
 
         it(
@@ -1320,186 +1347,6 @@ describe("agentic.SessionManager", function()
                         captured_opts.refresh_diff_scope
                     )
                 end
-                assert.is_nil(session._pre_update_snapshots)
-            end
-        )
-
-        it("cleans accepted suggestion path after retargeting", function()
-            local session = make_session({
-                ["tc-1"] = {
-                    kind = "edit",
-                    status = "in_progress",
-                    file_path = "/tmp/rendered.lua",
-                    latest_file_path = "/tmp/retarget.lua",
-                    diffs = {
-                        {
-                            path = "/tmp/rendered.lua",
-                            old = { "a" },
-                            new = { "b" },
-                        },
-                    },
-                },
-            })
-            session.diff_coordinator.get_accepted_paths = function(_, id)
-                if id == "tc-1" then
-                    return { "/tmp/accepted.lua" }
-                end
-                return {}
-            end
-            local forget_spy = spy.new(function() end)
-            session.diff_coordinator.forget_accepted_paths = forget_spy
-
-            SessionManager._on_tool_call_update(
-                session,
-                { tool_call_id = "tc-1", status = "completed" }
-            )
-
-            assert.spy(cleanup_suggestion_buffer_stub).was.called(1)
-            assert.equal(
-                "/tmp/accepted.lua",
-                cleanup_suggestion_buffer_stub.calls[1][1]
-            )
-            assert.spy(forget_spy).was.called(1)
-            assert.equal("tc-1", forget_spy.calls[1][2])
-        end)
-
-        for _, case in ipairs({
-            {
-                name = "discards all accepted and displayed suggestion paths on failure",
-                status = "failed",
-                cleanup = false,
-            },
-            {
-                name = "cleans all accepted and displayed suggestion paths",
-                status = "completed",
-                cleanup = true,
-            },
-        }) do
-            it(case.name, function()
-                local session = make_session({
-                    ["tc-1"] = {
-                        kind = "edit",
-                        status = "in_progress",
-                        file_path = "/tmp/rendered.lua",
-                        latest_file_path = "/tmp/retarget.lua",
-                        diffs = {
-                            {
-                                path = "/tmp/rendered.lua",
-                                old = { "a" },
-                                new = { "b" },
-                            },
-                        },
-                    },
-                })
-                session.diff_coordinator.get_accepted_paths = function(_, id)
-                    if id == "tc-1" then
-                        return { "/tmp/accepted-a.lua", "/tmp/accepted-b.lua" }
-                    end
-                    return {}
-                end
-                session.diff_coordinator.get_displayed_path = function(_, id)
-                    if id == "tc-1" then
-                        return "/tmp/displayed.lua"
-                    end
-                    return nil
-                end
-                local forget_spy = spy.new(function() end)
-                session.diff_coordinator.forget_accepted_paths = forget_spy
-
-                SessionManager._on_tool_call_update(
-                    session,
-                    { tool_call_id = "tc-1", status = case.status }
-                )
-
-                if case.cleanup then
-                    assert.spy(discard_suggestion_buffer_stub).was.called(0)
-                else
-                    assert.spy(cleanup_suggestion_buffer_stub).was.called(0)
-                end
-                local expected_stub = case.cleanup
-                        and cleanup_suggestion_buffer_stub
-                    or discard_suggestion_buffer_stub
-                assert.spy(expected_stub).was.called(3)
-                assert.equal("/tmp/accepted-a.lua", expected_stub.calls[1][1])
-                assert.equal("/tmp/accepted-b.lua", expected_stub.calls[2][1])
-                assert.equal("/tmp/displayed.lua", expected_stub.calls[3][1])
-                assert.spy(forget_spy).was.called(1)
-                assert.equal("tc-1", forget_spy.calls[1][2])
-            end)
-        end
-
-        it("deduplicates accepted and displayed cleanup paths", function()
-            local session = make_session({
-                ["tc-1"] = {
-                    kind = "edit",
-                    status = "in_progress",
-                    file_path = "/tmp/rendered.lua",
-                },
-            })
-            session.diff_coordinator.get_accepted_paths = function(_, id)
-                if id == "tc-1" then
-                    return { "/tmp/same.lua" }
-                end
-                return {}
-            end
-            session.diff_coordinator.get_displayed_path = function(_, id)
-                if id == "tc-1" then
-                    return "/tmp/same.lua"
-                end
-                return nil
-            end
-            session.diff_coordinator.forget_accepted_paths = function() end
-
-            SessionManager._on_tool_call_update(
-                session,
-                { tool_call_id = "tc-1", status = "completed" }
-            )
-
-            assert.spy(cleanup_suggestion_buffer_stub).was.called(1)
-            assert.equal(
-                "/tmp/same.lua",
-                cleanup_suggestion_buffer_stub.calls[1][1]
-            )
-            assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
-        end)
-
-        it(
-            "cleans latest suggestion path after retargeting without a displayed preview",
-            function()
-                local session = make_session({
-                    ["tc-1"] = {
-                        kind = "edit",
-                        status = "in_progress",
-                        file_path = "/tmp/rendered.lua",
-                        diffs = {
-                            {
-                                path = "/tmp/rendered.lua",
-                                old = { "a" },
-                                new = { "b" },
-                            },
-                        },
-                        latest_file_path = "/tmp/latest-file.lua",
-                        latest_diffs = {
-                            {
-                                path = "/tmp/latest-diff.lua",
-                                old = { "a" },
-                                new = { "b" },
-                            },
-                        },
-                    },
-                })
-
-                SessionManager._on_tool_call_update(
-                    session,
-                    { tool_call_id = "tc-1", status = "completed" }
-                )
-
-                assert.spy(cleanup_suggestion_buffer_stub).was.called(1)
-                assert.equal(
-                    "/tmp/latest-file.lua",
-                    cleanup_suggestion_buffer_stub.calls[1][1]
-                )
-                assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
             end
         )
 
@@ -1567,7 +1414,6 @@ describe("agentic.SessionManager", function()
                 "/tmp/displayed.lua",
                 cleanup_suggestion_buffer_stub.calls[1][1]
             )
-            assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
         end)
 
         it("keeps the diff preview for in-progress updates", function()
@@ -2602,261 +2448,6 @@ describe("agentic.SessionManager", function()
             return hook_session --[[@as agentic.SessionManager]]
         end
 
-        --- @param tracker agentic.ui.MessageWriter.ToolCallBlock
-        --- @param overrides table|nil
-        --- @return agentic.SessionManager
-        local function make_duplicate_session(tracker, overrides)
-            local duplicate_session = {
-                widget = {
-                    get_visible_tab_id = function()
-                        return 42
-                    end,
-                },
-                message_writer = {
-                    update_tool_call_block = function() end,
-                    tool_call_blocks = { [tracker.tool_call_id] = tracker },
-                },
-                permission_manager = {
-                    pending = { [tracker.tool_call_id] = true },
-                    has_pending = function()
-                        return false
-                    end,
-                    has_pending_request = function(_, tool_call_id)
-                        return tool_call_id == tracker.tool_call_id
-                    end,
-                },
-                status_animation = {
-                    start = function() end,
-                    stop = function() end,
-                },
-                is_generating = true,
-                _start_spinner = SessionManager._start_spinner,
-                diff_coordinator = {
-                    show = function() end,
-                    clear = function() end,
-                    diff_state = {},
-                },
-                _on_tool_call = function() end,
-                _on_tool_call_update = SessionManager._on_tool_call_update,
-                _build_handlers = SessionManager._build_handlers,
-                chat_history = {
-                    update_tool_call = function() end,
-                    add_message = function() end,
-                },
-                _pre_update_snapshots = {},
-            }
-            for key, value in pairs(overrides or {}) do
-                duplicate_session[key] = value
-            end
-            return duplicate_session --[[@as agentic.SessionManager]]
-        end
-
-        it(
-            "rejects duplicate permission requests without touching the preview",
-            function()
-                local show_spy = spy.new(function() end)
-                local callback_spy = spy.new(function() end)
-                local duplicate_hook_spy = spy.new(function() end)
-                Config.hooks.on_request_permission = function(data)
-                    duplicate_hook_spy(data)
-                end
-                session.permission_manager.has_pending_request = function(
-                    _self,
-                    tool_call_id
-                )
-                    return tool_call_id == "tc-dup"
-                end
-                session.diff_coordinator.show = show_spy
-                local handlers = session:_build_handlers()
-
-                handlers.on_request_permission({
-                    toolCall = { toolCallId = "tc-dup" },
-                    options = {},
-                }, callback_spy)
-
-                assert.spy(duplicate_hook_spy).was.called(0)
-                assert.spy(show_spy).was.called(0)
-                assert.spy(callback_spy).was.called(1)
-                assert.is_nil(callback_spy.calls[1][1])
-            end
-        )
-
-        it(
-            "restores provider state when rejecting duplicate permission metadata",
-            function()
-                local original_diffs = {
-                    { path = "/tmp/a.lua", old = { "a" }, new = { "b" } },
-                }
-                local duplicate_diffs = {
-                    { path = "/tmp/b.lua", old = { "x" }, new = { "y" } },
-                }
-                local tracker = {
-                    tool_call_id = "tc-1",
-                    kind = "edit",
-                    status = "in_progress",
-                    file_path = "/tmp/a.lua",
-                    raw_file_path = "/tmp/a-raw.lua",
-                    diffs = original_diffs,
-                    latest_file_path = "/tmp/a.lua",
-                    latest_diffs = original_diffs,
-                    latest_paths = { "/tmp/a.lua" },
-                    file_paths = { "/tmp/a.lua" },
-                }
-                local history_messages = {
-                    {
-                        type = "tool_call",
-                        tool_call_id = "tc-1",
-                        file_path = "/tmp/a.lua",
-                        raw_file_path = "/tmp/a-raw.lua",
-                        diffs = original_diffs,
-                    },
-                }
-                local duplicate_session = make_duplicate_session(tracker, {
-                    session_id = "session-1",
-                    session_key = 3,
-                    message_writer = {
-                        update_tool_call_block = function(_self, update)
-                            if update.file_paths then
-                                tracker.file_paths = update.file_paths
-                            end
-                            if update.file_path then
-                                tracker.file_path = update.file_path
-                                tracker.latest_file_path = update.file_path
-                            end
-                            if update.raw_file_path then
-                                tracker.raw_file_path = update.raw_file_path
-                            end
-                            if update.latest_paths then
-                                tracker.latest_paths = update.latest_paths
-                            end
-                            if update.diffs then
-                                tracker.diffs = update.diffs
-                                tracker.latest_diffs = update.diffs
-                            end
-                        end,
-                        tool_call_blocks = { ["tc-1"] = tracker },
-                    },
-                    chat_history = {
-                        messages = history_messages,
-                        update_tool_call = function(_, tool_call_id, update)
-                            for i, message in ipairs(history_messages) do
-                                if
-                                    message.type == "tool_call"
-                                    and message.tool_call_id == tool_call_id
-                                then
-                                    history_messages[i] = vim.tbl_deep_extend(
-                                        "force",
-                                        message,
-                                        update
-                                    )
-                                    return
-                                end
-                            end
-                        end,
-                        replace_tool_call = function(_, tool_call_id, message)
-                            for i, existing in ipairs(history_messages) do
-                                if
-                                    existing.type == "tool_call"
-                                    and existing.tool_call_id
-                                        == tool_call_id
-                                then
-                                    history_messages[i] = message
-                                    return
-                                end
-                            end
-                        end,
-                        add_message = function() end,
-                    },
-                })
-
-                local handlers = duplicate_session:_build_handlers()
-                local duplicate_update = {
-                    tool_call_id = "tc-1",
-                    status = "in_progress",
-                    file_path = "/tmp/b.lua",
-                    raw_file_path = "/tmp/b-raw.lua",
-                    file_paths = { "/tmp/a.lua", "/tmp/b.lua" },
-                    latest_paths = { "/tmp/a.lua", "/tmp/b.lua" },
-                    diffs = duplicate_diffs,
-                }
-                handlers.on_tool_call_update(duplicate_update)
-                handlers.on_tool_call_update(duplicate_update, true)
-                handlers.on_request_permission({
-                    toolCall = { toolCallId = "tc-1" },
-                    options = {},
-                }, function() end)
-
-                assert.same({ "/tmp/a.lua" }, tracker.latest_paths)
-                assert.same({ "/tmp/a.lua" }, tracker.file_paths)
-                assert.equal("/tmp/a.lua", tracker.file_path)
-                assert.equal("/tmp/a.lua", tracker.latest_file_path)
-                assert.same(original_diffs, tracker.diffs)
-                assert.same(original_diffs, tracker.latest_diffs)
-                assert.equal("/tmp/a-raw.lua", tracker.raw_file_path)
-                assert.equal("/tmp/a.lua", history_messages[1].file_path)
-                assert.equal(
-                    "/tmp/a-raw.lua",
-                    history_messages[1].raw_file_path
-                )
-                assert.same(original_diffs, history_messages[1].diffs)
-                assert.is_nil(duplicate_session._pre_update_snapshots["tc-1"])
-            end
-        )
-
-        it("skips duplicate permission updates before rendering", function()
-            local update_spy = spy.new(function() end)
-            local history_spy = spy.new(function() end)
-            local original_diffs = {
-                { path = "/tmp/a.lua", old = { "a" }, new = { "b" } },
-            }
-            local tracker = {
-                tool_call_id = "tc-1",
-                kind = "edit",
-                status = "in_progress",
-                file_path = "/tmp/a.lua",
-                diffs = original_diffs,
-                latest_file_path = "/tmp/a.lua",
-                latest_diffs = original_diffs,
-                latest_paths = { "/tmp/a.lua" },
-                file_paths = { "/tmp/a.lua" },
-            }
-            local duplicate_session = make_duplicate_session(tracker, {
-                message_writer = {
-                    update_tool_call_block = update_spy,
-                    tool_call_blocks = { ["tc-1"] = tracker },
-                },
-                chat_history = {
-                    update_tool_call = history_spy,
-                    add_message = function() end,
-                },
-                permission_manager = {
-                    has_pending = function()
-                        return false
-                    end,
-                    has_pending_request = function()
-                        return true
-                    end,
-                },
-                diff_coordinator = { clear = function() end },
-            })
-
-            SessionManager._on_tool_call_update(duplicate_session, {
-                tool_call_id = "tc-1",
-                status = "in_progress",
-                file_path = "/tmp/b.lua",
-                diffs = {
-                    { path = "/tmp/b.lua", old = { "x" }, new = { "y" } },
-                },
-            }, false, true)
-
-            assert.spy(update_spy).was.called(0)
-            assert.spy(history_spy).was.called(0)
-            assert.equal("/tmp/a.lua", tracker.file_path)
-            assert.same(original_diffs, tracker.diffs)
-            assert.same(original_diffs, tracker.latest_diffs)
-            assert.same({}, duplicate_session._pre_update_snapshots)
-        end)
-
         it("captures session identity before the queued hook runs", function()
             local capture_spy = spy.new(function() end)
             Config.hooks = Config.hooks or {}
@@ -2899,50 +2490,6 @@ describe("agentic.SessionManager", function()
             assert.equal("session-before", data.session_id)
             assert.equal(3, data.session_key)
             assert.equal(42, data.tab_page_id)
-        end)
-
-        it("revalidates hook buffer binding when the callback runs", function()
-            local revalidate_spy = spy.new(function() end)
-            Config.hooks = Config.hooks or {}
-            Config.hooks.on_file_edit = function(data)
-                revalidate_spy(data)
-            end
-            local first_path = "/tmp/agentic-hook-first-"
-                .. tostring(vim.loop.hrtime())
-                .. ".lua"
-            local second_path = "/tmp/agentic-hook-second-"
-                .. tostring(vim.loop.hrtime())
-                .. ".lua"
-            local buffer = vim.api.nvim_create_buf(false, true)
-            created_buffers[#created_buffers + 1] = buffer
-            vim.api.nvim_buf_set_name(buffer, second_path)
-            local queued = {}
-            schedule_stub:invokes(function(fn)
-                queued[#queued + 1] = fn
-            end)
-            local hook_session = make_hook_session({
-                tool_call_id = "tc-1",
-                kind = "edit",
-                status = "in_progress",
-                file_path = first_path,
-                latest_paths = { first_path, second_path },
-            })
-
-            SessionManager._on_tool_call_update(hook_session, {
-                tool_call_id = "tc-1",
-                status = "completed",
-            })
-            assert.spy(revalidate_spy).was.called(0)
-            vim.api.nvim_buf_set_name(buffer, second_path .. ".renamed")
-            for _, fn in ipairs(queued) do
-                fn()
-            end
-
-            assert.spy(revalidate_spy).was.called(2)
-            assert.equal(first_path, revalidate_spy.calls[1][1].filepath)
-            assert.is_nil(revalidate_spy.calls[1][1].bufnr)
-            assert.equal(second_path, revalidate_spy.calls[2][1].filepath)
-            assert.is_nil(revalidate_spy.calls[2][1].bufnr)
         end)
 
         it("does not resolve a buffer loaded after completion", function()

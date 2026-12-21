@@ -2439,7 +2439,6 @@ describe("ACPClient", function()
             assert.same({ "old" }, message.diffs[1].old)
             assert.same({ "new" }, message.diffs[1].new)
             assert.equal("/tmp/raw.lua", message.file_path)
-            assert.equal("/tmp/raw.lua", message.raw_file_path)
             assert.equal(
                 "/tmp/raw.lua",
                 ToolCallDiff.resolve_path(message.diffs[1], message)
@@ -2591,7 +2590,7 @@ describe("ACPClient", function()
             )
         end)
 
-        it("keeps rawInput target independent of locations", function()
+        it("keeps rawInput file_path and location paths", function()
             local client = create_ready_client()
 
             ---@diagnostic disable: invisible, assign-type-mismatch
@@ -2603,62 +2602,31 @@ describe("ACPClient", function()
             })
             ---@diagnostic enable: invisible, assign-type-mismatch
 
-            assert.equal("/tmp/raw.lua", message.raw_file_path)
             assert.equal("/tmp/raw.lua", message.file_path)
             assert.same({ "/tmp/location.lua" }, message.file_paths)
         end)
 
-        it(
-            "keeps rawInput target when explicit diffs target the same path",
-            function()
-                local client = create_ready_client()
+        it("keeps explicit diff path over rawInput file_path", function()
+            local client = create_ready_client()
 
-                ---@diagnostic disable: invisible, assign-type-mismatch
-                local message = client:__build_tool_call_message({
-                    toolCallId = "tc-x",
-                    kind = "edit",
-                    rawInput = { file_path = "/tmp/raw.lua" },
-                    content = {
-                        {
-                            type = "diff",
-                            path = "/tmp/raw.lua",
-                            oldText = "a",
-                            newText = "b",
-                        },
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                rawInput = { file_path = "/tmp/raw.lua" },
+                content = {
+                    {
+                        type = "diff",
+                        path = "/tmp/explicit.lua",
+                        oldText = "a",
+                        newText = "b",
                     },
-                })
-                ---@diagnostic enable: invisible, assign-type-mismatch
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
 
-                assert.equal("/tmp/raw.lua", message.file_path)
-                assert.equal("/tmp/raw.lua", message.raw_file_path)
-            end
-        )
-
-        it(
-            "drops rawInput target when explicit diffs target another path",
-            function()
-                local client = create_ready_client()
-
-                ---@diagnostic disable: invisible, assign-type-mismatch
-                local message = client:__build_tool_call_message({
-                    toolCallId = "tc-x",
-                    kind = "edit",
-                    rawInput = { file_path = "/tmp/raw.lua" },
-                    content = {
-                        {
-                            type = "diff",
-                            path = "/tmp/explicit.lua",
-                            oldText = "a",
-                            newText = "b",
-                        },
-                    },
-                })
-                ---@diagnostic enable: invisible, assign-type-mismatch
-
-                assert.equal("/tmp/explicit.lua", message.file_path)
-                assert.is_nil(message.raw_file_path)
-            end
-        )
+            assert.equal("/tmp/explicit.lua", message.file_path)
+        end)
 
         it(
             "emits empty location paths when locations is explicitly empty",

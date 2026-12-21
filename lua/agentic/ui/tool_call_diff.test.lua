@@ -459,35 +459,4 @@ describe("tool_call_diff", function()
             assert.same({ "/tmp/dup.lua", "/tmp/fallback.lua" }, paths)
         end)
     end)
-
-    describe("resolve_latest_paths", function()
-        it(
-            "falls back to resolving tracked paths when latest_paths is absent",
-            function()
-                local paths = ToolCallDiff.resolve_latest_paths({
-                    tool_call_id = "tc-x",
-                    diffs = {
-                        { path = "/x.lua", old = { "a" }, new = { "b" } },
-                    },
-                })
-
-                assert.same({ "/x.lua" }, paths)
-            end
-        )
-
-        it(
-            "keeps an explicit empty latest_paths over rendered diffs",
-            function()
-                local paths = ToolCallDiff.resolve_latest_paths({
-                    tool_call_id = "tc-x",
-                    latest_paths = {},
-                    diffs = {
-                        { path = "/stale.lua", old = { "a" }, new = { "b" } },
-                    },
-                })
-
-                assert.same({}, paths)
-            end
-        )
-    end)
 end)

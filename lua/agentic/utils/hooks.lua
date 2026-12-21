@@ -27,19 +27,15 @@ local Hooks = {}
 --- @alias agentic.utils.Hooks.SyncData agentic.UserConfig.BeforeFirstPromptData
 
 --- Safely invoke a notification hook. The return value is ignored; a hook that
---- supplies a value needs `invoke_sync`. `data` may be a factory resolved inside
---- the scheduled callback so it sees live editor state.
+--- supplies a value needs `invoke_sync`.
 --- @param hook_name agentic.utils.Hooks.Name
---- @param data agentic.utils.Hooks.Data|fun(): agentic.utils.Hooks.Data
+--- @param data agentic.utils.Hooks.Data
 function Hooks.invoke(hook_name, data)
     local hook = Config.hooks and Config.hooks[hook_name]
 
     if hook and type(hook) == "function" then
         vim.schedule(function()
-            local ok, err = pcall(function()
-                local payload = type(data) == "function" and data() or data
-                return hook(payload)
-            end)
+            local ok, err = pcall(hook, data)
             if not ok then
                 Logger.notify(
                     string.format("Hook '%s' error: %s", hook_name, err),

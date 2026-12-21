@@ -1370,7 +1370,6 @@ describe("agentic.ui.MessageWriter", function()
         local FileSystem
         local read_stub
         local path_stub
-        local ToolCallDiff = require("agentic.ui.tool_call_diff")
 
         --- @param tool_call_id string
         --- @param overrides table|nil
@@ -1797,41 +1796,40 @@ describe("agentic.ui.MessageWriter", function()
             local tracker = writer.tool_call_blocks["keep-paths"]
             assert.same({}, tracker.latest_diffs)
             assert.same({ "/one.lua", "/two.lua" }, tracker.latest_paths)
-            assert.same(
-                { "/one.lua", "/two.lua" },
-                ToolCallDiff.resolve_latest_paths(tracker)
-            )
         end)
 
-        it("retargets latest paths on a location-only update", function()
-            read_stub:returns({ "old" })
-            writer:write_tool_call_block(make_diff_block("location-only", {
-                status = "in_progress",
-                argument = "/one.lua",
-                file_path = "/one.lua",
-                diffs = {
+        it(
+            "keeps latest paths on a location-only update without retargeting diffs",
+            function()
+                read_stub:returns({ "old" })
+                writer:write_tool_call_block(make_diff_block("location-only", {
+                    status = "in_progress",
+                    argument = "/one.lua",
+                    file_path = "/one.lua",
+                    diffs = {
+                        {
+                            path = "/one.lua",
+                            old = { "old" },
+                            new = { "new" },
+                        },
+                    },
+                }))
+
+                writer:update_tool_call_block({
+                    tool_call_id = "location-only",
+                    status = "completed",
+                    file_path = "/two.lua",
+                })
+
+                local tracker = writer.tool_call_blocks["location-only"]
+                assert.same({
                     { path = "/one.lua", old = { "old" }, new = { "new" } },
-                },
-            }))
-
-            writer:update_tool_call_block({
-                tool_call_id = "location-only",
-                status = "completed",
-                file_path = "/two.lua",
-            })
-
-            local tracker = writer.tool_call_blocks["location-only"]
-            assert.same({
-                { path = "/one.lua", old = { "old" }, new = { "new" } },
-            }, tracker.diffs)
-            assert.equal("/one.lua", tracker.file_path)
-            assert.equal("/two.lua", tracker.latest_file_path)
-            assert.same({ "/two.lua" }, tracker.latest_paths)
-            assert.same(
-                { { path = "/two.lua", old = { "old" }, new = { "new" } } },
-                tracker.latest_diffs
-            )
-        end)
+                }, tracker.diffs)
+                assert.equal("/one.lua", tracker.file_path)
+                assert.equal("/two.lua", tracker.latest_file_path)
+                assert.same({ "/one.lua" }, tracker.latest_paths)
+            end
+        )
 
         it("resolves all location paths when diffs are absent", function()
             read_stub:returns({ "old" })
@@ -1843,10 +1841,7 @@ describe("agentic.ui.MessageWriter", function()
             }))
 
             local tracker = writer.tool_call_blocks["locations-only"]
-            assert.same(
-                { "/one.lua", "/two.lua" },
-                ToolCallDiff.resolve_latest_paths(tracker)
-            )
+            assert.same({ "/one.lua", "/two.lua" }, tracker.latest_paths)
         end)
 
         it(
@@ -1870,8 +1865,7 @@ describe("agentic.ui.MessageWriter", function()
 
                 local tracker = writer.tool_call_blocks["clear-locations"]
                 assert.same({}, tracker.file_paths)
-                assert.same({}, tracker.latest_paths)
-                assert.same({}, ToolCallDiff.resolve_latest_paths(tracker))
+                assert.same({ "/one.lua" }, tracker.latest_paths)
             end
         )
 
@@ -1924,161 +1918,7 @@ describe("agentic.ui.MessageWriter", function()
             }))
 
             local tracker = writer.tool_call_blocks["mixed-paths"]
-            assert.same(
-                { "/one.lua", "/two.lua" },
-                ToolCallDiff.resolve_latest_paths(tracker)
-            )
-        end)
-
-        it(
-            "keeps raw target when a location update repeats the diff path",
-            function()
-                read_stub:returns({ "a" })
-                writer:write_tool_call_block(make_diff_block("raw-repeat", {
-                    status = "in_progress",
-                    argument = "/b.lua",
-                    file_path = "/b.lua",
-                    raw_file_path = "/a.lua",
-                    file_paths = { "/b.lua" },
-                    diffs = {
-                        { path = "/b.lua", old = { "a" }, new = { "b" } },
-                    },
-                }))
-
-                writer:update_tool_call_block({
-                    tool_call_id = "raw-repeat",
-                    status = "in_progress",
-                    file_path = "/b.lua",
-                    file_paths = { "/b.lua" },
-                })
-
-                local tracker = writer.tool_call_blocks["raw-repeat"]
-                assert.equal("/a.lua", tracker.raw_file_path)
-                assert.same({ "/b.lua", "/a.lua" }, tracker.latest_paths)
-            end
-        )
-
-        it(
-            "abandons raw target when a location update retargets a single-file edit",
-            function()
-                read_stub:returns({ "a" })
-                writer:write_tool_call_block(make_diff_block("raw-retarget", {
-                    status = "in_progress",
-                    argument = "/raw.lua",
-                    file_path = "/raw.lua",
-                    raw_file_path = "/raw.lua",
-                    diffs = {
-                        { old = { "a" }, new = { "b" } },
-                    },
-                }))
-
-                writer:update_tool_call_block({
-                    tool_call_id = "raw-retarget",
-                    status = "in_progress",
-                    file_path = "/new.lua",
-                    file_paths = { "/new.lua" },
-                })
-
-                local tracker = writer.tool_call_blocks["raw-retarget"]
-                assert.is_nil(tracker.raw_file_path)
-                assert.same({
-                    { path = "/new.lua", old = { "a" }, new = { "b" } },
-                }, tracker.latest_diffs)
-                assert.same({ "/new.lua" }, tracker.latest_paths)
-            end
-        )
-
-        it(
-            "abandons raw target when replacement diffs move to a new location",
-            function()
-                read_stub:returns({ "a" })
-                writer:write_tool_call_block(
-                    make_diff_block("raw-replacement", {
-                        status = "in_progress",
-                        argument = "/old.lua",
-                        file_path = "/old.lua",
-                        raw_file_path = "/old.lua",
-                        diffs = {
-                            { old = { "a" }, new = { "b" } },
-                        },
-                    })
-                )
-
-                writer:update_tool_call_block({
-                    tool_call_id = "raw-replacement",
-                    status = "in_progress",
-                    file_path = "/new.lua",
-                    file_paths = { "/new.lua" },
-                    diffs = {
-                        {
-                            path = "/new.lua",
-                            old = { "a" },
-                            new = { "b" },
-                        },
-                    },
-                })
-
-                local tracker = writer.tool_call_blocks["raw-replacement"]
-                assert.is_nil(tracker.raw_file_path)
-                assert.same({ "/new.lua" }, tracker.latest_paths)
-            end
-        )
-
-        it(
-            "preserves raw target when a diff update repeats the same target",
-            function()
-                read_stub:returns({ "a" })
-                writer:write_tool_call_block(
-                    make_diff_block("raw-repeat-diff", {
-                        status = "in_progress",
-                        argument = "/b.lua",
-                        file_path = "/b.lua",
-                        raw_file_path = "/a.lua",
-                        file_paths = { "/b.lua" },
-                        diffs = {
-                            { path = "/b.lua", old = { "a" }, new = { "b" } },
-                        },
-                    })
-                )
-
-                writer:update_tool_call_block({
-                    tool_call_id = "raw-repeat-diff",
-                    status = "in_progress",
-                    diffs = {
-                        { path = "/b.lua", old = { "a" }, new = { "b" } },
-                    },
-                })
-
-                local tracker = writer.tool_call_blocks["raw-repeat-diff"]
-                assert.equal("/a.lua", tracker.raw_file_path)
-                assert.same({ "/b.lua", "/a.lua" }, tracker.latest_paths)
-            end
-        )
-
-        it("keeps rawInput target independent of diff and locations", function()
-            read_stub:returns({ "a" })
-            writer:write_tool_call_block(make_diff_block("raw-target", {
-                status = "in_progress",
-                argument = "/raw.lua",
-                file_path = "/raw.lua",
-                raw_file_path = "/raw.lua",
-                file_paths = { "/loc.lua" },
-            }))
-
-            assert.same(
-                { "/raw.lua", "/loc.lua" },
-                writer.tool_call_blocks["raw-target"].latest_paths
-            )
-
-            writer:update_tool_call_block({
-                tool_call_id = "raw-target",
-                status = "completed",
-                file_paths = {},
-            })
-
-            local tracker = writer.tool_call_blocks["raw-target"]
-            assert.equal("/raw.lua", tracker.raw_file_path)
-            assert.same({ "/raw.lua" }, tracker.latest_paths)
+            assert.same({ "/one.lua", "/two.lua" }, tracker.latest_paths)
         end)
 
         it(
@@ -2106,31 +1946,36 @@ describe("agentic.ui.MessageWriter", function()
             end
         )
 
-        it("uses stored locations when retargeting a diff path", function()
-            read_stub:returns({ "old" })
-            writer:write_tool_call_block(make_diff_block("stored-locations", {
-                status = "in_progress",
-                argument = "/a.lua",
-                file_path = "/a.lua",
-                file_paths = { "/a.lua", "/b.lua" },
-                diffs = {
+        it(
+            "keeps diff paths when a location update names another path",
+            function()
+                read_stub:returns({ "old" })
+                writer:write_tool_call_block(
+                    make_diff_block("stored-locations", {
+                        status = "in_progress",
+                        argument = "/a.lua",
+                        file_path = "/a.lua",
+                        file_paths = { "/a.lua", "/b.lua" },
+                        diffs = {
+                            { path = "/a.lua", old = { "a1" }, new = { "a2" } },
+                        },
+                    })
+                )
+
+                writer:update_tool_call_block({
+                    tool_call_id = "stored-locations",
+                    status = "in_progress",
+                    file_path = "/b.lua",
+                })
+
+                local tracker = writer.tool_call_blocks["stored-locations"]
+                assert.same({
                     { path = "/a.lua", old = { "a1" }, new = { "a2" } },
-                },
-            }))
-
-            writer:update_tool_call_block({
-                tool_call_id = "stored-locations",
-                status = "in_progress",
-                file_path = "/b.lua",
-            })
-
-            local tracker = writer.tool_call_blocks["stored-locations"]
-            assert.same({
-                { path = "/a.lua", old = { "a1" }, new = { "a2" } },
-            }, tracker.latest_diffs)
-            assert.equal("/b.lua", tracker.latest_file_path)
-            assert.same({ "/a.lua", "/b.lua" }, tracker.latest_paths)
-        end)
+                }, tracker.latest_diffs)
+                assert.equal("/b.lua", tracker.latest_file_path)
+                assert.same({ "/a.lua", "/b.lua" }, tracker.latest_paths)
+            end
+        )
 
         it(
             "preserves per-file diff paths on a multi-file location-only update",
@@ -2194,86 +2039,6 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it(
-            "drops replayed hook metadata when a live update reuses the id",
-            function()
-                read_stub:returns({ "old" })
-                writer:replay_history_messages({
-                    make_diff_block("replayed-reused", {
-                        type = "tool_call",
-                        status = "completed",
-                        file_path = "/old-one.lua",
-                        diffs = {
-                            {
-                                path = "/old-one.lua",
-                                old = { "old" },
-                                new = { "new" },
-                            },
-                            {
-                                path = "/old-two.lua",
-                                old = { "x" },
-                                new = { "y" },
-                            },
-                        },
-                    }),
-                })
-
-                writer:update_tool_call_block({
-                    tool_call_id = "replayed-reused",
-                    status = "in_progress",
-                    file_paths = { "/live.lua" },
-                })
-
-                local tracker = writer.tool_call_blocks["replayed-reused"]
-                assert.equal(2, #tracker.diffs)
-                assert.same({}, tracker.latest_diffs)
-                assert.is_nil(tracker.latest_file_path)
-                assert.same({ "/live.lua" }, tracker.latest_paths)
-                assert.same(
-                    { "/live.lua" },
-                    ToolCallDiff.resolve_latest_paths(tracker)
-                )
-            end
-        )
-
-        it(
-            "does not restore historical path after a later live update",
-            function()
-                read_stub:returns({ "a" })
-                writer:replay_history_messages({
-                    make_diff_block("replayed-later", {
-                        type = "tool_call",
-                        status = "completed",
-                        file_path = "/old.lua",
-                        diffs = {
-                            {
-                                path = "/old.lua",
-                                old = { "a" },
-                                new = { "b" },
-                            },
-                        },
-                    }),
-                })
-                writer:update_tool_call_block({
-                    tool_call_id = "replayed-later",
-                    status = "in_progress",
-                })
-                writer:update_tool_call_block({
-                    tool_call_id = "replayed-later",
-                    status = "completed",
-                    diffs = {
-                        { old = { "a" }, new = { "b" } },
-                    },
-                })
-
-                local tracker = writer.tool_call_blocks["replayed-later"]
-                assert.equal("/old.lua", tracker.file_path)
-                assert.is_nil(tracker.latest_file_path)
-                assert.same({}, tracker.latest_paths)
-                assert.same({}, ToolCallDiff.resolve_latest_paths(tracker))
-            end
-        )
-
-        it(
             "keeps supplied latest metadata and rendered fields on replay",
             function()
                 read_stub:returns({ "old" })
@@ -2310,7 +2075,7 @@ describe("agentic.ui.MessageWriter", function()
                     { path = "/two.lua", old = { "x" }, new = { "y" } },
                 }, tracker.latest_diffs)
                 assert.equal("/two.lua", tracker.latest_file_path)
-                assert.same({}, tracker.latest_paths)
+                assert.same({ "/two.lua" }, tracker.latest_paths)
             end
         )
     end)

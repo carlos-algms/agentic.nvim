@@ -262,25 +262,18 @@ describe("agentic.ui.DiffCoordinator", function()
             end
         )
 
-        it("continues after a harmless empty diff entry", function()
+        it("skips empty diff entries", function()
             local block = edit_block()
             block.diffs = {
                 { path = "/tmp/one.lua", old = {}, new = {} },
                 { path = "/tmp/one.lua", old = { "a" }, new = { "b" } },
             }
-            local calls = 0
-            show_diff_stub:invokes(function()
-                calls = calls + 1
-                if calls == 1 then
-                    return false, nil, nil, true
-                end
-                return true
-            end)
+            show_diff_stub:returns(true)
             local c = make_coordinator({ t1 = block })
 
             c:show("t1")
 
-            assert.spy(show_diff_stub).was.called(2)
+            assert.spy(show_diff_stub).was.called(1)
             assert.equal("/tmp/one.lua", c:get_displayed_path("t1"))
         end)
 
@@ -308,32 +301,6 @@ describe("agentic.ui.DiffCoordinator", function()
             end
         )
 
-        it(
-            "stops and keeps the displayed path when an append is incomplete",
-            function()
-                local block = edit_block()
-                block.diffs = {
-                    { path = "/tmp/one.lua", old = { "a" }, new = { "b" } },
-                    { path = "/tmp/one.lua", old = { "c" }, new = { "d" } },
-                    { path = "/tmp/one.lua", old = { "e" }, new = { "f" } },
-                }
-                local attempts = 0
-                show_diff_stub:invokes(function()
-                    attempts = attempts + 1
-                    if attempts == 1 then
-                        return true
-                    end
-                    return false, nil, true
-                end)
-                local c = make_coordinator({ t1 = block })
-
-                c:show("t1")
-
-                assert.equal("/tmp/one.lua", c:get_displayed_path("t1"))
-                assert.spy(show_diff_stub).was.called(2)
-            end
-        )
-
         it("does nothing for an unknown tool_call_id", function()
             local c = make_coordinator({})
 
@@ -353,7 +320,6 @@ describe("agentic.ui.DiffCoordinator", function()
             assert.equal("/tmp/a.lua", clear_diff_stub.calls[1][1])
             assert.equal(true, clear_diff_stub.calls[1][2])
             assert.equal(c.diff_state, clear_diff_stub.calls[1][3])
-            assert.equal("t1", clear_diff_stub.calls[1][4])
         end)
 
         it("clears only the previewed first diff path", function()
@@ -399,7 +365,7 @@ describe("agentic.ui.DiffCoordinator", function()
         end)
 
         it(
-            "remembers the displayed path for completion cleanup after acceptance",
+            "keeps the displayed path for completion cleanup until forgot",
             function()
                 local c = make_coordinator({ t1 = edit_block() })
                 show_diff_stub:returns(true)
@@ -407,32 +373,11 @@ describe("agentic.ui.DiffCoordinator", function()
                 c:show("t1")
                 c:clear("t1", false)
 
+                assert.equal("/tmp/a.lua", c:get_displayed_path("t1"))
+                c:forget("t1")
                 assert.is_nil(c:get_displayed_path("t1"))
-                assert.same({ "/tmp/a.lua" }, c:get_accepted_paths("t1"))
-                c:forget_accepted_paths("t1")
-                assert.same({}, c:get_accepted_paths("t1"))
             end
         )
-
-        it("retains every accepted path for completion cleanup", function()
-            local block = edit_block()
-            local c = make_coordinator({ t1 = block })
-            show_diff_stub:returns(true)
-
-            c:show("t1")
-            c:clear("t1", false)
-            block.latest_file_path = "/tmp/b.lua"
-            block.latest_diffs = {
-                { path = "/tmp/b.lua", old = { "x" }, new = { "y" } },
-            }
-            c:show("t1")
-            c:clear("t1", false)
-
-            assert.same(
-                { "/tmp/a.lua", "/tmp/b.lua" },
-                c:get_accepted_paths("t1")
-            )
-        end)
 
         it(
             "clears the displayed path after later updates retarget the preview",
@@ -817,112 +762,6 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         end
     )
 
-    it("does not replace another tool call's split on first diff", function()
-        Config.diff_preview.layout = "split"
-        vim.fn.writefile({ "local x = 1", "print(x)" }, file_path)
-        widget:show({ focus_prompt = false })
-        local tracker = message_writer.tool_call_blocks.t1
-        tracker.diffs = {
-            {
-                old = { "print(x)" },
-                new = { "print(x + 1)" },
-            },
-        }
-        coordinator:show("t1")
-
-        local abs_path = FileSystem.to_absolute_path(file_path)
-        local split_before = coordinator.diff_state.split_state
-            and coordinator.diff_state.split_state[abs_path]
-        assert.is_not_nil(split_before)
-        local scratch_bufnr = split_before and split_before.new_bufnr
-
-        message_writer.tool_call_blocks.t2 = {
-            tool_call_id = "t2",
-            kind = "edit",
-            file_path = file_path,
-            diffs = {
-                { old = { "print(x)" }, new = { "print(x + 9)" } },
-            },
-        }
-        local notify_spy = spy.on(Logger, "notify")
-        coordinator:show("t2")
-        notify_spy:revert()
-
-        local split_after = coordinator.diff_state.split_state
-            and coordinator.diff_state.split_state[abs_path]
-        assert.is_not_nil(split_after)
-        if split_after then
-            assert.equal(scratch_bufnr, split_after.new_bufnr)
-            local lines =
-                vim.api.nvim_buf_get_lines(split_after.new_bufnr, 0, -1, false)
-            assert.same({ "local x = 1", "print(x + 1)" }, lines)
-        end
-        assert.is_nil(coordinator:get_displayed_path("t2"))
-        local warned_owner = false
-        local warned_requester = false
-        for index = 1, notify_spy.call_count do
-            local message = tostring(notify_spy.calls[index][1])
-            if message:find("t1", 1, true) then
-                warned_owner = true
-            end
-            if message:find("t2", 1, true) then
-                warned_requester = true
-            end
-        end
-        assert.is_true(warned_owner)
-        assert.is_true(warned_requester)
-    end)
-
-    it(
-        "does not replace another tool call's inline preview on first diff",
-        function()
-            widget:show({ focus_prompt = false })
-            local tracker = message_writer.tool_call_blocks.t1
-            tracker.diffs = {
-                {
-                    old = { "print(x)" },
-                    new = { "print(x + 1)" },
-                },
-            }
-            coordinator:show("t1")
-
-            local bufnr = armed_bufnr()
-            assert.is_not_nil(bufnr)
-            ---@cast bufnr integer
-            local marks_before = vim.api.nvim_buf_get_extmarks(
-                bufnr,
-                HunkNavigation.NS_DIFF,
-                0,
-                -1,
-                { details = true }
-            )
-
-            message_writer.tool_call_blocks.t2 = {
-                tool_call_id = "t2",
-                kind = "edit",
-                file_path = file_path,
-                diffs = {
-                    { old = { "local x = 1" }, new = { "local x = 9" } },
-                },
-            }
-            coordinator:show("t2")
-
-            assert.equal(bufnr, armed_bufnr())
-            assert.same(
-                marks_before,
-                vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    HunkNavigation.NS_DIFF,
-                    0,
-                    -1,
-                    { details = true }
-                )
-            )
-            assert.equal(file_path, coordinator:get_displayed_path("t1"))
-            assert.is_nil(coordinator:get_displayed_path("t2"))
-        end
-    )
-
     it(
         "does not clear another tool call's preview on terminal cleanup",
         function()
@@ -964,57 +803,6 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
             coordinator:clear("t1")
 
             assert.equal(bufnr, armed_bufnr())
-            assert.same(
-                marks_before,
-                vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    HunkNavigation.NS_DIFF,
-                    0,
-                    -1,
-                    { details = true }
-                )
-            )
-        end
-    )
-
-    it(
-        "keeps the displayed preview when clearing a rejected same-path tool call",
-        function()
-            widget:show({ focus_prompt = false })
-            local tracker = message_writer.tool_call_blocks.t1
-            tracker.diffs = {
-                {
-                    old = { "print(x)" },
-                    new = { "print(x + 1)" },
-                },
-            }
-            coordinator:show("t1")
-            local bufnr = armed_bufnr()
-            assert.is_not_nil(bufnr)
-            ---@cast bufnr integer
-            local marks_before = vim.api.nvim_buf_get_extmarks(
-                bufnr,
-                HunkNavigation.NS_DIFF,
-                0,
-                -1,
-                { details = true }
-            )
-
-            message_writer.tool_call_blocks.t2 = {
-                tool_call_id = "t2",
-                kind = "edit",
-                file_path = file_path,
-                diffs = {
-                    { old = { "local x = 1" }, new = { "local x = 9" } },
-                },
-            }
-            coordinator:show("t2")
-            assert.is_nil(coordinator:get_displayed_path("t2"))
-
-            coordinator:clear("t2")
-
-            assert.equal(bufnr, armed_bufnr())
-            assert.equal(file_path, coordinator:get_displayed_path("t1"))
             assert.same(
                 marks_before,
                 vim.api.nvim_buf_get_extmarks(

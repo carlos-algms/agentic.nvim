@@ -130,20 +130,16 @@ clear thinking state first or the next thought extends the wrong extmark.
   header/status; the first permission update refreshes rendered diffs from the
   effective latest state.
 - Freeze rendered state, never provider state. Keep rendered diffs separate
-  from latest provider diffs and paths used by hooks, history, cleanup, and the
-  first permission refresh. A present collection field replaces wholesale,
-  including an empty list; an omitted field keeps the previous latest value.
-  Replay preserves supplied latest metadata and rendered fields, clears
-  inherited hook paths, and drops inherited hook metadata on the first live
-  update reusing the ID. Tests:
+  from latest provider diffs and paths used by hooks, history, and cleanup. A
+  present collection field replaces wholesale, including an empty list; an
+  omitted field keeps the previous latest value. The permission update
+  refreshes rendered diffs; ordinary updates keep them frozen. Tests:
   `lua/agentic/ui/message_writer.test.lua::"keeps latest provider data when an update omits it"`,
   `::"replaces latest diffs with an explicit empty list"`,
-  `::"drops replayed hook metadata when a live update reuses the id"`,
   `::"refreshes rendered diffs for the first permission scope"`,
-  and `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`.
-- Preview ownership, failure outcomes, cleanup, path provenance, and duplicate
-  permission rejection rules live in `lua/agentic/ui/AGENTS.md` and
-  `lua/agentic/AGENTS.md`. Provider path rules also live in skill
+  and `::"keeps supplied latest metadata and rendered fields on replay"`.
+- Preview composition, ownership, and suggestion cleanup live in
+  `lua/agentic/ui/AGENTS.md`; provider path rules also live in skill
   `agentic-acp-protocol-flow` reference `references/tool-calls-permissions.md`.
 - Overwriting status/button rows while permission is pending: buttons disappear
   until the next focus repaint. Use `_render_permission_section`.

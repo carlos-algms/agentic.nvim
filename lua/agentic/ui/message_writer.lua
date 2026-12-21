@@ -2,7 +2,6 @@ local ToolCallDiff = require("agentic.ui.tool_call_diff")
 local BufHelpers = require("agentic.utils.buf_helpers")
 local Config = require("agentic.config")
 local DiffHighlighter = require("agentic.utils.diff_highlighter")
-local FileSystem = require("agentic.utils.file_system")
 local Fold = require("agentic.ui.tool_call_fold")
 local JsonFormat = require("agentic.utils.json_format")
 local Logger = require("agentic.utils.logger")
@@ -24,21 +23,6 @@ local PERMISSION_OPTION_LABELS = {
 }
 
 local TITLE_FENCE = "`````"
-
---- @param keys table<string, boolean>
---- @param path string|nil
---- @return integer added
-local function add_path_key(keys, path)
-    if type(path) ~= "string" or path == "" then
-        return 0
-    end
-    local key = FileSystem.to_absolute_path(path)
-    if keys[key] then
-        return 0
-    end
-    keys[key] = true
-    return 1
-end
 
 --- @class agentic.ui.MessageWriter.HighlightRange
 --- @field type "comment"|"old"|"new"|"new_modification" Type of highlight to apply
@@ -70,9 +54,6 @@ end
 --- @field latest_file_path? string Latest provider file path; hooks and history use this
 --- @field latest_paths? string[] Latest resolved provider paths; hooks use this
 --- @field file_paths? string[] Provider location paths; hooks use all touched files
---- @field raw_file_path? string Provider rawInput target path; independent of diffs and locations
---- @field replayed? boolean Restored history entry; never falls back to rendered metadata
---- @field replay_hook_state? boolean Inherited hook metadata waiting to clear on first live update
 --- @field has_fold? boolean
 --- @field permission? agentic.ui.MessageWriter.PermissionState
 --- @field rendered_button_count? integer Rendered button-row count; lags `permission` state until the next `repaint_status_row`.
@@ -453,8 +434,7 @@ function MessageWriter:_apply_scroll(bufnr)
 end
 
 --- @param tool_call_block agentic.ui.MessageWriter.ToolCallBlock
---- @param is_replay boolean|nil Replaying saved history, not a live provider call
-function MessageWriter:write_tool_call_block(tool_call_block, is_replay)
+function MessageWriter:write_tool_call_block(tool_call_block)
     tool_call_block.kind = tool_call_block.kind or "other"
     tool_call_block.argument = tool_call_block.argument or "Pending"
     tool_call_block.status = tool_call_block.status or "pending"
@@ -464,17 +444,11 @@ function MessageWriter:write_tool_call_block(tool_call_block, is_replay)
     if tool_call_block.latest_file_path == nil then
         tool_call_block.latest_file_path = tool_call_block.file_path
     end
-    if is_replay then
-        tool_call_block.latest_paths = {}
-        tool_call_block.replayed = true
-        tool_call_block.replay_hook_state = true
-    elseif tool_call_block.latest_paths == nil then
+    if tool_call_block.latest_paths == nil then
         tool_call_block.latest_paths = ToolCallDiff.resolve_paths({
-            tool_call_id = tool_call_block.tool_call_id,
             diffs = tool_call_block.latest_diffs,
             file_path = tool_call_block.latest_file_path,
             file_paths = tool_call_block.file_paths,
-            raw_file_path = tool_call_block.raw_file_path,
         })
     end
 
@@ -567,204 +541,50 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
 
     self:_capture_scroll(self.bufnr)
 
-    local is_replayed_tracker = tracker.replayed == true
-    if tracker.replay_hook_state then
-        tracker.replay_hook_state = nil
-        tracker.latest_diffs = nil
-        tracker.latest_file_path = nil
-        tracker.latest_paths = nil
-        tracker.file_paths = nil
-        tracker.raw_file_path = nil
-    end
-
     -- Some ACP providers don't send the diff on the first tool_call
     local already_has_diff = ToolCallDiff.has_diff(tracker)
     local previous_body = tracker.body
     local previous_diffs = tracker.diffs
     local previous_file_path = tracker.file_path
-    local previous_latest_diffs = tracker.latest_diffs
-    if previous_latest_diffs == nil then
-        previous_latest_diffs = is_replayed_tracker and {} or tracker.diffs
-    end
-    local previous_latest_file_path = tracker.latest_file_path
-    if previous_latest_file_path == nil and not is_replayed_tracker then
-        previous_latest_file_path = tracker.file_path
-    end
-    local previous_file_paths = tracker.file_paths
-    local previous_raw_file_path = tracker.raw_file_path
     local incoming_diffs = tool_call_block.diffs
     local incoming_file_path = tool_call_block.file_path
     local incoming_file_paths = tool_call_block.file_paths
-    local incoming_raw_file_path = tool_call_block.raw_file_path
-    local has_incoming_diff_paths = incoming_diffs ~= nil
-        and #incoming_diffs > 0
     local has_incoming_file_path = type(incoming_file_path) == "string"
         and incoming_file_path ~= ""
     local has_incoming_file_paths = incoming_file_paths ~= nil
-    local has_incoming_raw_file_path = type(incoming_raw_file_path) == "string"
-        and incoming_raw_file_path ~= ""
 
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
-    if has_incoming_file_paths then
-        tracker.file_paths = incoming_file_paths
-    end
-    if has_incoming_raw_file_path then
-        tracker.raw_file_path = incoming_raw_file_path
-    else
-        tracker.raw_file_path = previous_raw_file_path
-    end
 
     -- Latest provider data drives hooks and history; rendered data stays
     -- frozen once shown for previews and clears. Collection fields replace
     -- whole; omitted fields keep the previous latest value.
     if incoming_diffs ~= nil then
         tracker.latest_diffs = incoming_diffs
-    else
-        tracker.latest_diffs = previous_latest_diffs
     end
     if has_incoming_file_path then
         tracker.latest_file_path = incoming_file_path
-    else
-        tracker.latest_file_path = previous_latest_file_path
     end
-    local did_retarget = false
-    if has_incoming_file_path and not has_incoming_diff_paths then
-        local diff_file_keys = {}
-        local diff_file_count = 0
-        local diff_fallback = previous_latest_file_path or previous_file_path
-        for _, diff in ipairs(tracker.latest_diffs or {}) do
-            local path = type(diff.path) == "string"
-                    and diff.path ~= ""
-                    and diff.path
-                or diff_fallback
-            diff_file_count = diff_file_count
-                + add_path_key(diff_file_keys, path)
-        end
-        local location_keys = {}
-        local location_count = 0
-        if tracker.file_paths ~= nil then
-            for _, path in ipairs(tracker.file_paths or {}) do
-                location_count = location_count
-                    + add_path_key(location_keys, path)
-            end
-        elseif has_incoming_file_path then
-            location_count = 1
-        end
-        if diff_file_count <= 1 and location_count <= 1 then
-            ---@cast incoming_file_path string
-            local incoming_key = FileSystem.to_absolute_path(incoming_file_path)
-            local path_changed = false
-            local retargeted = {}
-            for i, diff in ipairs(tracker.latest_diffs or {}) do
-                local previous_path = type(diff.path) == "string"
-                        and diff.path ~= ""
-                        and diff.path
-                    or diff_fallback
-                if
-                    type(previous_path) == "string"
-                    and previous_path ~= ""
-                    and FileSystem.to_absolute_path(previous_path)
-                        ~= incoming_key
-                then
-                    path_changed = true
-                end
-                local copy = vim.deepcopy(diff)
-                copy.path = incoming_file_path
-                retargeted[i] = copy
-            end
-            if #retargeted > 0 then
-                tracker.latest_diffs = retargeted
-            end
-            did_retarget = path_changed
-        end
+    if has_incoming_file_paths then
+        tracker.file_paths = incoming_file_paths
     end
-    local should_clear_raw = did_retarget
+    if tracker.latest_diffs == nil then
+        tracker.latest_diffs = previous_diffs
+    end
+    if tracker.latest_file_path == nil then
+        tracker.latest_file_path = previous_file_path
+    end
+    local has_incoming_diff_paths = incoming_diffs ~= nil
+        and #incoming_diffs > 0
     if
-        not should_clear_raw
-        and not has_incoming_raw_file_path
-        and tracker.raw_file_path ~= nil
-        and has_incoming_diff_paths
+        has_incoming_diff_paths
+        or has_incoming_file_path
+        or has_incoming_file_paths
+        or tracker.latest_paths == nil
     then
-        local function primary_target_keys(diffs, fallback, explicit)
-            local keys = {}
-            local count = 0
-            for _, diff in ipairs(diffs or {}) do
-                local path = type(diff.path) == "string"
-                        and diff.path ~= ""
-                        and diff.path
-                    or fallback
-                count = count + add_path_key(keys, path)
-            end
-            count = count + add_path_key(keys, fallback)
-            count = count + add_path_key(keys, explicit)
-            return keys, count
-        end
-
-        local previous_keys, previous_count = primary_target_keys(
-            previous_latest_diffs,
-            previous_latest_file_path or previous_file_path
-        )
-        local incoming_keys, incoming_count = primary_target_keys(
-            tracker.latest_diffs,
-            tracker.latest_file_path,
-            has_incoming_file_path and incoming_file_path or nil
-        )
-        local primary_changed = previous_count ~= incoming_count
-        if not primary_changed then
-            for key in pairs(previous_keys) do
-                if not incoming_keys[key] then
-                    primary_changed = true
-                    break
-                end
-            end
-        end
-
-        if primary_changed then
-            local raw_key = FileSystem.to_absolute_path(tracker.raw_file_path)
-            local incoming_targets = {}
-            if has_incoming_file_path then
-                add_path_key(incoming_targets, incoming_file_path)
-            end
-            for _, diff in ipairs(tracker.latest_diffs or {}) do
-                local path = type(diff.path) == "string"
-                        and diff.path ~= ""
-                        and diff.path
-                    or incoming_file_path
-                add_path_key(incoming_targets, path)
-            end
-            for _, path in ipairs(tracker.file_paths or {}) do
-                add_path_key(incoming_targets, path)
-            end
-            should_clear_raw = incoming_targets[raw_key] ~= true
-        end
-    end
-    if should_clear_raw and not has_incoming_raw_file_path then
-        tracker.raw_file_path = nil
-    end
-    if has_incoming_diff_paths or has_incoming_file_path then
         tracker.latest_paths = ToolCallDiff.resolve_paths({
             diffs = tracker.latest_diffs,
             file_path = tracker.latest_file_path,
             file_paths = tracker.file_paths,
-            raw_file_path = tracker.raw_file_path,
-        })
-    elseif has_incoming_file_paths then
-        local retained_diff_file_path = nil
-        if tracker.latest_diffs and #tracker.latest_diffs > 0 then
-            retained_diff_file_path = tracker.latest_file_path
-        end
-        tracker.latest_paths = ToolCallDiff.resolve_paths({
-            diffs = tracker.latest_diffs,
-            file_path = retained_diff_file_path,
-            file_paths = incoming_file_paths,
-            raw_file_path = tracker.raw_file_path,
-        })
-    elseif tracker.latest_paths == nil then
-        tracker.latest_paths = ToolCallDiff.resolve_paths({
-            diffs = previous_latest_diffs,
-            file_path = previous_latest_file_path,
-            file_paths = previous_file_paths,
-            raw_file_path = previous_raw_file_path,
         })
     end
     local effective_scope_diffs = tracker.latest_diffs
@@ -1391,7 +1211,7 @@ function MessageWriter:replay_history_messages(messages)
                 self:_set_thinking_extmark(start_line, end_line)
             end
         elseif msg.type == "tool_call" then
-            self:write_tool_call_block(msg, true)
+            self:write_tool_call_block(msg)
         end
     end
 

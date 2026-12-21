@@ -29,14 +29,9 @@
 --- @field diffs agentic.ui.MessageWriter.ToolCallDiff[]
 
 --- @alias agentic.ui.ToolCallDiff.TrackerSource {
----   tool_call_id?: string,
 ---   diffs?: agentic.ui.MessageWriter.ToolCallDiff[],
 ---   file_path?: string,
 ---   file_paths?: string[],
----   raw_file_path?: string,
----   latest_diffs?: agentic.ui.MessageWriter.ToolCallDiff[],
----   latest_file_path?: string,
----   latest_paths?: string[],
 --- }
 
 --- @class agentic.ui.ToolCallDiff
@@ -557,71 +552,36 @@ function M.first_path_group(tracker)
     return first_group.path, first_group.diffs
 end
 
---- Unique file paths touched by a tool call's diffs, rawInput target, and
---- locations, de-duplicated by absolute path while preserving diff paths first.
+--- Unique file paths touched by a tool call's diffs and locations, in order.
 --- @param tracker agentic.ui.ToolCallDiff.TrackerSource
 --- @return string[] paths
 function M.resolve_paths(tracker)
     --- @type string[]
     local paths = {}
     local seen = {}
-    for _, group in ipairs(group_diffs_by_path(tracker)) do
-        local key = FileSystem.to_absolute_path(group.path)
+    local function add_path(path)
+        if type(path) ~= "string" or path == "" then
+            return
+        end
+        local key = FileSystem.to_absolute_path(path)
         if not seen[key] then
             seen[key] = true
-            paths[#paths + 1] = group.path
+            paths[#paths + 1] = path
         end
     end
 
-    if
-        type(tracker.raw_file_path) == "string"
-        and tracker.raw_file_path ~= ""
-    then
-        local key = FileSystem.to_absolute_path(tracker.raw_file_path)
-        if not seen[key] then
-            seen[key] = true
-            paths[#paths + 1] = tracker.raw_file_path
-        end
+    for _, diff in ipairs(tracker.diffs or {}) do
+        add_path(M.resolve_path(diff, tracker))
     end
-
     for _, path in ipairs(tracker.file_paths or {}) do
-        if type(path) == "string" and path ~= "" then
-            local key = FileSystem.to_absolute_path(path)
-            if not seen[key] then
-                seen[key] = true
-                paths[#paths + 1] = path
-            end
-        end
+        add_path(path)
     end
 
     if #paths == 0 then
-        local fallback = M.resolve_path(nil, tracker)
-        if fallback then
-            paths[1] = fallback
-        end
+        add_path(M.resolve_path(nil, tracker))
     end
 
     return paths
-end
-
---- Unique file paths from the latest provider update, not the frozen rendered
---- diff list. Hooks use this; ACP content updates replace the whole array.
---- @param tracker agentic.ui.ToolCallDiff.TrackerSource
---- @return string[] paths
-function M.resolve_latest_paths(tracker)
-    if tracker.latest_paths ~= nil then
-        local paths = {}
-        for i, path in ipairs(tracker.latest_paths) do
-            paths[i] = path
-        end
-        return paths
-    end
-
-    return M.resolve_paths({
-        diffs = tracker.latest_diffs or tracker.diffs,
-        file_path = tracker.latest_file_path or tracker.file_path,
-        raw_file_path = tracker.raw_file_path,
-    })
 end
 
 return M

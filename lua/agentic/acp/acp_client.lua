@@ -1,6 +1,5 @@
 local Logger = require("agentic.utils.logger")
 local JsonFormat = require("agentic.utils.json_format")
-local FileSystem = require("agentic.utils.file_system")
 local transport_module = require("agentic.acp.acp_transport")
 local Config = require("agentic.config")
 
@@ -593,9 +592,8 @@ function ACPClient:__build_tool_call_message(update)
                         path = content.path,
                         new = self:safe_split(new_string),
                         old = self:safe_split(old_string),
-                        -- ACP diff content has no replace-all flag; each
-                        -- entry is one edit. replace_all applies only to the
-                        -- rawInput fallback.
+                        -- ACP diff content has no replace-all flag;
+                        -- each entry is one edit. replace_all applies only to the rawInput fallback.
                         all = false,
                     }
 
@@ -610,8 +608,8 @@ function ACPClient:__build_tool_call_message(update)
             end
         end
 
-        -- Present content replaces the whole collection; an empty diff list
-        -- is an explicit clear, distinct from omitted content.
+        -- Present content replaces the whole collection
+        -- An empty diff list is an explicit clear, distinct from omitted content.
         message.diffs = diffs
 
         if #body_parts > 0 then
@@ -627,7 +625,6 @@ function ACPClient:__build_tool_call_message(update)
     -- Fallback for providers that send no `content` (OpenCode).
     local raw_input = type(update.rawInput) == "table" and update.rawInput
         or nil
-    local used_raw_diff_fallback = false
 
     if
         (not message.diffs or #message.diffs == 0)
@@ -638,7 +635,6 @@ function ACPClient:__build_tool_call_message(update)
         local old_string = raw_input.old_string or raw_input.oldString
 
         if new_string then
-            used_raw_diff_fallback = true
             message.diffs = {
                 {
                     new = self:safe_split(new_string),
@@ -649,31 +645,10 @@ function ACPClient:__build_tool_call_message(update)
         end
     end
 
-    if raw_input then
+    if raw_input and not message.file_path then
         local raw_file_path = raw_input.file_path or raw_input.filePath
         if type(raw_file_path) == "string" and raw_file_path ~= "" then
-            local explicit_targets = {}
-            local has_explicit_targets = false
-            if not used_raw_diff_fallback and message.diffs then
-                for _, diff in ipairs(message.diffs) do
-                    if type(diff.path) == "string" and diff.path ~= "" then
-                        explicit_targets[FileSystem.to_absolute_path(diff.path)] =
-                            true
-                        has_explicit_targets = true
-                    end
-                end
-            end
-            local raw_is_target = not has_explicit_targets
-                or explicit_targets[FileSystem.to_absolute_path(
-                        raw_file_path
-                    )]
-                    == true
-            if raw_is_target then
-                message.raw_file_path = raw_file_path
-            end
-            if not message.file_path then
-                message.file_path = raw_file_path
-            end
+            message.file_path = raw_file_path
         end
     end
 

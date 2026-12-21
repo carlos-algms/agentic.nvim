@@ -17,7 +17,6 @@ local M = {}
 --- @field file_path string Path to file being diffed
 --- @field close_original_win? boolean Close an isolation split during teardown
 --- @field tool_call_id? string Tool call that owns this split
---- @field incomplete? boolean True when a later append could not be composed; scratch shows an earlier prefix
 
 --- Clean up any existing suggestion buffer for the given path to avoid E95
 --- @param suggestion_name string
@@ -77,44 +76,12 @@ local function open_split_view(
         win = target_winid,
     })
 
-    local target_was_diff = vim.wo[target_winid][0].diff == true
-    local ok_target, err_target = pcall(
-        vim.api.nvim_win_call,
-        target_winid,
-        function()
-            vim.cmd("diffthis")
-        end
-    )
-    local ok_new, err_new
-    if ok_target then
-        ok_new, err_new = pcall(vim.api.nvim_win_call, new_winid, function()
-            vim.cmd("diffthis")
-        end)
-    end
-
-    if not ok_target or not ok_new then
-        if not target_was_diff and BufHelpers.is_win_usable(target_winid) then
-            pcall(vim.api.nvim_win_call, target_winid, function()
-                vim.cmd("diffoff")
-            end)
-        end
-        if ok_new then
-            pcall(vim.api.nvim_win_call, new_winid, function()
-                vim.cmd("diffoff")
-            end)
-        end
-        if BufHelpers.is_win_usable(new_winid) then
-            pcall(vim.api.nvim_win_close, new_winid, true)
-        end
-        if vim.api.nvim_buf_is_valid(scratch_bufnr) then
-            pcall(vim.api.nvim_buf_delete, scratch_bufnr, { force = true })
-        end
-        Logger.notify(
-            "Failed to open split diff view: "
-                .. tostring(err_target or err_new)
-        )
-        return false
-    end
+    vim.api.nvim_win_call(target_winid, function()
+        vim.cmd("diffthis")
+    end)
+    vim.api.nvim_win_call(new_winid, function()
+        vim.cmd("diffthis")
+    end)
 
     if vim.b[bufnr]._agentic_prev_modifiable == nil then
         vim.b[bufnr]._agentic_prev_modifiable = vim.bo[bufnr].modifiable
@@ -281,7 +248,6 @@ local function update_existing_split(existing_split, modified_lines)
     vim.bo[scratch_bufnr].modifiable = true
     vim.api.nvim_buf_set_lines(scratch_bufnr, 0, -1, false, modified_lines)
     vim.bo[scratch_bufnr].modifiable = false
-    existing_split.incomplete = nil
     return true
 end
 
@@ -319,7 +285,6 @@ end
 --- @param opts agentic.ui.DiffPreview.ShowOpts
 --- @return boolean success
 --- @return boolean|nil retired True when no-change composition closed the split
---- @return boolean|nil incomplete True when append failed and the earlier split stays as a partial preview
 function M.show_split_diff(opts)
     if not opts.state then
         return false
@@ -330,25 +295,20 @@ function M.show_split_diff(opts)
     local abs_path = FileSystem.to_absolute_path(opts.file_path)
     local existing_split = opts.state.split_state
         and opts.state.split_state[abs_path]
-    if existing_split and existing_split.tool_call_id ~= opts.tool_call_id then
-        Logger.debug(
-            "show_split_diff: refusing diff on another tool call's split",
-            abs_path
-        )
+    if
+        existing_split
+        and opts.append
+        and existing_split.tool_call_id ~= opts.tool_call_id
+    then
         return false
     end
 
-    -- Nothing to diff (e.g. Write tool initial call with empty content).
-    -- An existing nonempty target still renders an empty replacement as a deletion.
+    -- Nothing to diff (e.g. Write tool initial call with empty content)
     if
         ToolCallDiff.is_empty_lines(old_lines)
         and ToolCallDiff.is_empty_lines(new_lines)
-        and not existing_split
     then
-        local source_lines = read_source_lines(abs_path)
-        if not source_lines or ToolCallDiff.is_empty_lines(source_lines) then
-            return false
-        end
+        return false
     end
 
     local modified_lines
@@ -386,10 +346,6 @@ function M.show_split_diff(opts)
             Logger.notify(
                 "show_split_diff: could not match diff in file, the agent will most likely fail and retry"
             )
-            if existing_split and opts.append then
-                existing_split.incomplete = true
-                return false, nil, true
-            end
             return false
         end
         modified_lines = reconstructed

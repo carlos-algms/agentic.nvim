@@ -27,86 +27,47 @@ Chat-buffer content, tool-call blocks, permissions: skill
 
 ## Diff preview and permission scope
 
-- **First path only.** Providers can send diffs for several paths in one tool
-  call or permission request, but are assumed to send one path per edit in
-  practice. Preview only the first path group (first file in provider diff
-  order, same-file diffs combined) in both inline and split layouts; every diff
-  renders in the chat Tool Call Block. Showing every file is rejected because
-  extra files add split window pairs or overwrite the single inline preview
-  buffer. Tests:
+- **First path only.** Providers may send diffs for several paths in one tool
+  call or permission request. Preview only the first path group (first file in
+  provider diff order, same-file diffs combined) in both layouts; every diff
+  renders in the chat Tool Call Block. Extra files would open more split window
+  pairs or overwrite the single inline preview buffer. Tests:
   `lua/agentic/ui/diff_coordinator.test.lua::"merges same-file diffs for the first path only"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"previews only the first file's diffs in split layout"`,
   and
   `lua/agentic/ui/diff_coordinator.test.lua::"renders every diff from one permission request in inline layout"`.
-- **Permission refresh.** The first permission update refreshes rendered diffs
-  from effective latest provider state, including when the update omits diffs;
-  ordinary updates keep rendered diffs frozen. Tests:
+- **Permission refresh.** A permission update refreshes rendered diffs from the
+  latest provider state, including when the update omits diffs; ordinary updates
+  keep rendered diffs frozen. Tests:
   `lua/agentic/ui/message_writer.test.lua::"refreshes rendered diffs for the first permission scope"`,
   `lua/agentic/ui/message_writer.test.lua::"refreshes permission scope from retained latest diffs when update omits them"`,
   and
   `lua/agentic/session_manager.test.lua::"marks first permission updates for rendered scope refresh"`.
-- **Ownership.** Preview state is keyed by canonical path and owned per tool
-  call. Gate every read, write, and clear path, including first diff, append,
-  suggestion, existing file, split, inline, clear, and cleanup. Canonicalize
-  paths before comparing. A foreign owner warns with owner and requester IDs,
-  is never reported as displayed, and never falls through to another layout.
-  Tests:
-  `lua/agentic/ui/diff_coordinator.test.lua::"does not replace another tool call's split on first diff"`,
-  `lua/agentic/ui/diff_coordinator.test.lua::"does not replace another tool call's inline preview on first diff"`,
-  `lua/agentic/ui/diff_coordinator.test.lua::"keeps the displayed preview when clearing a rejected same-path tool call"`,
-  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on a suggestion"`,
-  `lua/agentic/ui/diff_preview.test.lua::"rejects an aliased-path suggestion append from another tool call"`,
+- **Lifecycle.** Track the path each tool call displayed; terminal cleanup clears
+  it and cleans its suggestion buffer; failed calls discard it. Preview
+  ownership is per session state: a second session never overwrites another
+  session's inline preview or suggestion buffer. Tests:
+  `lua/agentic/ui/diff_coordinator.test.lua::"keeps the displayed path for completion cleanup until forgot"`,
+  `lua/agentic/session_manager.test.lua::"cleans the displayed suggestion path after retargeting"`,
+  `lua/agentic/ui/diff_preview.test.lua::"skips a second inline owner for an existing-file buffer"`,
+  `lua/agentic/ui/diff_preview.test.lua::"cleans only the owning session's same-path suggestion"`,
+  `lua/agentic/ui/diff_preview.test.lua::"discards a suggestion buffer without promoting it"`,
   and
-  `lua/agentic/ui/diff_split_view.test.lua::"rejects another tool call's first diff on an existing split"`.
-- **Lifecycle.** Track the path each call actually displayed and clear that
-  instance on permission resolution or terminal cleanup. Retiring a preview
-  clears its displayed record. Suggestions keep a persistent per-tool-call
-  owner after acceptance clears active preview; retain accepted suggestion
-  paths as a set until terminal cleanup; failed calls discard every owned
-  suggestion. Cleanup without an accepted or displayed path falls back to the
-  latest provider target before rendered data. Tests:
-  `lua/agentic/ui/diff_coordinator.test.lua::"remembers the displayed path for completion cleanup after acceptance"`,
-  `lua/agentic/ui/diff_coordinator.test.lua::"retains every accepted path for completion cleanup"`,
-  `lua/agentic/ui/diff_preview.test.lua::"keeps another tool call's accepted suggestion after active preview clears"`,
-  `lua/agentic/ui/diff_preview.test.lua::"discards only the owning suggestion without promoting it"`,
-  `lua/agentic/session_manager.test.lua::"cleans accepted suggestion path after retargeting"`,
-  `lua/agentic/session_manager.test.lua::"cleans all accepted and displayed suggestion paths"`,
-  `lua/agentic/session_manager.test.lua::"discards all accepted and displayed suggestion paths on failure"`,
-  and
-  `lua/agentic/session_manager.test.lua::"deduplicates accepted and displayed cleanup paths"`.
-- **Outcomes.** A failed owned append keeps the existing preview and marks it
-  incomplete so callers stop later hunks; a failed or thrown first hunk stops
-  the sequence; a harmless empty hunk is a no-op and continues. Classify no-op
-  and retirement after composition: an existing nonempty target (disk or loaded
-  buffer) renders an empty replacement as deletion; owned appends replace the
-  composed preview in inline, split, and suggestion paths; only a genuinely
-  empty or nonexistent target is a no-op. Retirement is distinct from failure
-  and stops without inline fallback. Rejection cleanup deletes only suggestion
-  buffers with no disk file, never real loaded buffers. Tests:
-  `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`,
-  `lua/agentic/ui/diff_preview.test.lua::"marks inline preview incomplete when an append cannot compose and clears it on a later match"`,
-  `lua/agentic/ui/diff_preview.test.lua::"keeps an existing empty-target preview when appending an empty replacement in inline layout"`,
-  `lua/agentic/ui/diff_preview.test.lua::"keeps an unsaved loaded buffer when rejecting a deletion preview"`,
-  `lua/agentic/ui/diff_preview.test.lua::"returns a no-change outcome for an empty diff"`,
-  `lua/agentic/ui/diff_coordinator.test.lua::"stops and keeps the displayed path when an append is incomplete"`,
-  `lua/agentic/ui/diff_coordinator.test.lua::"does not open a later hunk alone when the first hunk fails"`,
-  `lua/agentic/ui/diff_coordinator.test.lua::"continues after a harmless empty diff entry"`,
-  and
-  `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`.
-- **Composition and layout parity.** Inline and split compose same-file diffs
-  identically; later diffs may depend on earlier inserted text. Normalize diff
-  lines once at the input boundary and preserve meaningful trailing blank lines;
-  extract already-normalized lines without normalizing again. Composition back
-  to original content retires the preview. New-file suggestions compose against
-  their buffer; an empty composed suggestion stays read-only. Resolve the target
-  window before rewriting an owned suggestion; keep earlier content and mark
-  incomplete when no window opens. Tests:
+  `lua/agentic/session_manager.test.lua::"discards the suggestion buffer on failure"`.
+- **Composition.** Same-file diffs compose in provider order in both layouts;
+  later diffs may depend on earlier inserted text. Empty diff entries are
+  skipped. Composition back to original content retires the preview without
+  inline fallback. New-file suggestions compose against their buffer; an empty
+  composed suggestion stays read-only. Rejection cleanup deletes only
+  suggestion buffers with no disk file, never real loaded buffers. Tests:
+  `lua/agentic/ui/diff_coordinator.test.lua::"skips empty diff entries"`,
   `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps a trailing blank line in a composed inline preview"`,
   `lua/agentic/ui/diff_preview.test.lua::"retires the preview when composed diffs restore original content"`,
   `lua/agentic/ui/diff_preview.test.lua::"composes same-call diffs on a new-file suggestion"`,
   `lua/agentic/ui/diff_preview.test.lua::"renders an empty composed suggestion as read-only"`,
-  `lua/agentic/ui/diff_preview.test.lua::"preserves a same-owner suggestion when refresh cannot open"`,
+  `lua/agentic/ui/diff_preview.test.lua::"keeps an unsaved loaded buffer when rejecting a deletion preview"`,
+  `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`,
   `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`,
   and
   `lua/agentic/ui/diff_split_view.test.lua::"retires a split when an appended diff restores original lines"`.
@@ -122,6 +83,13 @@ Chat-buffer content, tool-call blocks, permissions: skill
 
 ## Traps
 
+- `vim.fn.bufnr(path)` matches suggestion buffer names like
+  `<smart path> (suggestion <state>)`: a plain lookup for an existing file can
+  hit a preview buffer. Exclude `_agentic_suggestion_for` buffers or compare the
+  suggestion owner. Regressions:
+  `lua/agentic/ui/diff_preview.test.lua::"isolates same-path suggestion previews by session state"`
+  and
+  `lua/agentic/ui/diff_preview.test.lua::"cleans only the owning session's same-path suggestion"`.
 - `style = "minimal"` on panel windows
   - Stores an empty fold map in the buffer's last-window memory; wipes manual
     folds across reopens.

@@ -42,7 +42,6 @@ local Hooks = require("agentic.utils.hooks")
 --- @field pending_replacement_sources? table<any, boolean>
 --- @field startup_fallback_key? integer
 --- @field _delivered_hook_paths table<string, table<string, boolean>>
---- @field _pre_update_snapshots table<string, table>
 local SessionManager = {}
 SessionManager.__index = SessionManager
 
@@ -86,22 +85,17 @@ local function option_is_rejection(request, option_id)
     return option_id == "reject_once" or option_id == "reject_always"
 end
 
---- @param bufnr integer
---- @param abs_path string
---- @return integer|nil bufnr
-local function bound_loaded_bufnr(bufnr, abs_path)
-    if
-        bufnr == -1
-        or not vim.api.nvim_buf_is_valid(bufnr)
-        or not vim.api.nvim_buf_is_loaded(bufnr)
-    then
-        return nil
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @return string[] paths
+local function tracker_paths(tracker)
+    if tracker.latest_paths ~= nil then
+        return tracker.latest_paths
     end
-    local buf_name = vim.api.nvim_buf_get_name(bufnr)
-    if buf_name == "" or FileSystem.to_absolute_path(buf_name) ~= abs_path then
-        return nil
-    end
-    return bufnr
+    return ToolCallDiff.resolve_paths({
+        diffs = tracker.latest_diffs or tracker.diffs,
+        file_path = tracker.latest_file_path or tracker.file_path,
+        file_paths = tracker.file_paths,
+    })
 end
 
 --- @param agent agentic.acp.ACPClient
@@ -132,7 +126,6 @@ function SessionManager:new(agent, provider_name, on_new_session)
         history_to_send = nil,
         _session_ready_callbacks = {},
         _delivered_hook_paths = {},
-        _pre_update_snapshots = {},
     }, self)
 
     self.agent = agent
@@ -472,56 +465,6 @@ function SessionManager:_on_tool_call_update(
     then
         self:_on_tool_call(tool_call_update, replaying)
     else
-        local has_pending_request = self.permission_manager
-            and self.permission_manager.has_pending_request
-            and self.permission_manager:has_pending_request(
-                tool_call_update.tool_call_id
-            )
-        if from_permission_request and has_pending_request then
-            return
-        end
-        local current =
-            self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
-        if
-            has_pending_request
-            and not (
-                self._pre_update_snapshots
-                and self._pre_update_snapshots[tool_call_update.tool_call_id]
-            )
-        then
-            local history_before = nil
-            if self.chat_history and self.chat_history.messages then
-                for i = #self.chat_history.messages, 1, -1 do
-                    local message = self.chat_history.messages[i]
-                    if
-                        message.type == "tool_call"
-                        and message.tool_call_id
-                            == tool_call_update.tool_call_id
-                    then
-                        history_before = vim.deepcopy(message)
-                        break
-                    end
-                end
-            end
-            self._pre_update_snapshots = self._pre_update_snapshots or {}
-            self._pre_update_snapshots[tool_call_update.tool_call_id] = {
-                diffs = current.diffs ~= nil and vim.deepcopy(current.diffs)
-                    or nil,
-                file_path = current.file_path,
-                raw_file_path = current.raw_file_path,
-                latest_diffs = current.latest_diffs ~= nil and vim.deepcopy(
-                    current.latest_diffs
-                ) or nil,
-                latest_file_path = current.latest_file_path,
-                latest_paths = current.latest_paths ~= nil and vim.deepcopy(
-                    current.latest_paths
-                ) or nil,
-                file_paths = current.file_paths ~= nil and vim.deepcopy(
-                    current.file_paths
-                ) or nil,
-                history = history_before,
-            }
-        end
         self.message_writer:update_tool_call_block(tool_call_update, {
             refresh_diff_scope = from_permission_request == true,
         })
@@ -557,19 +500,11 @@ function SessionManager:_on_tool_call_update(
                 tool_call_update.tool_call_id
             )
         or nil
-    local accepted_paths = self.diff_coordinator.get_accepted_paths
-            and self.diff_coordinator:get_accepted_paths(
-                tool_call_update.tool_call_id
-            )
-        or {}
     local is_terminal = tool_call_update.status == "completed"
         or tool_call_update.status == "failed"
     if is_terminal then
         local is_rejection = tool_call_update.status == "failed"
         self.diff_coordinator:clear(tool_call_update.tool_call_id, is_rejection)
-        if self._pre_update_snapshots then
-            self._pre_update_snapshots[tool_call_update.tool_call_id] = nil
-        end
     end
 
     local is_completed = tool_call_update.status == "completed"
@@ -580,63 +515,27 @@ function SessionManager:_on_tool_call_update(
         and tracker.kind
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
     then
-        local cleanup_paths = {}
-        local seen_paths = {}
-        local function add_cleanup_path(path)
-            if type(path) == "string" and path ~= "" then
-                local key = FileSystem.to_absolute_path(path)
-                if not seen_paths[key] then
-                    seen_paths[key] = true
-                    cleanup_paths[#cleanup_paths + 1] = path
-                end
-            end
+        local cleanup_path = displayed_path
+        if not cleanup_path then
+            cleanup_path = tracker_paths(tracker)[1]
         end
-        for _, path in ipairs(accepted_paths) do
-            add_cleanup_path(path)
-        end
-        add_cleanup_path(displayed_path)
-        if #cleanup_paths == 0 then
-            if
-                type(tracker.latest_file_path) == "string"
-                and tracker.latest_file_path ~= ""
-            then
-                add_cleanup_path(tracker.latest_file_path)
-            elseif
-                tracker.latest_diffs
-                and tracker.latest_diffs[1]
-                and type(tracker.latest_diffs[1].path) == "string"
-            then
-                add_cleanup_path(tracker.latest_diffs[1].path)
-            else
-                add_cleanup_path(
-                    ToolCallDiff.resolve_path(
-                        tracker.diffs and tracker.diffs[1],
-                        tracker
-                    )
-                )
-            end
-        end
-        for _, path in ipairs(cleanup_paths) do
+        if cleanup_path then
             if is_completed then
                 DiffPreview.cleanup_suggestion_buffer(
-                    path,
-                    self.diff_coordinator.diff_state,
-                    tool_call_update.tool_call_id
+                    cleanup_path,
+                    self.diff_coordinator.diff_state
                 )
             else
                 DiffPreview.discard_suggestion_buffer(
-                    path,
-                    self.diff_coordinator.diff_state,
-                    tool_call_update.tool_call_id
+                    cleanup_path,
+                    self.diff_coordinator.diff_state
                 )
             end
         end
     end
 
-    if is_terminal and self.diff_coordinator.forget_accepted_paths then
-        self.diff_coordinator:forget_accepted_paths(
-            tool_call_update.tool_call_id
-        )
+    if is_terminal and self.diff_coordinator.forget then
+        self.diff_coordinator:forget(tool_call_update.tool_call_id)
     end
 
     -- Terminal status: clear the inline permission buttons.
@@ -668,32 +567,25 @@ function SessionManager:_on_tool_call_update(
                     self._delivered_hook_paths[tool_call_update.tool_call_id] =
                         delivered
                 end
-                local session_id = self.session_id or ""
-                local session_key = self.session_key or 0
-                local tab_page_id = self.widget:get_visible_tab_id()
-                local paths = ToolCallDiff.resolve_latest_paths(tracker)
+                local paths = tracker_paths(tracker)
                 for _, path in ipairs(paths) do
                     local abs_path = FileSystem.to_absolute_path(path)
                     if not delivered[abs_path] then
                         delivered[abs_path] = true
-                        local captured_bufnr =
-                            bound_loaded_bufnr(vim.fn.bufnr(abs_path), abs_path)
-                        Hooks.invoke("on_file_edit", function()
-                            --- @type integer|nil
-                            local bufnr = nil
-                            if captured_bufnr ~= nil then
-                                bufnr =
-                                    bound_loaded_bufnr(captured_bufnr, abs_path)
-                            end
-                            --- @type agentic.UserConfig.FileEditData
-                            return {
-                                filepath = abs_path,
-                                session_id = session_id,
-                                session_key = session_key,
-                                tab_page_id = tab_page_id,
-                                bufnr = bufnr,
-                            }
-                        end)
+                        local raw_bufnr = vim.fn.bufnr(abs_path)
+                        local is_loaded = raw_bufnr ~= -1
+                            and vim.api.nvim_buf_is_loaded(raw_bufnr)
+                        --- @type number|nil
+                        local bufnr = is_loaded and raw_bufnr or nil
+                        --- @type agentic.UserConfig.FileEditData
+                        local hook_data = {
+                            filepath = abs_path,
+                            session_id = self.session_id,
+                            session_key = self.session_key,
+                            tab_page_id = self.widget:get_visible_tab_id(),
+                            bufnr = bufnr,
+                        }
+                        Hooks.invoke("on_file_edit", hook_data)
                     end
                 end
             end
@@ -950,52 +842,6 @@ function SessionManager:_build_handlers(is_replaying)
                 return
             end
 
-            local tool_call_id = request.toolCall
-                and request.toolCall.toolCallId
-            if
-                tool_call_id
-                and self.permission_manager:has_pending_request(tool_call_id)
-            then
-                local snapshot = self._pre_update_snapshots
-                    and self._pre_update_snapshots[tool_call_id]
-                local trackers = self.message_writer
-                    and self.message_writer.tool_call_blocks
-                local tracker = trackers and trackers[tool_call_id]
-                if snapshot and tracker then
-                    tracker.diffs = snapshot.diffs ~= nil
-                            and vim.deepcopy(snapshot.diffs)
-                        or nil
-                    tracker.file_path = snapshot.file_path
-                    tracker.raw_file_path = snapshot.raw_file_path
-                    tracker.latest_diffs = snapshot.latest_diffs ~= nil
-                            and vim.deepcopy(snapshot.latest_diffs)
-                        or nil
-                    tracker.latest_file_path = snapshot.latest_file_path
-                    tracker.latest_paths = snapshot.latest_paths ~= nil
-                            and vim.deepcopy(snapshot.latest_paths)
-                        or nil
-                    tracker.file_paths = snapshot.file_paths ~= nil
-                            and vim.deepcopy(snapshot.file_paths)
-                        or nil
-                end
-                if
-                    snapshot
-                    and snapshot.history
-                    and self.chat_history
-                    and self.chat_history.replace_tool_call
-                then
-                    self.chat_history:replace_tool_call(
-                        tool_call_id,
-                        vim.deepcopy(snapshot.history)
-                    )
-                end
-                if self._pre_update_snapshots then
-                    self._pre_update_snapshots[tool_call_id] = nil
-                end
-                callback(nil)
-                return
-            end
-
             Hooks.invoke("on_request_permission", {
                 request = request,
                 session_id = self.session_id,
@@ -1008,10 +854,6 @@ function SessionManager:_build_handlers(is_replaying)
             local function wrapped_callback(option_id)
                 callback(option_id)
 
-                if self._pre_update_snapshots then
-                    self._pre_update_snapshots[request.toolCall.toolCallId] =
-                        nil
-                end
                 local is_rejection = option_is_rejection(request, option_id)
                 self.diff_coordinator:clear(
                     request.toolCall.toolCallId,
@@ -1023,9 +865,6 @@ function SessionManager:_build_handlers(is_replaying)
                 end
             end
 
-            if self._pre_update_snapshots then
-                self._pre_update_snapshots[request.toolCall.toolCallId] = nil
-            end
             self.diff_coordinator:show(request.toolCall.toolCallId)
             self.permission_manager:add_request(request, wrapped_callback)
         end,
@@ -1285,7 +1124,6 @@ function SessionManager:destroy()
     self.pending_replacement_sources = nil
     self.history_to_send = nil
     self._delivered_hook_paths = {}
-    self._pre_update_snapshots = {}
     if self.chat_history then
         self.chat_history.session_id = nil
         self.chat_history.title = ""

@@ -11,7 +11,6 @@ local ToolCallDiff = require("agentic.ui.tool_call_diff")
 --- @field preview_tool_call_id? string Tool call owning the inline preview
 --- @field preview_lines? string[] Virtual content after composed inline diffs
 --- @field preview_path? string Absolute path for the active inline preview
---- @field preview_incomplete? boolean True when an inline append could not be composed; earlier preview stays
 --- @field split_state? table<string, agentic.ui.DiffSplitView.State>
 
 --- Coordinates edit-diff previews for one session.
@@ -19,7 +18,6 @@ local ToolCallDiff = require("agentic.ui.tool_call_diff")
 --- @field _widget agentic.ui.ChatWidget
 --- @field _message_writer agentic.ui.MessageWriter
 --- @field _displayed_paths table<string, string> Path shown for each tool call
---- @field _accepted_paths table<string, string[]> Accepted preview paths for completion cleanup
 --- @field diff_state agentic.ui.DiffState
 local DiffCoordinator = {}
 DiffCoordinator.__index = DiffCoordinator
@@ -35,7 +33,6 @@ function DiffCoordinator:new(widget, message_writer)
         _widget = widget,
         _message_writer = message_writer,
         _displayed_paths = {},
-        _accepted_paths = {},
         diff_state = diff_state,
     }, self)
 
@@ -99,37 +96,41 @@ function DiffCoordinator:show(tool_call_id)
     end
 
     local last_action = nil
-    for index, diff in ipairs(diffs) do
-        local ok, shown, retired, incomplete, noop =
-            pcall(DiffPreview.show_diff, {
+    local appended = false
+    for _, diff in ipairs(diffs) do
+        local old_lines = ToolCallDiff.normalize_to_lines(diff.old)
+        local new_lines = ToolCallDiff.normalize_to_lines(diff.new)
+        if
+            not ToolCallDiff.is_empty_lines(old_lines)
+            or not ToolCallDiff.is_empty_lines(new_lines)
+        then
+            local ok, shown, retired = pcall(DiffPreview.show_diff, {
                 file_path = file_path,
                 diff = diff,
                 state = self.diff_state,
                 tabpage = tabpage,
                 get_winid = get_winid,
-                append = index > 1,
+                append = appended,
                 tool_call_id = tool_call_id,
             })
-        if not ok then
-            Logger.notify(
-                "Failed to show diff preview: " .. tostring(shown),
-                vim.log.levels.WARN
-            )
-            break
-        elseif retired then
-            last_action = "retired"
-        elseif incomplete then
-            last_action = "incomplete"
-            break
-        elseif shown then
-            last_action = "shown"
-        elseif noop then
-            -- Harmless empty hunk: keep the sequence going.
-        else
-            break
+            if not ok then
+                Logger.notify(
+                    "Failed to show diff preview: " .. tostring(shown),
+                    vim.log.levels.WARN
+                )
+                break
+            elseif retired then
+                last_action = "retired"
+                break
+            elseif shown then
+                last_action = "shown"
+                appended = true
+            else
+                break
+            end
         end
     end
-    if last_action == "shown" or last_action == "incomplete" then
+    if last_action == "shown" then
         self._displayed_paths[tool_call_id] = file_path
     elseif last_action == "retired" then
         self._displayed_paths[tool_call_id] = nil
@@ -143,22 +144,8 @@ function DiffCoordinator:get_displayed_path(tool_call_id)
 end
 
 --- @param tool_call_id string
---- @return string[] paths
-function DiffCoordinator:get_accepted_paths(tool_call_id)
-    local accepted = self._accepted_paths[tool_call_id]
-    if not accepted then
-        return {}
-    end
-    local paths = {}
-    for i, path in ipairs(accepted) do
-        paths[i] = path
-    end
-    return paths
-end
-
---- @param tool_call_id string
-function DiffCoordinator:forget_accepted_paths(tool_call_id)
-    self._accepted_paths[tool_call_id] = nil
+function DiffCoordinator:forget(tool_call_id)
+    self._displayed_paths[tool_call_id] = nil
 end
 
 --- @param tool_call_id string
@@ -169,35 +156,18 @@ function DiffCoordinator:clear(tool_call_id, is_rejection)
         return
     end
 
-    local displayed = self._displayed_paths[tool_call_id]
-    if not is_rejection and displayed then
-        local accepted = self._accepted_paths[tool_call_id]
-        if not accepted then
-            accepted = {}
-            self._accepted_paths[tool_call_id] = accepted
-        end
-        if not vim.tbl_contains(accepted, displayed) then
-            accepted[#accepted + 1] = displayed
-        end
-    end
     --- @type string|nil
-    local file_path = displayed
+    local file_path = self._displayed_paths[tool_call_id]
     if not file_path then
-        local accepted = self._accepted_paths[tool_call_id]
-        file_path = accepted and accepted[#accepted] or nil
+        local diff = tracker.latest_diffs and tracker.latest_diffs[1]
+            or tracker.diffs and tracker.diffs[1]
+        local tracker_path = tracker.latest_file_path or tracker.file_path
+        file_path = ToolCallDiff.resolve_path(diff, {
+            file_path = tracker_path,
+        })
     end
-    if not file_path then
-        local diff = tracker.diffs[1]
-        file_path = ToolCallDiff.resolve_path(diff, tracker)
-    end
-    self._displayed_paths[tool_call_id] = nil
     if file_path then
-        DiffPreview.clear_diff(
-            file_path,
-            is_rejection,
-            self.diff_state,
-            tool_call_id
-        )
+        DiffPreview.clear_diff(file_path, is_rejection, self.diff_state)
     end
 end
 

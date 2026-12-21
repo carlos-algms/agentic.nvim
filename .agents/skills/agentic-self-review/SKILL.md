@@ -60,35 +60,6 @@ for every changed file.
     gave for free (`'wrap'`, fold level, `'scrolloff'`, conceal, syntax) and
     prove the new one matches. Any loss is a tradeoff: stop and ask the user
     before implementing it
-12. **All access paths.** List every read, mutate, and clear path for shared
-    state or buffers with an owner (first diff vs append, suggestion vs existing
-    file, split vs inline, clear vs cleanup, preview vs hooks). Guard ownership
-    on each path. Compare identity only after canonicalizing with the same
-    helper used to store or tear down state
-13. **Latest vs rendered.** Side effects read latest provider state and
-    complete path collections, not frozen renders. Clean up the displayed
-    instance, not the latest or rendered path. Presence, not length, replaces
-    provider collections. Union independent path sources for effects; retarget
-    per-file diffs only on single-file calls; treat `raw_file_path` as
-    independent provenance and drop it only on an actual target change when raw
-    is not incoming. Keep snapshot rollback for duplicate permission requests
-14. **Layout and boundary parity.** When inline and split both implement a
-    feature, test both: empty results, meaningful trailing blank lines, path
-    aliases, and one-shot normalization. Failure keeps the existing preview and
-    reports incomplete so callers stop later hunks; no-op and retirement are
-    distinct outcomes classified after composition; no fallback renders a false
-    edit; a foreign preview is never reported as displayed. Rejection cleanup
-    deletes a suggestion buffer only without a disk file. Resolve the window
-    before rewriting an owned suggestion
-15. **Repeated events.** Make side effects idempotent per request and file for
-    repeated completion and permission updates. Reject duplicate permission
-    requests before hooks, preview show, or callback clear; skip their
-    permission-origin update before rendering; restore the snapshot captured
-    while pending; the pending original keeps its displayed path. A replay's
-    hook metadata never feeds a later live update. Capture entity identity and
-    bound handles before scheduling; revalidate that handle and path binding in
-    the callback and pass nil if it changed. Record hook delivery before
-    scheduling; the hook owns retry
 
 ## Output
 
