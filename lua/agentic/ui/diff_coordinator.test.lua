@@ -477,13 +477,17 @@ end)
 -- Real widget and real DiffPreview: the stubbed suite above cannot show a diff
 -- landing in the session's own tab without moving the cursor.
 describe("agentic.ui.DiffCoordinator (real widget)", function()
+    local ACPClient = require("agentic.acp.acp_client")
     local ChatWidget = require("agentic.ui.chat_widget")
     local FileSystem = require("agentic.utils.file_system")
     local HunkNavigation = require("agentic.ui.hunk_navigation")
+    local MessageWriter = require("agentic.ui.message_writer")
 
     local widget
     local coordinator
     local message_writer
+    --- @type agentic.ui.MessageWriter|nil
+    local sidebar_writer
     local file_path
     local saved_enabled
     local saved_layout
@@ -548,6 +552,10 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
 
     after_each(function()
         schedule_stub:revert()
+        if sidebar_writer then
+            sidebar_writer:destroy()
+            sidebar_writer = nil
+        end
 
         local cleanup_errors = {}
         local destroy_ok, destroy_err = pcall(function()
@@ -592,6 +600,15 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
     --- @return integer|nil bufnr Buffer the coordinator armed a diff on
     local function armed_bufnr()
         return coordinator.diff_state.preview_bufnr
+    end
+
+    --- @param update agentic.acp.ToolCallBase
+    --- @return agentic.ui.MessageWriter.ToolCallBlock message
+    local function build_acp_message(update)
+        local client = setmetatable({}, { __index = ACPClient })
+        --[[@as agentic.acp.ACPClient]]
+        ---@diagnostic disable-next-line: invisible
+        return client:__build_tool_call_message(update)
     end
 
     it("renders no diff and arms no state for a hidden widget", function()
@@ -1015,4 +1032,191 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         assert.is_nil(armed_bufnr())
         assert.equal(999, other.diff_state.preview_bufnr)
     end)
+
+    for _, layout in ipairs({ "inline", "split" }) do
+        it(
+            "renders every diff from one permission request in "
+                .. layout
+                .. " layout",
+            function()
+                Config.diff_preview.layout = layout
+                widget:show({ focus_prompt = false })
+
+                vim.fn.writefile({
+                    "section one line one",
+                    "section one line two",
+                    "",
+                    "middle one",
+                    "middle two",
+                    "",
+                    "section two line one",
+                    "section two line two",
+                    "",
+                    "tail one",
+                    "tail two",
+                    "",
+                    "section three line one",
+                    "section three line two",
+                }, file_path)
+
+                local second_path = vim.fn.tempname() .. ".lua"
+                vim.fn.writefile({ "other old" }, second_path)
+                extra_files[#extra_files + 1] = second_path
+
+                local tool_call_id = "tc-permission-multi-diff"
+                local diffs = {
+                    {
+                        type = "diff",
+                        path = file_path,
+                        oldText = "section one line one\nsection one line two\n",
+                        newText = "SECTION ONE LINE ONE\nSECTION ONE LINE TWO\n",
+                    },
+                    {
+                        type = "diff",
+                        path = file_path,
+                        oldText = "section two line one\nsection two line two\n",
+                        newText = "SECTION TWO LINE ONE\nSECTION TWO LINE TWO\n",
+                    },
+                    {
+                        type = "diff",
+                        path = file_path,
+                        oldText = "section three line one\nsection three line two\n",
+                        newText = "SECTION THREE LINE ONE\nSECTION THREE LINE TWO\n",
+                    },
+                    {
+                        type = "diff",
+                        path = second_path,
+                        oldText = "other old\n",
+                        newText = "OTHER NEW\n",
+                    },
+                }
+                local function make_update()
+                    return build_acp_message({
+                        toolCallId = tool_call_id,
+                        kind = "edit",
+                        title = "Edit files",
+                        status = "pending",
+                        content = vim.deepcopy(diffs),
+                    })
+                end
+
+                sidebar_writer = MessageWriter:new(widget.buf_nrs.chat)
+                sidebar_writer:set_provider_name("Test")
+                sidebar_writer:write_tool_call_block(build_acp_message({
+                    toolCallId = tool_call_id,
+                    kind = "edit",
+                    title = "Edit files",
+                    status = "pending",
+                    content = {
+                        {
+                            type = "content",
+                            content = { type = "text", text = "Edit files" },
+                        },
+                    },
+                }))
+                sidebar_writer:update_tool_call_block(make_update())
+                sidebar_writer:update_tool_call_block(make_update(), {
+                    refresh_diff_scope = true,
+                })
+                coordinator = DiffCoordinator:new(widget, sidebar_writer)
+                coordinator:show(tool_call_id)
+
+                local chat_text = table.concat(
+                    vim.api.nvim_buf_get_lines(
+                        widget.buf_nrs.chat,
+                        0,
+                        -1,
+                        false
+                    ),
+                    "\n"
+                )
+                assert.truthy(chat_text:find("SECTION ONE LINE ONE", 1, true))
+                assert.truthy(chat_text:find("SECTION TWO LINE ONE", 1, true))
+                assert.truthy(chat_text:find("SECTION THREE LINE ONE", 1, true))
+                assert.truthy(chat_text:find("OTHER NEW", 1, true))
+
+                local abs_first = FileSystem.to_absolute_path(file_path)
+                local abs_second = FileSystem.to_absolute_path(second_path)
+
+                if layout == "inline" then
+                    local preview_bufnr = coordinator.diff_state.preview_bufnr
+                    assert.is_not_nil(preview_bufnr)
+                    if preview_bufnr then
+                        assert.equal(
+                            vim.uv.fs_realpath(abs_first),
+                            vim.uv.fs_realpath(
+                                vim.api.nvim_buf_get_name(preview_bufnr)
+                            )
+                        )
+                        local marks = vim.api.nvim_buf_get_extmarks(
+                            preview_bufnr,
+                            HunkNavigation.NS_DIFF,
+                            0,
+                            -1,
+                            { details = true }
+                        )
+                        local rendered = {}
+                        for _, mark in ipairs(marks) do
+                            local virt_lines = mark[4].virt_lines
+                            if virt_lines then
+                                for _, chunks in ipairs(virt_lines) do
+                                    local parts = {}
+                                    for _, chunk in ipairs(chunks) do
+                                        parts[#parts + 1] = chunk[1]
+                                    end
+                                    rendered[#rendered + 1] =
+                                        table.concat(parts)
+                                end
+                            end
+                        end
+                        local rendered_text = table.concat(rendered, "\n")
+                        assert.truthy(
+                            rendered_text:find("SECTION ONE LINE ONE", 1, true)
+                        )
+                        assert.truthy(
+                            rendered_text:find("SECTION TWO LINE ONE", 1, true)
+                        )
+                        assert.truthy(
+                            rendered_text:find(
+                                "SECTION THREE LINE ONE",
+                                1,
+                                true
+                            )
+                        )
+                        assert.is_nil(rendered_text:find("OTHER NEW", 1, true))
+                    end
+                else
+                    local split = coordinator.diff_state.split_state
+                        and coordinator.diff_state.split_state[abs_first]
+                    assert.is_not_nil(split)
+                    if split then
+                        local split_text = table.concat(
+                            vim.api.nvim_buf_get_lines(
+                                split.new_bufnr,
+                                0,
+                                -1,
+                                false
+                            ),
+                            "\n"
+                        )
+                        assert.truthy(
+                            split_text:find("SECTION ONE LINE ONE", 1, true)
+                        )
+                        assert.truthy(
+                            split_text:find("SECTION TWO LINE ONE", 1, true)
+                        )
+                        assert.truthy(
+                            split_text:find("SECTION THREE LINE ONE", 1, true)
+                        )
+                        assert.is_nil(split_text:find("OTHER NEW", 1, true))
+                    end
+                    assert.is_nil(
+                        coordinator.diff_state.split_state
+                            and coordinator.diff_state.split_state[abs_second]
+                    )
+                end
+                assert.equal(-1, vim.fn.bufnr(abs_second))
+            end
+        )
+    end
 end)
