@@ -1691,6 +1691,91 @@ describe("agentic.SessionManager", function()
             end
         )
         it(
+            "keeps an accepted successor suggestion when an earlier call fails",
+            function()
+                cleanup_suggestion_buffer_stub:revert()
+                discard_suggestion_buffer_stub:revert()
+
+                local DiffCoordinator = require("agentic.ui.diff_coordinator")
+                local file_path = "/tmp/agentic-successor-suggestion-"
+                    .. tostring(vim.uv.hrtime())
+                    .. ".lua"
+                local old_id = "tc-old"
+                local new_id = "tc-new"
+                local session = make_session({
+                    [old_id] = {
+                        tool_call_id = old_id,
+                        kind = "edit",
+                        status = "in_progress",
+                        file_path = file_path,
+                        diffs = { { old = {}, new = { "old" } } },
+                    },
+                    [new_id] = {
+                        tool_call_id = new_id,
+                        kind = "edit",
+                        status = "in_progress",
+                        file_path = file_path,
+                        diffs = { { old = {}, new = { "new" } } },
+                    },
+                })
+                local current_winid = vim.api.nvim_get_current_win()
+                local original_bufnr = vim.api.nvim_get_current_buf()
+                local suggestion_bufnr
+
+                session.diff_coordinator = DiffCoordinator:new(
+                    { buf_nrs = {} } --[[@as agentic.ui.ChatWidget]],
+                    session.message_writer --[[@as agentic.ui.MessageWriter]]
+                )
+                local function show_and_accept(tool_call_id, content)
+                    DiffPreview._show_new_file_diff({
+                        file_path = file_path,
+                        diff = { old = {}, new = { content } },
+                        state = session.diff_coordinator.diff_state,
+                        tool_call_id = tool_call_id,
+                        get_winid = function(bufnr)
+                            suggestion_bufnr = bufnr
+                            vim.api.nvim_win_set_buf(current_winid, bufnr)
+                            return current_winid
+                        end,
+                    }, { content })
+                    session.diff_coordinator._displayed_paths[tool_call_id] =
+                        file_path
+                    session.diff_coordinator:clear(tool_call_id, false)
+                end
+
+                show_and_accept(old_id, "old content")
+                show_and_accept(new_id, "new content")
+                SessionManager._on_tool_call_update(session, {
+                    tool_call_id = old_id,
+                    status = "failed",
+                })
+
+                local still_valid = suggestion_bufnr ~= nil
+                    and vim.api.nvim_buf_is_valid(suggestion_bufnr)
+                local lines = still_valid
+                        and vim.api.nvim_buf_get_lines(
+                            suggestion_bufnr,
+                            0,
+                            -1,
+                            false
+                        )
+                    or {}
+
+                pcall(vim.api.nvim_win_set_buf, current_winid, original_bufnr)
+                if still_valid then
+                    pcall(
+                        vim.api.nvim_buf_delete,
+                        suggestion_bufnr,
+                        { force = true }
+                    )
+                end
+
+                assert.is_true(still_valid)
+                assert.same({ "new content" }, lines)
+            end
+        )
+
+        it(
             "removes pending permission on failed and completed tool-call updates",
             function()
                 for _, status in ipairs({ "failed", "completed" }) do

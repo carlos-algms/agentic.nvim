@@ -349,34 +349,34 @@ function M.show_diff(opts)
             and is_same_file_path(suggestion_for, opts.file_path)
             and not vim.uv.fs_stat(abs_path)
         if active_suggestion then
-            if
-                opts.append
-                and opts.state
-                and opts.state.preview_tool_call_id ~= opts.tool_call_id
-            then
+            local owns_suggestion = opts.state ~= nil
+                and opts.state.preview_tool_call_id == opts.tool_call_id
+            if opts.append and not owns_suggestion then
                 return false
             end
-            local modified
-            if ToolCallDiff.is_empty_lines(old_lines) then
-                modified = new_lines
-            else
-                local current_lines =
-                    vim.api.nvim_buf_get_lines(preview_bufnr, 0, -1, false)
-                modified = ToolCallDiff.apply_diff(
-                    current_lines,
-                    old_lines,
-                    new_lines,
-                    opts.diff.all
+            if owns_suggestion or ToolCallDiff.is_empty_lines(old_lines) then
+                local modified
+                if ToolCallDiff.is_empty_lines(old_lines) then
+                    modified = new_lines
+                else
+                    local current_lines =
+                        vim.api.nvim_buf_get_lines(preview_bufnr, 0, -1, false)
+                    modified = ToolCallDiff.apply_diff(
+                        current_lines,
+                        old_lines,
+                        new_lines,
+                        opts.diff.all
+                    )
+                end
+                if modified then
+                    return M._show_new_file_diff(opts, modified)
+                end
+                Logger.notify(
+                    "Diff preview: could not match diff in " .. opts.file_path,
+                    vim.log.levels.WARN
                 )
+                return false
             end
-            if modified then
-                return M._show_new_file_diff(opts, modified)
-            end
-            Logger.notify(
-                "Diff preview: could not match diff in " .. opts.file_path,
-                vim.log.levels.WARN
-            )
-            return false
         end
     end
 
@@ -629,7 +629,8 @@ end
 --- @param buf number|string Buffer number or file path
 --- @param is_rejection boolean|nil If true and file doesn't exist, cleanup buffer
 --- @param state agentic.ui.DiffState|nil
-function M.clear_diff(buf, is_rejection, state)
+--- @param tool_call_id string|nil Tool call that must own the preview
+function M.clear_diff(buf, is_rejection, state, tool_call_id)
     if state then
         local split_file_path = type(buf) == "string" and buf or nil
         if not split_file_path and state.split_state then
@@ -641,6 +642,13 @@ function M.clear_diff(buf, is_rejection, state)
                     split_file_path = split_state.file_path
                     break
                 end
+            end
+        end
+        if split_file_path and tool_call_id ~= nil and state.split_state then
+            local split_state =
+                state.split_state[FileSystem.to_absolute_path(split_file_path)]
+            if split_state and split_state.tool_call_id ~= tool_call_id then
+                return
             end
         end
         if
@@ -668,6 +676,13 @@ function M.clear_diff(buf, is_rejection, state)
     end
 
     local is_suggestion = vim.b[bufnr]._agentic_suggestion_for ~= nil
+    if
+        is_suggestion
+        and tool_call_id ~= nil
+        and vim.b[bufnr]._agentic_suggestion_tool_call_id ~= tool_call_id
+    then
+        return
+    end
     if vim.b[bufnr]._agentic_inline_diff_owner ~= owner_for(state) then
         return
     end

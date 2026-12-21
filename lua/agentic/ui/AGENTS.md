@@ -48,11 +48,12 @@ Chat-buffer content, tool-call blocks, permissions: skill
   recorded path, never a tracker fallback. Completion cleans and failure
   discards only a suggestion whose path that call displayed and that still
   belongs to that tool call. Clear skips when another tool call owns the active
-  preview. A pending duplicate permission request is ignored before block,
-  history, or latest-metadata updates and cancelled without showing a preview
-  or refreshing rendered chat diffs. Preview ownership is per session state: a
-  second session never overwrites another session's inline preview or
-  suggestion buffer. Tests:
+  inline preview, split entry, or persisted suggestion buffer. A pending
+  duplicate permission request is ignored before block, history, or
+  latest-metadata updates and cancelled without showing a preview or refreshing
+  rendered chat diffs. Preview ownership is per session state: a second session
+  never overwrites another session's inline preview or suggestion buffer.
+  Tests:
   `lua/agentic/ui/diff_coordinator.test.lua::"keeps the displayed path for completion cleanup until forgot"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not clear when this tool call displayed nothing"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not clear a successor preview"`,
@@ -63,6 +64,8 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/session_manager.test.lua::"ignores duplicate permission updates for a pending tool call"`,
   `lua/agentic/session_manager.test.lua::"does not send cancelled duplicate paths to on_file_edit"`,
   `lua/agentic/session_manager.test.lua::"does not discard a suggestion for a failed call with no display"`,
+  `lua/agentic/session_manager.test.lua::"keeps an accepted successor suggestion when an earlier call fails"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"keeps a successor split when an earlier call clears"`,
   `lua/agentic/ui/diff_preview.test.lua::"skips a second inline owner for an existing-file buffer"`,
   `lua/agentic/ui/diff_preview.test.lua::"cleans only the owning session's same-path suggestion"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps a successor suggestion after an earlier call cleans up"`,
@@ -77,16 +80,18 @@ Chat-buffer content, tool-call blocks, permissions: skill
   same-file entries continue composing after an intermediate retirement. Resolve
   the preview window before mutating an owned suggestion so a failed no-window
   refresh leaves the previous suggestion intact. New-file suggestions compose
-  against their buffer; an empty composed suggestion stays read-only. Rejection
-  cleanup deletes only suggestion buffers with no disk file, never real loaded
-  buffers. A failed inline append warns that the retained preview is partial.
-  Tests:
+  against their buffer; an empty composed suggestion stays read-only, and a
+  successor call with old-text diff does not compose against another call's
+  active suggestion. Rejection cleanup deletes only suggestion buffers with no
+  disk file, never real loaded buffers. A failed inline append warns that the
+  retained preview is partial. Tests:
   `lua/agentic/ui/diff_coordinator.test.lua::"skips empty diff entries"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"keeps an empty replacement deletion preview in inline layout"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"keeps an empty replacement deletion preview in split layout"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"continues same-file composition after an intermediate retirement in split layout"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps a suggestion on another path spelling without a window"`,
   `lua/agentic/ui/diff_preview.test.lua::"classifies suggestion content for empty replacement"`,
+  `lua/agentic/ui/diff_preview.test.lua::"does not compose a successor diff against an unapproved suggestion"`,
   `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps a trailing blank line in a composed inline preview"`,
   `lua/agentic/ui/diff_preview.test.lua::"retires the preview when composed diffs restore original content"`,

@@ -157,9 +157,10 @@ ask often.
   path each call displayed on terminal cleanup; completion cleans and failure
   discards only a suggestion whose path it displayed and that still belongs to
   that tool call, never falling back to tracker paths. Clear skips when another
-  tool call owns the active preview. Completion hooks are idempotent per tool
-  call and path across repeated terminal updates. Rejection classification reads
-  the chosen option's `kind`, never option IDs. Tests:
+  tool call owns the active inline preview, split entry, or persisted suggestion
+  buffer. Completion hooks are idempotent per tool call and path across repeated
+  terminal updates. Rejection classification reads the chosen option's `kind`,
+  never option IDs. Tests:
   `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
   `lua/agentic/session_manager.test.lua::"invokes on_file_edit for the same path in separate tool calls"`,
   `lua/agentic/session_manager.test.lua::"cleans the displayed suggestion path after retargeting"`,
@@ -168,8 +169,11 @@ ask often.
   `lua/agentic/session_manager.test.lua::"classifies rejection by option kind, not option id"`,
   `lua/agentic/acp/acp_client.test.lua::"marks permission tool-call updates as permission-origin"`,
   `lua/agentic/session_manager.test.lua::"discards the suggestion buffer on failure"`,
+  `lua/agentic/session_manager.test.lua::"keeps an accepted successor suggestion when an earlier call fails"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not clear a successor preview"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"keeps a successor split when an earlier call clears"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps a successor suggestion after an earlier call cleans up"`,
+  `lua/agentic/ui/diff_preview.test.lua::"does not compose a successor diff against an unapproved suggestion"`,
   `lua/agentic/ui/diff_preview.test.lua::"discards a suggestion buffer without promoting it"`,
   and
   `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`.

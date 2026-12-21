@@ -735,6 +735,48 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         assert.equal(2, virt_line_count)
     end)
 
+    it("keeps a successor split when an earlier call clears", function()
+        Config.diff_preview.layout = "split"
+        vim.fn.writefile(FILE_LINES, file_path)
+        widget:show({ focus_prompt = false })
+        message_writer.tool_call_blocks.t1.diffs = {
+            { old = { "print(x)" }, new = { "print(x + 1)" } },
+        }
+        message_writer.tool_call_blocks.t2 = {
+            tool_call_id = "t2",
+            kind = "edit",
+            file_path = file_path,
+            diffs = {
+                { old = { "print(x)" }, new = { "print(x + 2)" } },
+            },
+        }
+
+        coordinator:show("t1")
+        local abs_path = FileSystem.to_absolute_path(file_path)
+        local first_split = coordinator.diff_state.split_state
+            and coordinator.diff_state.split_state[abs_path]
+        assert.is_not_nil(first_split)
+
+        coordinator:show("t2")
+        local second_split = coordinator.diff_state.split_state
+            and coordinator.diff_state.split_state[abs_path]
+        assert.is_not_nil(second_split)
+        local second_bufnr = second_split and second_split.new_bufnr
+
+        coordinator:clear("t1", false)
+        local kept_split = coordinator.diff_state.split_state
+            and coordinator.diff_state.split_state[abs_path]
+        assert.is_not_nil(kept_split)
+        assert.equal("t2", kept_split and kept_split.tool_call_id)
+        assert.equal(second_bufnr, kept_split and kept_split.new_bufnr)
+        assert.is_true(
+            second_bufnr ~= nil and vim.api.nvim_buf_is_valid(second_bufnr)
+        )
+
+        coordinator:clear("t2", false)
+        assert.is_nil(coordinator.diff_state.split_state)
+    end)
+
     it("previews only the first file's diffs in split layout", function()
         Config.diff_preview.layout = "split"
         local second_path = vim.fn.tempname() .. ".lua"

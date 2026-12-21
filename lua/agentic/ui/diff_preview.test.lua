@@ -2005,6 +2005,43 @@ describe("diff_preview owner isolation", function()
     end)
 
     it(
+        "does not compose a successor diff against an unapproved suggestion",
+        function()
+            local path = vim.fn.tempname() .. ".lua"
+            --- @type agentic.ui.DiffState
+            local state = {}
+            show_new(path, state, "before", nil, "tc-old")
+            local bufnr = state.preview_bufnr
+            assert.is_not_nil(bufnr)
+            ---@cast bufnr integer
+
+            local shown = DiffPreview.show_diff({
+                file_path = path,
+                diff = { old = { "before" }, new = { "after" } },
+                state = state,
+                tool_call_id = "tc-new",
+                get_winid = function(target)
+                    local winid = vim.api.nvim_get_current_win()
+                    vim.api.nvim_win_set_buf(winid, target)
+                    return winid
+                end,
+            })
+
+            assert.is_false(shown)
+            assert.equal(bufnr, state.preview_bufnr)
+            assert.equal("tc-old", state.preview_tool_call_id)
+            assert.equal(
+                "tc-old",
+                vim.b[bufnr]._agentic_suggestion_tool_call_id
+            )
+            assert.same(
+                { "before" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            )
+        end
+    )
+
+    it(
         "keeps a successor suggestion after an earlier call cleans up",
         function()
             local path = vim.fn.tempname() .. ".lua"

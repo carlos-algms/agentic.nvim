@@ -161,7 +161,12 @@ function DiffCoordinator:clear(tool_call_id, is_rejection)
     if active_owner ~= nil and active_owner ~= tool_call_id then
         return
     end
-    DiffPreview.clear_diff(file_path, is_rejection, self.diff_state)
+    DiffPreview.clear_diff(
+        file_path,
+        is_rejection,
+        self.diff_state,
+        tool_call_id
+    )
 end
 
 return DiffCoordinator
