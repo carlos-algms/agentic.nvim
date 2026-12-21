@@ -1,116 +1,74 @@
 # Provider system
 
-Generic ACP client: one `ACPClient` for every provider, no per-provider
-adapters (ADR 0005). Provider quirks live in protected `ACPClient` methods.
+Use one generic `ACPClient` for every provider; keep no per-provider adapter
+files. See ADR 0005. Put provider quirks in protected `ACPClient` methods.
 
-Adding a provider is a config entry under `acp_providers` in
+Add a provider as an `acp_providers` entry in
 `lua/agentic/config_default.lua`. Runtime flow, lifecycle, and framing: skill
 `agentic-acp-protocol-flow`.
 
 ## Protocol contracts
 
-- `set_config_option(session_id, config_id, ...)` takes `ConfigOption.id`,
+- Pass `ConfigOption.id` to `set_config_option(session_id, config_id, ...)`,
   never the category string (`"mode"`, `"model"`). `id` and `category` are
   different fields.
-- The `session/request_permission` response is double-nested on purpose, per
-  the ACP spec: `{ outcome = { outcome = "selected", optionId = ... } }`.
-- Sessions live only with the provider, listed via `session/list`. Local session
-  persistence was removed in PR #169; do not add a disk cache fallback.
-- The raw-input diff fallback reads `replace_all` (snake_case) only. No known
+- Double-nest the `session/request_permission` response per the ACP spec:
+  `{ outcome = { outcome = "selected", optionId = ... } }`.
+- Keep sessions with the provider only; list them via `session/list`. Do not add
+  a local disk cache fallback.
+- Read `replace_all` (snake_case) only in the raw-input diff fallback. No known
   provider sends `replaceAll`.
 
-## A request handler MUST always answer; a notification handler need not
+## Always answer permission requests
 
-`ACPClient:_handle_notification` dispatches two shapes of inbound JSON-RPC
-message, and they carry opposite obligations:
+`ACPClient:_handle_notification` handles two inbound JSON-RPC shapes with
+opposite obligations:
 
-- A **notification** (`session/update`) has no `id`. Nothing is waiting on it, so
-  dropping it when the subscriber is gone is correct.
+- A **notification** (`session/update`) has no `id`. Nothing waits on it; drop
+  it when the subscriber is gone.
 - A **request** (`session/request_permission`) has an `id`. The provider blocks
-  until that `id` is answered, and the subprocess is **shared across every
-  session** (ADR 0004), so one unanswered request hangs the agent for all of them.
-  Every exit path owes a `__send_result`.
+  until that `id` is answered, and the subprocess is shared across every session
+  (ADR 0004). One unanswered request hangs the agent for all sessions. Every
+  exit path must send one `__send_result`.
 
-`ACPClient:__with_subscriber` therefore takes an `on_missing` callback:
+`ACPClient:__with_subscriber(session_id, callback, on_missing)` fires
+`on_missing` on both misses: no subscriber when the message arrives, and the
+subscriber dropped while the `vim.schedule` body is queued. Re-resolve the
+subscriber inside the schedule; `cancel_session` can nil it mid-flight.
 
-```lua
---- @param on_missing fun()|nil Runs when no subscriber answers
-function ACPClient:__with_subscriber(session_id, callback, on_missing)
-```
+Only `__handle_request_permission` passes `on_missing` and answers
+`{ outcome = "cancelled" }`. Notification call sites pass nothing and return
+silently.
 
-It fires on **both** misses — the synchronous one (no subscriber when the message
-arrives) and the deferred one (the subscriber was dropped while the `vim.schedule`
-body sat in the queue). The subscriber is re-resolved **inside** the schedule for
-exactly that reason; `cancel_session` nils it mid-flight.
+### Answer once when dispatch throws
 
-Only `__handle_request_permission` passes `on_missing`, answering
-`{ outcome = "cancelled" }`. The three notification call sites pass nothing and
-keep returning silently.
+Wrap the permission dispatch body in a `pcall` that logs with `Logger.notify`
+and answers `{ outcome = "cancelled" }` on failure.
 
-Regression:
-`lua/agentic/acp/acp_client.test.lua::"answers cancelled when the subscriber is gone"`.
+- The top-level type guard validates only the top level. Subscriber callbacks
+  and nested tool-call content can still throw inside the `vim.schedule` body.
+  Do not harden `__build_tool_call_message` instead; one boundary guard covers
+  all throws.
+- Call `Logger.notify` even when `answer` is already a no-op. A silent cancel
+  hides UI defects behind a missing prompt.
+- Keep `answer` idempotent. A subscriber can call `callback` then throw; the
+  `id` is already answered, and a second `__send_result` on one `id` violates
+  the protocol. Never overwrite a real `selected` outcome.
 
-### The dispatch body MUST answer even when it throws
+### Keep permission state per id
 
-A missing subscriber is not the only way to strand the `id`. The pre-dispatch
-type guard in `__handle_request_permission` only validates the payload's **top
-level**; everything below it runs unchecked inside the `vim.schedule` body, where
-three reachable throws left the `id` unanswered:
-
-- `subscriber.on_request_permission` throws (a UI defect)
-- `subscriber.on_tool_call_update` throws (same)
-- `__build_tool_call_message` throws on a payload the type guard accepts.
-  `update.content` is type-checked but its **elements** are not, so
-  `toolCall = { toolCallId = "t1", content = { 5 } }` indexes a number.
-
-`vim.schedule` swallows the error, so the transport read loop survives — which is
-why this failed silently rather than crashing. The shared subprocess (ADR 0004)
-just waits, and every session hangs with it.
-
-The dispatch body is therefore wrapped in a `pcall` that answers
-`{ outcome = "cancelled" }` on failure. Two rules govern it:
-
-- It MUST `Logger.notify` the error, **including when `answer` is already a
-  no-op**. A silent cancel hides genuine UI bugs in `on_request_permission`
-  behind a permission prompt that merely "didn't appear".
-- `answer` MUST be idempotent. The subscriber can invoke its callback and _then_
-  throw; the `id` is already answered at that point, and a second `__send_result`
-  on one `id` is a protocol violation. The guard's cancel is a no-op once
-  answered, so a real `selected` outcome is never overwritten.
-
-Do NOT harden `__build_tool_call_message` instead. One guard at the dispatch
-boundary closes all three variants; hardening the builder is a larger diff for
-the same bug and still would not cover a throwing subscriber callback.
-
-Regressions:
-
-- `lua/agentic/acp/acp_client.test.lua::"answers cancelled when on_request_permission throws"`
-- `lua/agentic/acp/acp_client.test.lua::"answers cancelled when on_tool_call_update throws"`
-- `lua/agentic/acp/acp_client.test.lua::"answers cancelled when the nested tool call content is malformed"`
-- `lua/agentic/acp/acp_client.test.lua::"answers once when the handler answers and then throws"`
-
-### Permission state is per-`id`, never shared
-
-An agent can leave several `session/request_permission` requests outstanding at
-once, and the user may answer them in any order — or never answer some. The
 `PermissionManager` keys `pending` by `tool_call_id` and supports out-of-order
-`resolve`, so the ACP layer must match it.
+`resolve`; the ACP layer must match that.
 
-`answered` and `answer` are therefore **locals of each
-`__handle_request_permission` invocation**, closing over that invocation's
-`message_id`. Hoisting either onto `self` (or any module-level table) crosses the
-wires: a shared `answered` swallows the second answer, and a shared `message_id`
-pairs one request's `optionId` with another's `id`.
+Keep `answered` and `answer` as locals of each `__handle_request_permission`
+invocation, closing over that invocation's `message_id`. Never hoist either onto
+`self` or a module-level table: a shared `answered` drops a second answer, and a
+shared `message_id` pairs one request's `optionId` with another's `id`.
 
-Each outstanding request also owns its failures. A throw in one dispatch cancels
-only that `id`, and a subscriber dropped between two dispatches cancels only the
-one still queued — the sibling holding a live `answer` closure resolves normally.
+Each outstanding request owns its failures. A throw in one dispatch cancels only
+that `id`; a subscriber dropped between dispatches cancels only the one still
+queued; siblings holding a live `answer` closure resolve normally.
 
-`PermissionManager:clear()` fires **every** pending callback with `nil`, so all
-outstanding `id`s answer `cancelled`. That is correct on teardown: each `answer`
-is a distinct closure, so the manager's fan-out maps one-to-one onto the
-outstanding requests with no double-send.
-
-Regressions in
-`lua/agentic/acp/acp_client.test.lua::"__handle_request_permission concurrency"`,
-notably `"answers two outstanding requests in reverse order"`.
+`PermissionManager:clear()` calls every pending callback with `nil`, so all
+outstanding `id`s answer cancelled. Each `answer` is a distinct closure, so the
+fan-out maps one-to-one onto outstanding requests with no double-send.

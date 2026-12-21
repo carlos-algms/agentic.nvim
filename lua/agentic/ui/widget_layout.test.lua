@@ -333,187 +333,198 @@ describe("WidgetLayout", function()
             end
         )
 
-        it(
-            "creates a fresh chat window when the cached one is in another tab",
+        describe(
+            "replaces cached windows from another or dead tabpage",
             function()
-                vim.cmd("tabnew")
+                it(
+                    "creates a fresh chat window when the cached one is in another tab",
+                    function()
+                        vim.cmd("tabnew")
 
-                local win_nrs = {}
-                local files_buf = vim.api.nvim_create_buf(false, true)
-                -- Non-empty, else `open_or_resize_dynamic_window` takes the
-                -- close-and-forget branch and never reaches the reuse check.
-                vim.api.nvim_buf_set_lines(
-                    files_buf,
-                    0,
-                    -1,
-                    false,
-                    { "- some/file.lua" }
+                        local win_nrs = {}
+                        local files_buf = vim.api.nvim_create_buf(false, true)
+                        -- Non-empty, else `open_or_resize_dynamic_window` takes the
+                        -- close-and-forget branch and never reaches the reuse check.
+                        vim.api.nvim_buf_set_lines(
+                            files_buf,
+                            0,
+                            -1,
+                            false,
+                            { "- some/file.lua" }
+                        )
+
+                        local buf_nrs = {
+                            chat = vim.api.nvim_create_buf(false, true),
+                            input = vim.api.nvim_create_buf(false, true),
+                            code = vim.api.nvim_create_buf(false, true),
+                            files = files_buf,
+                            diagnostics = vim.api.nvim_create_buf(false, true),
+                            todos = vim.api.nvim_create_buf(false, true),
+                        }
+
+                        WidgetLayout.open({
+                            buf_nrs = buf_nrs,
+                            win_nrs = win_nrs,
+                            position = "right",
+                            focus_prompt = false,
+                        })
+
+                        local first_chat = win_nrs.chat
+                        local first_files = win_nrs.files
+                        assert.is_not_nil(first_chat)
+                        assert.is_not_nil(first_files)
+
+                        vim.cmd("tabnew")
+                        local second_tab = vim.api.nvim_get_current_tabpage()
+
+                        WidgetLayout.open({
+                            buf_nrs = buf_nrs,
+                            win_nrs = win_nrs,
+                            position = "right",
+                            focus_prompt = false,
+                        })
+
+                        -- A valid handle from another tab renders nothing where the user
+                        -- is looking, so it must not be reused.
+                        assert.is_not.equal(first_chat, win_nrs.chat)
+                        assert.equal(
+                            second_tab,
+                            vim.api.nvim_win_get_tabpage(win_nrs.chat)
+                        )
+                        assert.equal(
+                            second_tab,
+                            vim.api.nvim_win_get_tabpage(win_nrs.input)
+                        )
+
+                        -- Dynamic panels gained the same ownership only in this fix:
+                        -- reusing the foreign handle split one widget's topology across
+                        -- two tabs, leaving an untracked panel behind.
+                        assert.is_not.equal(first_files, win_nrs.files)
+                        assert.equal(
+                            second_tab,
+                            vim.api.nvim_win_get_tabpage(win_nrs.files)
+                        )
+                        assert.is_false(vim.api.nvim_win_is_valid(first_files))
+
+                        assert.equal(0, notify_stub.call_count)
+
+                        WidgetLayout.close(win_nrs)
+                        pcall(function()
+                            vim.cmd("tabclose")
+                        end)
+                        pcall(function()
+                            vim.cmd("tabclose")
+                        end)
+                    end
                 )
 
-                local buf_nrs = {
-                    chat = vim.api.nvim_create_buf(false, true),
-                    input = vim.api.nvim_create_buf(false, true),
-                    code = vim.api.nvim_create_buf(false, true),
-                    files = files_buf,
-                    diagnostics = vim.api.nvim_create_buf(false, true),
-                    todos = vim.api.nvim_create_buf(false, true),
-                }
+                -- A background session emptying a panel is an async content update, so
+                -- the cached handle can belong to a tab the user has since closed. On
+                -- 0.11.x such a handle still answers `nvim_win_is_valid` and segfaults
+                -- in `nvim_win_close`; the cursor must also stay in the user's tab.
+                it("clears an empty panel whose tabpage is gone", function()
+                    vim.cmd("tabnew")
+                    local dead_tab = vim.api.nvim_get_current_tabpage()
+                    vim.cmd("tabclose!")
+                    local live_tab = vim.api.nvim_get_current_tabpage()
 
-                WidgetLayout.open({
-                    buf_nrs = buf_nrs,
-                    win_nrs = win_nrs,
-                    position = "right",
-                    focus_prompt = false,
-                })
+                    -- A handle no window ever had, forced stale-valid: the tabpage is the
+                    -- only axis left that can reject it.
+                    local dead_win = 99999
+                    local real_is_valid = vim.api.nvim_win_is_valid
+                    stub_api("nvim_win_is_valid"):invokes(function(win)
+                        return win == dead_win or real_is_valid(win)
+                    end)
+                    local real_get_tabpage = vim.api.nvim_win_get_tabpage
+                    stub_api("nvim_win_get_tabpage"):invokes(function(win)
+                        if win == dead_win then
+                            return dead_tab
+                        end
+                        return real_get_tabpage(win)
+                    end)
+                    local close_stub = stub_api("nvim_win_close")
 
-                local first_chat = win_nrs.chat
-                local first_files = win_nrs.files
-                assert.is_not_nil(first_chat)
-                assert.is_not_nil(first_files)
+                    local win_nrs = { files = dead_win }
+                    local buf_nrs = {
+                        chat = vim.api.nvim_create_buf(false, true),
+                        input = vim.api.nvim_create_buf(false, true),
+                        code = vim.api.nvim_create_buf(false, true),
+                        files = vim.api.nvim_create_buf(false, true),
+                        diagnostics = vim.api.nvim_create_buf(false, true),
+                        todos = vim.api.nvim_create_buf(false, true),
+                    }
 
-                vim.cmd("tabnew")
-                local second_tab = vim.api.nvim_get_current_tabpage()
+                    WidgetLayout.open({
+                        buf_nrs = buf_nrs,
+                        win_nrs = win_nrs,
+                        position = "right",
+                        focus_prompt = false,
+                    })
 
-                WidgetLayout.open({
-                    buf_nrs = buf_nrs,
-                    win_nrs = win_nrs,
-                    position = "right",
-                    focus_prompt = false,
-                })
+                    assert.is_nil(win_nrs.files)
+                    assert.is_false(close_stub:called_with(dead_win, true))
+                    assert.equal(live_tab, vim.api.nvim_get_current_tabpage())
+                    assert.equal(0, notify_stub.call_count)
 
-                -- A valid handle from another tab renders nothing where the user
-                -- is looking, so it must not be reused.
-                assert.is_not.equal(first_chat, win_nrs.chat)
-                assert.equal(
-                    second_tab,
-                    vim.api.nvim_win_get_tabpage(win_nrs.chat)
-                )
-                assert.equal(
-                    second_tab,
-                    vim.api.nvim_win_get_tabpage(win_nrs.input)
-                )
-
-                -- Dynamic panels gained the same ownership only in this fix:
-                -- reusing the foreign handle split one widget's topology across
-                -- two tabs, leaving an untracked panel behind.
-                assert.is_not.equal(first_files, win_nrs.files)
-                assert.equal(
-                    second_tab,
-                    vim.api.nvim_win_get_tabpage(win_nrs.files)
-                )
-                assert.is_false(vim.api.nvim_win_is_valid(first_files))
-
-                assert.equal(0, notify_stub.call_count)
-
-                WidgetLayout.close(win_nrs)
-                pcall(function()
-                    vim.cmd("tabclose")
+                    WidgetLayout.close(win_nrs)
+                    pcall(function()
+                        vim.cmd("tabclose")
+                    end)
                 end)
-                pcall(function()
-                    vim.cmd("tabclose")
-                end)
+
+                -- A session moved to another tab reopens its panels there. The handles
+                -- cached from the previous tab are still valid and still hold the same
+                -- buffers, so leaving them open shows a second copy of the widget in the
+                -- tab the user left, untracked by `win_nrs`.
+                it(
+                    "closes cached panel windows left in another tabpage",
+                    function()
+                        local buf_nrs = {
+                            chat = vim.api.nvim_create_buf(false, true),
+                            input = vim.api.nvim_create_buf(false, true),
+                            code = vim.api.nvim_create_buf(false, true),
+                            files = vim.api.nvim_create_buf(false, true),
+                            diagnostics = vim.api.nvim_create_buf(false, true),
+                            todos = vim.api.nvim_create_buf(false, true),
+                        }
+                        local win_nrs = {}
+
+                        vim.cmd("tabnew")
+
+                        WidgetLayout.open({
+                            buf_nrs = buf_nrs,
+                            win_nrs = win_nrs,
+                            position = "right",
+                            focus_prompt = false,
+                        })
+
+                        local old_chat = win_nrs.chat
+                        local old_input = win_nrs.input
+                        assert.is_true(vim.api.nvim_win_is_valid(old_chat))
+                        assert.is_true(vim.api.nvim_win_is_valid(old_input))
+
+                        vim.cmd("tabnew")
+                        local second_tab = vim.api.nvim_get_current_tabpage()
+
+                        WidgetLayout.open({
+                            buf_nrs = buf_nrs,
+                            win_nrs = win_nrs,
+                            position = "right",
+                            focus_prompt = false,
+                        })
+
+                        assert.is_false(vim.api.nvim_win_is_valid(old_chat))
+                        assert.is_false(vim.api.nvim_win_is_valid(old_input))
+                        assert.equal(
+                            second_tab,
+                            vim.api.nvim_win_get_tabpage(win_nrs.chat)
+                        )
+
+                        WidgetLayout.close(win_nrs)
+                    end
+                )
             end
         )
-
-        -- A background session emptying a panel is an async content update, so
-        -- the cached handle can belong to a tab the user has since closed. On
-        -- 0.11.x such a handle still answers `nvim_win_is_valid` and segfaults
-        -- in `nvim_win_close`; the cursor must also stay in the user's tab.
-        it("clears an empty panel whose tabpage is gone", function()
-            vim.cmd("tabnew")
-            local dead_tab = vim.api.nvim_get_current_tabpage()
-            vim.cmd("tabclose!")
-            local live_tab = vim.api.nvim_get_current_tabpage()
-
-            -- A handle no window ever had, forced stale-valid: the tabpage is the
-            -- only axis left that can reject it.
-            local dead_win = 99999
-            local real_is_valid = vim.api.nvim_win_is_valid
-            stub_api("nvim_win_is_valid"):invokes(function(win)
-                return win == dead_win or real_is_valid(win)
-            end)
-            local real_get_tabpage = vim.api.nvim_win_get_tabpage
-            stub_api("nvim_win_get_tabpage"):invokes(function(win)
-                if win == dead_win then
-                    return dead_tab
-                end
-                return real_get_tabpage(win)
-            end)
-            local close_stub = stub_api("nvim_win_close")
-
-            local win_nrs = { files = dead_win }
-            local buf_nrs = {
-                chat = vim.api.nvim_create_buf(false, true),
-                input = vim.api.nvim_create_buf(false, true),
-                code = vim.api.nvim_create_buf(false, true),
-                files = vim.api.nvim_create_buf(false, true),
-                diagnostics = vim.api.nvim_create_buf(false, true),
-                todos = vim.api.nvim_create_buf(false, true),
-            }
-
-            WidgetLayout.open({
-                buf_nrs = buf_nrs,
-                win_nrs = win_nrs,
-                position = "right",
-                focus_prompt = false,
-            })
-
-            assert.is_nil(win_nrs.files)
-            assert.is_false(close_stub:called_with(dead_win, true))
-            assert.equal(live_tab, vim.api.nvim_get_current_tabpage())
-            assert.equal(0, notify_stub.call_count)
-
-            WidgetLayout.close(win_nrs)
-            pcall(function()
-                vim.cmd("tabclose")
-            end)
-        end)
-
-        -- A session moved to another tab reopens its panels there. The handles
-        -- cached from the previous tab are still valid and still hold the same
-        -- buffers, so leaving them open shows a second copy of the widget in the
-        -- tab the user left, untracked by `win_nrs`.
-        it("closes cached panel windows left in another tabpage", function()
-            local buf_nrs = {
-                chat = vim.api.nvim_create_buf(false, true),
-                input = vim.api.nvim_create_buf(false, true),
-                code = vim.api.nvim_create_buf(false, true),
-                files = vim.api.nvim_create_buf(false, true),
-                diagnostics = vim.api.nvim_create_buf(false, true),
-                todos = vim.api.nvim_create_buf(false, true),
-            }
-            local win_nrs = {}
-
-            vim.cmd("tabnew")
-
-            WidgetLayout.open({
-                buf_nrs = buf_nrs,
-                win_nrs = win_nrs,
-                position = "right",
-                focus_prompt = false,
-            })
-
-            local old_chat = win_nrs.chat
-            local old_input = win_nrs.input
-            assert.is_true(vim.api.nvim_win_is_valid(old_chat))
-            assert.is_true(vim.api.nvim_win_is_valid(old_input))
-
-            vim.cmd("tabnew")
-            local second_tab = vim.api.nvim_get_current_tabpage()
-
-            WidgetLayout.open({
-                buf_nrs = buf_nrs,
-                win_nrs = win_nrs,
-                position = "right",
-                focus_prompt = false,
-            })
-
-            assert.is_false(vim.api.nvim_win_is_valid(old_chat))
-            assert.is_false(vim.api.nvim_win_is_valid(old_input))
-            assert.equal(second_tab, vim.api.nvim_win_get_tabpage(win_nrs.chat))
-
-            WidgetLayout.close(win_nrs)
-        end)
 
         it("should fall back to right for invalid position", function()
             vim.cmd("tabnew")

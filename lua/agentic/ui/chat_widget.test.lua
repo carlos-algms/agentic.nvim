@@ -128,58 +128,80 @@ describe("agentic.ui.ChatWidget", function()
                 end
             )
 
-            it("hide() closes all windows and preserves buffers", function()
-                widget:show()
+            describe(
+                "keeps buffers while replacing windows on hide and show",
+                function()
+                    it(
+                        "hide() closes all windows and preserves buffers",
+                        function()
+                            widget:show()
 
-                local chat_win = widget.win_nrs.chat
-                local input_win = widget.win_nrs.input
-                local chat_buf = widget.buf_nrs.chat
-                local input_buf = widget.buf_nrs.input
+                            local chat_win = widget.win_nrs.chat
+                            local input_win = widget.win_nrs.input
+                            local chat_buf = widget.buf_nrs.chat
+                            local input_buf = widget.buf_nrs.input
 
-                widget:hide()
+                            widget:hide()
 
-                assert.is_false(vim.api.nvim_win_is_valid(chat_win))
-                assert.is_false(vim.api.nvim_win_is_valid(input_win))
-                assert.is_nil(widget.win_nrs.chat)
-                assert.is_nil(widget.win_nrs.input)
-                assert.is_falsy(widget:is_open())
+                            assert.is_false(vim.api.nvim_win_is_valid(chat_win))
+                            assert.is_false(
+                                vim.api.nvim_win_is_valid(input_win)
+                            )
+                            assert.is_nil(widget.win_nrs.chat)
+                            assert.is_nil(widget.win_nrs.input)
+                            assert.is_falsy(widget:is_open())
 
-                assert.equal(chat_buf, widget.buf_nrs.chat)
-                assert.equal(input_buf, widget.buf_nrs.input)
-                assert.is_true(vim.api.nvim_buf_is_valid(chat_buf))
-                assert.is_true(vim.api.nvim_buf_is_valid(input_buf))
-            end)
+                            assert.equal(chat_buf, widget.buf_nrs.chat)
+                            assert.equal(input_buf, widget.buf_nrs.input)
+                            assert.is_true(vim.api.nvim_buf_is_valid(chat_buf))
+                            assert.is_true(vim.api.nvim_buf_is_valid(input_buf))
+                        end
+                    )
 
-            it("show() is idempotent when called multiple times", function()
-                widget:show()
-                local first_chat_win = widget.win_nrs.chat
+                    it(
+                        "show() is idempotent when called multiple times",
+                        function()
+                            widget:show()
+                            local first_chat_win = widget.win_nrs.chat
 
-                widget:show()
+                            widget:show()
 
-                assert.equal(first_chat_win, widget.win_nrs.chat)
-                assert.is_true(vim.api.nvim_win_is_valid(widget.win_nrs.chat))
-            end)
+                            assert.equal(first_chat_win, widget.win_nrs.chat)
+                            assert.is_true(
+                                vim.api.nvim_win_is_valid(widget.win_nrs.chat)
+                            )
+                        end
+                    )
 
-            it("hide() is safe when called multiple times", function()
-                widget:show()
-                widget:hide()
+                    it("hide() is safe when called multiple times", function()
+                        widget:show()
+                        widget:hide()
 
-                assert.has_no_errors(function()
-                    widget:hide()
-                end)
-            end)
+                        assert.has_no_errors(function()
+                            widget:hide()
+                        end)
+                    end)
 
-            it("show() after hide() creates new windows", function()
-                widget:show()
-                local first_chat_win = widget.win_nrs.chat
-                widget:hide()
+                    it("show() after hide() creates new windows", function()
+                        widget:show()
+                        local first_chat_win = widget.win_nrs.chat
+                        widget:hide()
 
-                widget:show()
+                        widget:show()
 
-                assert.are_not.equal(first_chat_win, widget.win_nrs.chat)
-                assert.is_false(vim.api.nvim_win_is_valid(first_chat_win))
-                assert.is_true(vim.api.nvim_win_is_valid(widget.win_nrs.chat))
-            end)
+                        assert.are_not.equal(
+                            first_chat_win,
+                            widget.win_nrs.chat
+                        )
+                        assert.is_false(
+                            vim.api.nvim_win_is_valid(first_chat_win)
+                        )
+                        assert.is_true(
+                            vim.api.nvim_win_is_valid(widget.win_nrs.chat)
+                        )
+                    end)
+                end
+            )
 
             it("windows are created in correct tabpage", function()
                 widget:show()
@@ -1120,31 +1142,41 @@ describe("agentic.ui.ChatWidget", function()
             end
         )
 
-        it("tears down the hidden chat window on destroy", function()
-            local widget_ref = widget
-            local hidden = widget._hidden_chat_winid
-            assert.is_true(vim.api.nvim_win_is_valid(hidden))
+        describe(
+            "tears down and replaces hidden floats without leaking windows",
+            function()
+                it("tears down the hidden chat window on destroy", function()
+                    local widget_ref = widget
+                    local hidden = widget._hidden_chat_winid
+                    assert.is_true(vim.api.nvim_win_is_valid(hidden))
 
-            widget:destroy()
-            widget = nil
+                    widget:destroy()
+                    widget = nil
 
-            assert.is_false(vim.api.nvim_win_is_valid(hidden))
-            assert.is_nil(widget_ref._hidden_chat_winid)
-        end)
+                    assert.is_false(vim.api.nvim_win_is_valid(hidden))
+                    assert.is_nil(widget_ref._hidden_chat_winid)
+                end)
 
-        it("does not leak a hidden float across hide() calls", function()
-            widget:show({ focus_prompt = false })
-            widget:hide()
+                it(
+                    "does not leak a hidden float across hide() calls",
+                    function()
+                        widget:show({ focus_prompt = false })
+                        widget:hide()
 
-            local first_hidden = widget._hidden_chat_winid
-            assert.is_not_nil(first_hidden)
+                        local first_hidden = widget._hidden_chat_winid
+                        assert.is_not_nil(first_hidden)
 
-            widget:hide()
+                        widget:hide()
 
-            assert.is_false(vim.api.nvim_win_is_valid(first_hidden))
-            assert.is_not_nil(widget._hidden_chat_winid)
-            assert.is_true(vim.api.nvim_win_is_valid(widget._hidden_chat_winid))
-        end)
+                        assert.is_false(vim.api.nvim_win_is_valid(first_hidden))
+                        assert.is_not_nil(widget._hidden_chat_winid)
+                        assert.is_true(
+                            vim.api.nvim_win_is_valid(widget._hidden_chat_winid)
+                        )
+                    end
+                )
+            end
+        )
     end)
 
     describe("get_visible_tab_id", function()
@@ -1431,64 +1463,85 @@ describe("agentic.ui.ChatWidget", function()
             end
         end)
 
-        it("returns nil for a hidden widget", function()
-            assert.is_nil(widget:find_first_non_widget_window())
+        describe(
+            "scopes fallback window lookup to the widget's own tabpage",
+            function()
+                it("returns nil for a hidden widget", function()
+                    assert.is_nil(widget:find_first_non_widget_window())
 
-            widget:show({ focus_prompt = false })
-            assert.is_not_nil(widget:find_first_non_widget_window())
+                    widget:show({ focus_prompt = false })
+                    assert.is_not_nil(widget:find_first_non_widget_window())
 
-            widget:hide()
-            assert.is_nil(widget:find_first_non_widget_window())
-        end)
+                    widget:hide()
+                    assert.is_nil(widget:find_first_non_widget_window())
+                end)
 
-        it("never returns another widget's window in the same tab", function()
-            widget:show({ focus_prompt = false })
-            widget2 = ChatWidget:new(spy.new(function() end) --[[@as function]])
-            widget2:show({ focus_prompt = false })
+                it(
+                    "never returns another widget's window in the same tab",
+                    function()
+                        widget:show({ focus_prompt = false })
+                        widget2 = ChatWidget:new(
+                            spy.new(function() end) --[[@as function]]
+                        )
+                        widget2:show({ focus_prompt = false })
 
-            local own = widget:find_first_non_widget_window()
-            local other = widget2:find_first_non_widget_window()
-            assert.is_not_nil(own)
-            assert.is_not_nil(other)
+                        local own = widget:find_first_non_widget_window()
+                        local other = widget2:find_first_non_widget_window()
+                        assert.is_not_nil(own)
+                        assert.is_not_nil(other)
 
-            for _, pair in ipairs({
-                { own, widget2.win_nrs },
-                { own, widget.win_nrs },
-                { other, widget.win_nrs },
-                { other, widget2.win_nrs },
-            }) do
-                for _, winid in pairs(pair[2]) do
-                    assert.is_not.equal(pair[1], winid)
-                end
+                        for _, pair in ipairs({
+                            { own, widget2.win_nrs },
+                            { own, widget.win_nrs },
+                            { other, widget.win_nrs },
+                            { other, widget2.win_nrs },
+                        }) do
+                            for _, winid in pairs(pair[2]) do
+                                assert.is_not.equal(pair[1], winid)
+                            end
+                        end
+                    end
+                )
+
+                it(
+                    "does not fall back to an eligible window in another tab",
+                    function()
+                        widget:show({ focus_prompt = false })
+                        local widget_tab = widget:get_visible_tab_id()
+
+                        for _, winid in
+                            ipairs(vim.api.nvim_tabpage_list_wins(widget_tab))
+                        do
+                            if not vim.w[winid].agentic_bufnr then
+                                pcall(vim.api.nvim_win_close, winid, true)
+                            end
+                        end
+
+                        -- Another tab holds an eligible editor window. A global
+                        -- `nvim_list_wins()` enumeration hands it back, and `hide`/`destroy`
+                        -- then closes the widget's own tab out from under the user.
+                        vim.cmd("tabnew")
+                        local other_tab = vim.api.nvim_get_current_tabpage()
+                        local other_win = vim.api.nvim_get_current_win()
+
+                        assert.is_nil(widget:find_first_non_widget_window())
+
+                        local fallback = widget:open_editor_window()
+                        assert.is_not_nil(fallback)
+                        ---@cast fallback integer
+                        assert.is_not.equal(other_win, fallback)
+                        assert.equal(
+                            widget_tab,
+                            vim.api.nvim_win_get_tabpage(fallback)
+                        )
+                        assert.equal(
+                            other_tab,
+                            vim.api.nvim_get_current_tabpage()
+                        )
+                    end
+                )
             end
-        end)
-
-        it("does not fall back to an eligible window in another tab", function()
-            widget:show({ focus_prompt = false })
-            local widget_tab = widget:get_visible_tab_id()
-
-            for _, winid in ipairs(vim.api.nvim_tabpage_list_wins(widget_tab)) do
-                if not vim.w[winid].agentic_bufnr then
-                    pcall(vim.api.nvim_win_close, winid, true)
-                end
-            end
-
-            -- Another tab holds an eligible editor window. A global
-            -- `nvim_list_wins()` enumeration hands it back, and `hide`/`destroy`
-            -- then closes the widget's own tab out from under the user.
-            vim.cmd("tabnew")
-            local other_tab = vim.api.nvim_get_current_tabpage()
-            local other_win = vim.api.nvim_get_current_win()
-
-            assert.is_nil(widget:find_first_non_widget_window())
-
-            local fallback = widget:open_editor_window()
-            assert.is_not_nil(fallback)
-            ---@cast fallback integer
-            assert.is_not.equal(other_win, fallback)
-            assert.equal(widget_tab, vim.api.nvim_win_get_tabpage(fallback))
-            assert.equal(other_tab, vim.api.nvim_get_current_tabpage())
-        end)
+        )
 
         it(
             "never returns a window showing a registered widget buffer it did not create",
@@ -1708,34 +1761,44 @@ describe("agentic.ui.ChatWidget", function()
             end
         end)
 
-        -- Destroying a session visible in ANOTHER tab is reachable from
-        -- `Agentic.destroy_session` and `SessionRestore`, both resolving through
-        -- `_most_recent`. Closing that tab's last windows invalidates the
-        -- tabpage silently: the user loses a tab with no error.
-        it(
-            "keeps the tabpage alive when the widget holds its only windows",
+        describe(
+            "preserves the user's tabpage when destroying a widget",
             function()
-                widget:show({ focus_prompt = false })
-                local widget_tab = widget:get_visible_tab_id()
+                -- Destroying a session visible in ANOTHER tab is reachable from
+                -- `Agentic.destroy_session` and `SessionRestore`, both resolving through
+                -- `_most_recent`. Closing that tab's last windows invalidates the
+                -- tabpage silently: the user loses a tab with no error.
+                it(
+                    "keeps the tabpage alive when the widget holds its only windows",
+                    function()
+                        widget:show({ focus_prompt = false })
+                        local widget_tab = widget:get_visible_tab_id()
 
-                for _, winid in
-                    ipairs(vim.api.nvim_tabpage_list_wins(widget_tab))
-                do
-                    if not vim.w[winid].agentic_bufnr then
-                        pcall(vim.api.nvim_win_close, winid, true)
+                        for _, winid in
+                            ipairs(vim.api.nvim_tabpage_list_wins(widget_tab))
+                        do
+                            if not vim.w[winid].agentic_bufnr then
+                                pcall(vim.api.nvim_win_close, winid, true)
+                            end
+                        end
+
+                        vim.cmd("tabnew")
+                        local other_tab = vim.api.nvim_get_current_tabpage()
+
+                        widget:destroy()
+                        widget = nil
+
+                        assert.is_true(
+                            vim.api.nvim_tabpage_is_valid(widget_tab)
+                        )
+                        assert.equal(
+                            other_tab,
+                            vim.api.nvim_get_current_tabpage()
+                        )
+
+                        vim.cmd("tabclose")
                     end
-                end
-
-                vim.cmd("tabnew")
-                local other_tab = vim.api.nvim_get_current_tabpage()
-
-                widget:destroy()
-                widget = nil
-
-                assert.is_true(vim.api.nvim_tabpage_is_valid(widget_tab))
-                assert.equal(other_tab, vim.api.nvim_get_current_tabpage())
-
-                vim.cmd("tabclose")
+                )
             end
         )
     end)
@@ -1772,7 +1835,7 @@ describe("agentic.ui.ChatWidget", function()
         end)
     end)
 
-    describe("header state ownership", function()
+    describe("keeps ownership and isolation of header state", function()
         local widget_a
         local widget_b
         --- @type table<integer, boolean>
@@ -2186,23 +2249,27 @@ end)
 
 -- Child process: WinClosed defers `hide` through `vim.schedule`; flushing
 -- in-process pumps mini.test's own queue.
-describe("agentic.ui.ChatWidget WinClosed deferred hide (child)", function()
-    local child = Child.new()
+describe(
+    "agentic.ui.ChatWidget keeps a widget-only tab alive after WinClosed (child)",
+    function()
+        local child = Child.new()
 
-    before_each(function()
-        child.setup()
-    end)
+        before_each(function()
+            child.setup()
+        end)
 
-    after_each(function()
-        child.stop()
-    end)
+        after_each(function()
+            child.stop()
+        end)
 
-    it("keeps a widget-only tab alive when the chat window closes", function()
-        -- `WinClosed` invalidates `win_nrs.chat` before the scheduled `hide`, so
-        -- `get_visible_tab_id()` answers nil and `_ensure_fallback_window`
-        -- returns early. `WidgetLayout.close` then takes the remaining windows
-        -- down with the tabpage.
-        child.lua([[
+        it(
+            "keeps a widget-only tab alive when the chat window closes",
+            function()
+                -- `WinClosed` invalidates `win_nrs.chat` before the scheduled `hide`, so
+                -- `get_visible_tab_id()` answers nil and `_ensure_fallback_window`
+                -- returns early. `WidgetLayout.close` then takes the remaining windows
+                -- down with the tabpage.
+                child.lua([[
             local ChatWidget = require("agentic.ui.chat_widget")
             vim.cmd("tabnew")
             _G.widget_tab = vim.api.nvim_get_current_tabpage()
@@ -2218,20 +2285,25 @@ describe("agentic.ui.ChatWidget WinClosed deferred hide (child)", function()
             vim.api.nvim_win_close(_G.widget.win_nrs.chat, true)
         ]])
 
-        child.flush()
+                child.flush()
 
-        assert.is_true(
-            child.lua_get("vim.api.nvim_tabpage_is_valid(_G.widget_tab)")
+                assert.is_true(
+                    child.lua_get(
+                        "vim.api.nvim_tabpage_is_valid(_G.widget_tab)"
+                    )
+                )
+                assert.is_true(
+                    child.lua_get(
+                        "#vim.api.nvim_tabpage_list_wins(_G.widget_tab) > 0"
+                    )
+                )
+            end
         )
-        assert.is_true(
-            child.lua_get("#vim.api.nvim_tabpage_list_wins(_G.widget_tab) > 0")
-        )
-    end)
 
-    it(
-        "keeps replacement windows after closing a cached cross-tab window",
-        function()
-            child.lua([[
+        it(
+            "keeps replacement windows after closing a cached cross-tab window",
+            function()
+                child.lua([[
             local ChatWidget = require("agentic.ui.chat_widget")
             _G.widget = ChatWidget:new(function() return true end)
             _G.widget:show({ focus_prompt = false })
@@ -2250,34 +2322,39 @@ describe("agentic.ui.ChatWidget WinClosed deferred hide (child)", function()
             _G.replacement_input = _G.widget.win_nrs.input
         ]])
 
-            child.flush()
+                child.flush()
 
-            assert.is_false(
-                child.lua_get("vim.api.nvim_win_is_valid(_G.stale_input)")
-            )
-            assert.equal(
-                child.lua_get("_G.replacement_chat"),
-                child.lua_get("_G.widget.win_nrs.chat")
-            )
-            assert.equal(
-                child.lua_get("_G.replacement_input"),
-                child.lua_get("_G.widget.win_nrs.input")
-            )
-            assert.is_true(
-                child.lua_get("vim.api.nvim_win_is_valid(_G.replacement_chat)")
-            )
-            assert.is_true(
-                child.lua_get("vim.api.nvim_win_is_valid(_G.replacement_input)")
-            )
-            assert.equal(
-                child.lua_get("_G.widget_tab"),
-                child.lua_get(
-                    "vim.api.nvim_win_get_tabpage(_G.replacement_chat)"
+                assert.is_false(
+                    child.lua_get("vim.api.nvim_win_is_valid(_G.stale_input)")
                 )
-            )
-        end
-    )
-end)
+                assert.equal(
+                    child.lua_get("_G.replacement_chat"),
+                    child.lua_get("_G.widget.win_nrs.chat")
+                )
+                assert.equal(
+                    child.lua_get("_G.replacement_input"),
+                    child.lua_get("_G.widget.win_nrs.input")
+                )
+                assert.is_true(
+                    child.lua_get(
+                        "vim.api.nvim_win_is_valid(_G.replacement_chat)"
+                    )
+                )
+                assert.is_true(
+                    child.lua_get(
+                        "vim.api.nvim_win_is_valid(_G.replacement_input)"
+                    )
+                )
+                assert.equal(
+                    child.lua_get("_G.widget_tab"),
+                    child.lua_get(
+                        "vim.api.nvim_win_get_tabpage(_G.replacement_chat)"
+                    )
+                )
+            end
+        )
+    end
+)
 
 describe("agentic.ui.ChatWidget WinClosed size memory (child)", function()
     local child = Child.new()

@@ -223,7 +223,7 @@ describe("agentic.ui.PermissionManager", function()
         )
     end)
 
-    describe("concurrent pending map", function()
+    describe("preserves order and supports out-of-order resolution", function()
         it(
             "keeps both requests in pending and preserves insertion order",
             function()
@@ -415,7 +415,7 @@ describe("agentic.ui.PermissionManager", function()
         )
     end)
 
-    describe("bracket cycle", function()
+    describe("cycles pending blocks without losing focus state", function()
         it(
             "installs cycle keymaps only while permissions are pending",
             function()
@@ -518,29 +518,34 @@ describe("agentic.ui.PermissionManager", function()
             assert.is_nil(pm.focused_id)
         end)
 
-        it("focus transition triggers exactly 2 status-row repaints", function()
-            seed_block("tc-1")
-            seed_block("tc-2")
+        describe("repaints status rows for the old and new focus", function()
+            it(
+                "focus transition triggers exactly 2 status-row repaints",
+                function()
+                    seed_block("tc-1")
+                    seed_block("tc-2")
 
-            pm:add_request(
-                make_request("tc-1"),
-                spy.new(function() end) --[[@as function]]
+                    pm:add_request(
+                        make_request("tc-1"),
+                        spy.new(function() end) --[[@as function]]
+                    )
+                    pm:add_request(
+                        make_request("tc-2"),
+                        spy.new(function() end) --[[@as function]]
+                    )
+
+                    repaint_spy = spy.on(writer, "repaint_status_row")
+                    pm:_cycle_focus(1)
+
+                    assert.equal(2, repaint_spy.call_count)
+                    local ids = {}
+                    for _, call in ipairs(repaint_spy.calls) do
+                        ids[call[2]] = true
+                    end
+                    assert.is_true(ids["tc-1"])
+                    assert.is_true(ids["tc-2"])
+                end
             )
-            pm:add_request(
-                make_request("tc-2"),
-                spy.new(function() end) --[[@as function]]
-            )
-
-            repaint_spy = spy.on(writer, "repaint_status_row")
-            pm:_cycle_focus(1)
-
-            assert.equal(2, repaint_spy.call_count)
-            local ids = {}
-            for _, call in ipairs(repaint_spy.calls) do
-                ids[call[2]] = true
-            end
-            assert.is_true(ids["tc-1"])
-            assert.is_true(ids["tc-2"])
         end)
     end)
 
@@ -897,7 +902,7 @@ describe("agentic.ui.PermissionManager", function()
         )
     end)
 
-    describe("digit keymap lifecycle", function()
+    describe("binds digit keys to the focused pending block", function()
         it("digit 2 submits option 2", function()
             seed_block("tc-1")
             local cb = spy.new(function() end)

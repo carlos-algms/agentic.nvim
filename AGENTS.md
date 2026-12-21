@@ -4,13 +4,12 @@
 providing AI-driven code assistance through a chat interface. Neovim 0.11+,
 LuaJIT 2.1 (Lua 5.1 semantics).
 
-Reach every other instruction file through the loading table below. Skip any
-file already in your context.
+Access every other instruction file through the loading table. Skip files
+already in context.
 
 ## Loading table
 
-Before you act, read every row whose trigger matches. Read it before the first
-action.
+Read every matching row before acting.
 
 | You are changing or doing                                                                                      | Read first                                                     |
 | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -43,13 +42,12 @@ every `.lua` file as CodeRabbit's review checklist. Edit both together.
 ## No assumptions
 
 Read the code before you decide or suggest. Search for existing patterns and
-verify types. Forbidden phrases: "this probably...", "I assume...", "it
-should...". Never suggest a partial implementation that the user must finish.
+verify types. Never use "this probably...", "I assume...", "it should...". Do not
+suggest a partial implementation that the user must finish.
 
 ## Banned everywhere
 
-Each ban has its reason and regression test in skill `agentic-lua-class`,
-reference `references/runtime-bans.md`.
+Reasons are in skill `agentic-lua-class`, reference `references/runtime-bans.md`.
 
 - `vim.notify` -> `Logger.notify`
 - any `nvim_*` call from a libuv callback -> `vim.schedule`, then resolve live

@@ -78,7 +78,7 @@ describe("agentic.utils.Hooks", function()
         assert.equal(vim.log.levels.ERROR, notify_stub.calls[1][2])
     end)
 
-    describe("invoke_sync", function()
+    describe("returns sync hook results without scheduling", function()
         --- @return agentic.UserConfig.BeforeFirstPromptData
         local function payload()
             --- @type agentic.UserConfig.BeforeFirstPromptData

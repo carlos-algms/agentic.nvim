@@ -9,9 +9,8 @@ description: >
 
 # Learn from rule gaps
 
-The repo improves itself by writing down what agents trip on. A rule written
-next to the code it governs is read on the next task; a rule kept in someone's
-memory is not.
+Write durable rules next to the code they govern. A rule kept in memory is lost
+to the next task.
 
 ## Triggers
 
@@ -24,13 +23,13 @@ memory is not.
 | A sub-agent report has a `Rule gaps` list | Append it to `rules-report.md`, then process it   |
 | `rules-report.md` exists                  | Process every entry                               |
 
-A one-off suppression ("ignore this line") is not a rule. Skip it.
+Skip one-off suppressions ("ignore this line"); they are not rules.
 
 ## `rules-report.md`
 
-The queue of gaps not fixed yet. It lives at the repo root, untracked and NOT
-gitignored, so `git status` shows it in every session until it is empty. Never
-stage or commit it; CI fails a PR that contains it.
+Queue of gaps not fixed yet. It lives at the repo root, untracked and NOT
+gitignored, so `git status` shows it until empty. Never stage or commit it; CI
+fails a PR that contains it.
 
 Only the agent that receives sub-agent reports appends to it. Sub-agents never
 write it. One entry per gap:
@@ -45,25 +44,26 @@ followed).
 
 ## Processing a gap
 
-1. Verify it against the current code. Read the code; do not trust the report
-2. `wrong`: fix or delete the rule. The code is the truth unless the gap shows
-   a bug; then fix the bug with TDD and keep the rule
-3. `missing`: write the rule where the loading table sends that file. Follow
-   skill `agentic-docs-authoring`: a runtime rule cites a test that fails without it,
-   and a banned token goes into the `BANNED` list in `scripts/check-rules.sh`,
-   unless Selene or LuaLS already fails `make validate` on it (see skill
-   `agentic-docs-authoring`)
-4. `broken`: the rule exists and was not read or not followed. Make it easier
-   to find: move it closer to the code, or into the loading table, or make it
-   mechanical (a check that fails). Rewording alone rarely helps
-5. Remove the entry from `rules-report.md`. Delete the file when it is empty
+1. Verify the gap against the current code. Read the code; do not trust the
+   report.
+2. `wrong`: fix or delete the rule. Treat the code as truth unless the gap shows
+   a bug; then fix the bug with TDD and keep the rule.
+3. `missing`: write the rule where the loading table sends that file. For a
+   runtime rule, follow skill `agentic-docs-authoring`: add a test under a
+   `describe()` block that states the invariant and why it exists, and do not
+   cite the test in docs. Add a banned token to the `BANNED` list in
+   `scripts/check-rules.sh` unless Selene or LuaLS already fails `make validate`
+   on it.
+4. `broken`: the rule exists and was not read or followed. Move it closer to the
+   code, add it to the loading table, or make it mechanical. Rewording alone
+   rarely helps.
+5. Remove the entry from `rules-report.md`; delete the file when empty.
 
-Rules go into the same change as the fix that revealed them. The human reviews
-them in the diff.
+Rules go into the same change as the fix that revealed them.
 
 ## CodeRabbit learnings export
 
 CodeRabbit keeps its own learnings. To move them into the repo, export
-`learnings.csv` from the CodeRabbit dashboard, sort by usage, and treat each
-prescriptive learning or API fact above about 100 uses as a `missing` gap.
-Leave suppressions ("intentional", "do not flag") in CodeRabbit.
+`learnings.csv` from the CodeRabbit dashboard, sort by usage, treat each
+prescriptive learning or API fact above about 100 uses as a `missing` gap, and
+leave suppressions ("intentional", "do not flag") in CodeRabbit.

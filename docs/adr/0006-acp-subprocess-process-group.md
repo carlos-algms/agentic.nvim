@@ -26,9 +26,6 @@ process-group leader (`setsid`).
 detached flag maps to `DETACHED_PROCESS` there and process groups behave
 differently.
 
-Regression test:
-`lua/agentic/acp/acp_transport.test.lua::"kills descendant processes when wrapper does not forward signals"`.
-
 ## Consequences
 
 - Wrappers that do not forward signals (codex-acp.js today, any future

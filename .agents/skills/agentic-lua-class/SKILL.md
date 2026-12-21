@@ -12,7 +12,7 @@ Load references only when needed:
 
 - `references/inheritance.md`: extending a class or adding inheritance
 - `references/luacats.md`: return format, optional types, typed variables, typed-array appends
-- `references/runtime-bans.md`: reason and regression test for each banned call
+- `references/runtime-bans.md`: reason for each banned call
 
 ## Class shape
 

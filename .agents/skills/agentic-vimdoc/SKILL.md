@@ -10,8 +10,8 @@ description: >
 
 Manually written, NOT auto-generated.
 `doc/agentic.txt` is user-facing. Describe behavior, configuration, keymaps,
-and public APIs. Do not add implementation details, internal module names, test
-names, or agent workflow rules.
+and public APIs. Do not add implementation details, internal module names, or
+agent workflow rules.
 
 ## When vimdoc MUST be updated
 

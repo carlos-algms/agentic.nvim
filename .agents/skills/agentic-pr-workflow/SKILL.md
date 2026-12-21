@@ -8,8 +8,8 @@ description: >
 
 # Pull request workflow
 
-CodeRabbit reviews every push to a non-draft PR and has a rate limit. Each rule
-below exists to keep the number of pushes, and so the number of reviews, low.
+CodeRabbit reviews every push to a non-draft PR and rate-limits reviews. Keep
+pushes to one per review round.
 
 ## Branch and commit
 
@@ -53,9 +53,9 @@ Never stage or commit these. If you staged one, unstage it:
    normal rules. Answering a review never skips them
 5. Only after the push, reply to the skipped findings. CodeRabbit then reviews
    the new commit once
-6. A resolved or "addressed" thread is not proof the fix landed. CodeRabbit
-   has marked a finding addressed before the fix commit existed. Trust it only
-   when a later review pass covers the fix commit
+6. Trust a resolved or "addressed" thread only when a later review pass covers
+   the fix commit; CodeRabbit can mark a finding addressed before the fix commit
+   exists
 
 ## Merging
 

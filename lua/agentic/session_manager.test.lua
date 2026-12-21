@@ -1035,7 +1035,7 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_on_session_update: user_message_chunk", function()
+    describe("keeps replayed user chunks as separate messages", function()
         --- @type TestSpy
         local write_message_spy
 
@@ -2528,135 +2528,28 @@ describe("agentic.SessionManager", function()
                 end)
             end
 
-            describe("before_first_prompt hook", function()
-                --- @type fun(data: agentic.UserConfig.BeforeFirstPromptData): string|nil
-                local original
-                --- @type TestStub
-                local notify_stub
+            describe(
+                "before_first_prompt hook can adjust or abort the first prompt",
+                function()
+                    --- @type fun(data: agentic.UserConfig.BeforeFirstPromptData): string|nil
+                    local original
+                    --- @type TestStub
+                    local notify_stub
 
-                before_each(function()
-                    original = Config.hooks.before_first_prompt
-                    notify_stub = spy.stub(Logger, "notify")
-                end)
-
-                after_each(function()
-                    Config.hooks.before_first_prompt = original
-                    notify_stub:revert()
-                end)
-
-                --- @param hook fun(data: agentic.UserConfig.BeforeFirstPromptData): string|nil
-                --- @return agentic.acp.Content[][]
-                local function first_prompts(hook)
-                    Config.hooks.before_first_prompt = hook
-                    local session = make_session()
-                    session._is_first_message = true
-                    session.agent.agent_capabilities = {
-                        promptCapabilities = { embeddedContext = false },
-                    }
-                    local prompts = {}
-                    session.agent.send_prompt = function(
-                        _self,
-                        _sid,
-                        prompt,
-                        callback
-                    )
-                        prompts[#prompts + 1] = prompt
-                        callback(nil, nil)
-                    end
-
-                    session:_handle_input_submit("hello")
-                    session:_handle_input_submit("second")
-                    flush_schedule()
-                    return prompts
-                end
-
-                it(
-                    "appends the return value after the environment info",
-                    function()
-                        local prompts = first_prompts(function()
-                            return "You are running in Neovim."
-                        end)
-
-                        assert.equal(
-                            environment .. "\n\nYou are running in Neovim.",
-                            prompts[1][2].text
-                        )
-                        assert.same(
-                            { { type = "text", text = "second" } },
-                            prompts[2]
-                        )
-                    end
-                )
-
-                it(
-                    "passes the session identity and provider to the hook",
-                    function()
-                        local hook_spy = spy.new(function()
-                            return "extra"
-                        end)
-
-                        first_prompts(function(data)
-                            return hook_spy(data)
-                        end)
-
-                        assert.spy(hook_spy).was.called(1)
-                        local data = hook_spy.calls[1][1]
-                        assert.equal("session-1", data.session_id)
-                        assert.equal(7, data.session_key)
-                        assert.equal("TestProvider", data.provider_name)
-                        assert.is_nil(data.tab_page_id)
-                    end
-                )
-
-                it("appends nothing when the hook returns nil", function()
-                    local prompts = first_prompts(function()
-                        return nil
+                    before_each(function()
+                        original = Config.hooks.before_first_prompt
+                        notify_stub = spy.stub(Logger, "notify")
                     end)
 
-                    assert.equal(environment, prompts[1][2].text)
-                end)
-
-                it(
-                    "appends nothing when the hook returns an empty string",
-                    function()
-                        local prompts = first_prompts(function()
-                            return ""
-                        end)
-
-                        assert.equal(environment, prompts[1][2].text)
-                    end
-                )
-
-                it("keeps the prompt when the hook throws", function()
-                    local prompts = first_prompts(function()
-                        error("boom")
+                    after_each(function()
+                        Config.hooks.before_first_prompt = original
+                        notify_stub:revert()
                     end)
 
-                    assert.equal(environment, prompts[1][2].text)
-                    assert.spy(notify_stub).was.called(1)
-                end)
-
-                it(
-                    "keeps the prompt when the hook returns a non-string",
-                    function()
-                        local returns_table = function()
-                            return {} --[[@as any]]
-                        end
-
-                        local prompts = first_prompts(returns_table)
-
-                        assert.equal(environment, prompts[1][2].text)
-                        assert.spy(notify_stub).was.called(1)
-                        assert.equal(
-                            vim.log.levels.WARN,
-                            notify_stub.calls[1][2]
-                        )
-                    end
-                )
-
-                it(
-                    "stops the submission when the hook destroys the session",
-                    function()
+                    --- @param hook fun(data: agentic.UserConfig.BeforeFirstPromptData): string|nil
+                    --- @return agentic.acp.Content[][]
+                    local function first_prompts(hook)
+                        Config.hooks.before_first_prompt = hook
                         local session = make_session()
                         session._is_first_message = true
                         session.agent.agent_capabilities = {
@@ -2672,23 +2565,134 @@ describe("agentic.SessionManager", function()
                             prompts[#prompts + 1] = prompt
                             callback(nil, nil)
                         end
-                        Config.hooks.before_first_prompt = function()
-                            session:destroy()
-                            return "extra"
-                        end
 
-                        local submitted = session:_handle_input_submit("hello")
-
-                        assert.is_false(submitted)
-                        assert.equal(0, #prompts)
-                        assert.spy(notify_stub).was.called(1)
-                        assert.equal(
-                            vim.log.levels.WARN,
-                            notify_stub.calls[1][2]
-                        )
+                        session:_handle_input_submit("hello")
+                        session:_handle_input_submit("second")
+                        flush_schedule()
+                        return prompts
                     end
-                )
-            end)
+
+                    it(
+                        "appends the return value after the environment info",
+                        function()
+                            local prompts = first_prompts(function()
+                                return "You are running in Neovim."
+                            end)
+
+                            assert.equal(
+                                environment .. "\n\nYou are running in Neovim.",
+                                prompts[1][2].text
+                            )
+                            assert.same(
+                                { { type = "text", text = "second" } },
+                                prompts[2]
+                            )
+                        end
+                    )
+
+                    it(
+                        "passes the session identity and provider to the hook",
+                        function()
+                            local hook_spy = spy.new(function()
+                                return "extra"
+                            end)
+
+                            first_prompts(function(data)
+                                return hook_spy(data)
+                            end)
+
+                            assert.spy(hook_spy).was.called(1)
+                            local data = hook_spy.calls[1][1]
+                            assert.equal("session-1", data.session_id)
+                            assert.equal(7, data.session_key)
+                            assert.equal("TestProvider", data.provider_name)
+                            assert.is_nil(data.tab_page_id)
+                        end
+                    )
+
+                    it("appends nothing when the hook returns nil", function()
+                        local prompts = first_prompts(function()
+                            return nil
+                        end)
+
+                        assert.equal(environment, prompts[1][2].text)
+                    end)
+
+                    it(
+                        "appends nothing when the hook returns an empty string",
+                        function()
+                            local prompts = first_prompts(function()
+                                return ""
+                            end)
+
+                            assert.equal(environment, prompts[1][2].text)
+                        end
+                    )
+
+                    it("keeps the prompt when the hook throws", function()
+                        local prompts = first_prompts(function()
+                            error("boom")
+                        end)
+
+                        assert.equal(environment, prompts[1][2].text)
+                        assert.spy(notify_stub).was.called(1)
+                    end)
+
+                    it(
+                        "keeps the prompt when the hook returns a non-string",
+                        function()
+                            local returns_table = function()
+                                return {} --[[@as any]]
+                            end
+
+                            local prompts = first_prompts(returns_table)
+
+                            assert.equal(environment, prompts[1][2].text)
+                            assert.spy(notify_stub).was.called(1)
+                            assert.equal(
+                                vim.log.levels.WARN,
+                                notify_stub.calls[1][2]
+                            )
+                        end
+                    )
+
+                    it(
+                        "stops the submission when the hook destroys the session",
+                        function()
+                            local session = make_session()
+                            session._is_first_message = true
+                            session.agent.agent_capabilities = {
+                                promptCapabilities = { embeddedContext = false },
+                            }
+                            local prompts = {}
+                            session.agent.send_prompt = function(
+                                _self,
+                                _sid,
+                                prompt,
+                                callback
+                            )
+                                prompts[#prompts + 1] = prompt
+                                callback(nil, nil)
+                            end
+                            Config.hooks.before_first_prompt = function()
+                                session:destroy()
+                                return "extra"
+                            end
+
+                            local submitted =
+                                session:_handle_input_submit("hello")
+
+                            assert.is_false(submitted)
+                            assert.equal(0, #prompts)
+                            assert.spy(notify_stub).was.called(1)
+                            assert.equal(
+                                vim.log.levels.WARN,
+                                notify_stub.calls[1][2]
+                            )
+                        end
+                    )
+                end
+            )
         end)
 
         it("truncates a long first prompt to 60 characters", function()
@@ -3081,33 +3085,34 @@ describe("agentic.SessionManager one-shot lifecycle", function()
         assert.is_not_nil(second_err)
     end)
 
-    it("fires the create response hook when a new session fails", function()
-        local agent = new_agent()
-        agent.create_error = { code = -32000, message = "create failed" }
-        local manager = make_manager(agent)
-        local hook_spy = spy.new(function() end)
-        Config.hooks.on_create_session_response = function(data)
-            hook_spy(data)
-        end
+    describe("runs create response hooks with safe payloads", function()
+        it("fires the create response hook when a new session fails", function()
+            local agent = new_agent()
+            agent.create_error = { code = -32000, message = "create failed" }
+            local manager = make_manager(agent)
+            local hook_spy = spy.new(function() end)
+            Config.hooks.on_create_session_response = function(data)
+                hook_spy(data)
+            end
 
-        start_test_manager(manager, { kind = "new" })
-        agent.ready_callback(agent)
-        flush_until(function()
-            return hook_spy.call_count > 0
+            start_test_manager(manager, { kind = "new" })
+            agent.ready_callback(agent)
+            flush_until(function()
+                return hook_spy.call_count > 0
+            end)
+
+            assert.spy(hook_spy).was.called(1)
+            local data = hook_spy.calls[1][1]
+            assert.is_nil(data.response)
+            assert.equal("create failed", data.err.message)
         end)
 
-        assert.spy(hook_spy).was.called(1)
-        local data = hook_spy.calls[1][1]
-        assert.is_nil(data.response)
-        assert.equal("create failed", data.err.message)
-    end)
+        it("builds the create hook payload outside a fast event", function()
+            local Child = require("tests.helpers.child")
+            local child = Child:new()
+            child.setup()
 
-    it("builds the create hook payload outside a fast event", function()
-        local Child = require("tests.helpers.child")
-        local child = Child:new()
-        child.setup()
-
-        child.lua([[
+            child.lua([[
             local Config = require("agentic.config")
             local SessionManager = require("agentic.session_manager")
             local SessionStarter = require("agentic.session_starter")
@@ -3178,16 +3183,17 @@ describe("agentic.SessionManager one-shot lifecycle", function()
             end)
         ]])
 
-        local dispatch_fast = child.lua_get("_G.t.dispatch_fast")
-        local callback_ok = child.lua_get("_G.t.ok")
-        local stop_fast = child.lua_get("_G.t.stop_fast")
-        local widget_fast = child.lua_get("_G.t.widget_fast")
-        child.stop()
+            local dispatch_fast = child.lua_get("_G.t.dispatch_fast")
+            local callback_ok = child.lua_get("_G.t.ok")
+            local stop_fast = child.lua_get("_G.t.stop_fast")
+            local widget_fast = child.lua_get("_G.t.widget_fast")
+            child.stop()
 
-        assert.is_true(dispatch_fast)
-        assert.is_true(callback_ok)
-        assert.is_false(stop_fast)
-        assert.is_false(widget_fast)
+            assert.is_true(dispatch_fast)
+            assert.is_true(callback_ok)
+            assert.is_false(stop_fast)
+            assert.is_false(widget_fast)
+        end)
     end)
 
     it("delegates slash-new without depending on the registry", function()

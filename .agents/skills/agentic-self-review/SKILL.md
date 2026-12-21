@@ -36,7 +36,8 @@ for every changed file.
    remember. Include test mocks: they follow the same rules as production code
 6. **New rules.** If the diff adds or edits a rule in any `AGENTS.md` or skill,
    check that rule against every function in the same diff. A new runtime rule
-   must cite a test
+   must have a test under a `describe()` block that states why it exists; docs
+   must not cite the test
 7. **Siblings.** For each fixed or guarded path, read the unchanged sibling
    paths in the same function and its callers (`rg` the symbol). Does the
    change's premise make any unchanged line wrong? A `pcall` in a callee hides

@@ -5,39 +5,27 @@ description: >
   for Neovim docs, features, or Lua API questions.
 ---
 
-# Neovim Documentation Files and help docs
+# Neovim documentation
 
 Repo-specific Neovim API facts: read `references/neovim-api-facts.md`.
 
-**CRITICAL**: Do NOT run `nvim --headless` or any other `nvim` command to read
-help documentation. Use direct file access instead.
+Do not run `nvim --headless` or any `nvim` command to read help docs. Running
+`nvim` can hang, race with the development environment, or interfere with it.
+Read the files directly.
 
-Exception: regenerating helptags after a vimdoc edit is allowed and required by
-skill `agentic-vimdoc` — `timeout 5 nvim --headless -c "helptags doc/" -c "quit"`.
-That writes tags, it does not read docs.
+Exception: regenerate helptags after a vimdoc edit with
+`timeout 5 nvim --headless -c "helptags doc/" -c "quit"` per skill
+`agentic-vimdoc`. That writes tags; it does not read docs.
 
-**Why:** Running `nvim` commands can hang, cause race conditions, or interfere
-with development environment.
+## Lookup
 
-## Neovim Documentation Lookup Strategy:
+Read local runtime docs first; they match the installed Neovim version.
 
-Always prefer reading local documentation files directly from the Neovim runtime
-path, because they reflect the exact version installed on the system.
+- macOS Homebrew: `/opt/homebrew/Cellar/neovim/*/share/nvim/runtime/doc/`
+- Linux Snap: `/snap/nvim/current/usr/share/nvim/runtime/doc/`
 
-Common path patterns for discovery:
+Use `rg` or `grep` in the runtime docs folder to find the file that contains the
+topic; do not assume a file contains it.
 
-- **macOS (Homebrew):**
-  - Runtime docs: `/opt/homebrew/Cellar/neovim/*/share/nvim/runtime/doc/`
-  - Note: We don't need the exact version, just use the wildcard `*` to match
-    the installed version
-- **Linux (Snap):** `/snap/nvim/current/usr/bin/nvim`
-  - Runtime docs: `/snap/nvim/current/usr/share/nvim/runtime/doc/`
-
-**If local lookup fails:** Use GitHub raw URLs (least preferred)
-
-```
-https://raw.githubusercontent.com/neovim/neovim/refs/tags/v<version>/runtime/doc/<doc-name>.txt
-```
-
-**Tip:** Do not assume a file contains what you need, use `rg`, or `grep` on the
-`runtime/doc` folder to find the file containing needed info.
+If local lookup fails, fetch the raw file for the installed tag:
+`https://raw.githubusercontent.com/neovim/neovim/refs/tags/v<version>/runtime/doc/<doc-name>.txt`.

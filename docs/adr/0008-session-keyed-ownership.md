@@ -56,7 +56,6 @@ Disabling the setting restores the global recency fallback.
 The fallback moved another tab's chat when opening a chat in an empty tab (#302).
 The `new_session()` prompt and implicit destruction use only the current tab, independently of the setting.
 With tab-local resolution enabled, toggle can reopen the prior chat after a startup failure if it still belongs to that tab.
-Regressions: `tests/integration/test_multi_session.lua::"recovers the previous chat when overlapping starts fail"` and `tests/integration/test_multi_session.lua::"reopens the current tab's hidden chat after using another tab"`.
 
 **`show_session` is the only path that SWITCHES a session between tabpages.** It
 hides every other session in the current tabpage, hides the target if visible in
@@ -130,8 +129,7 @@ cancels a claimed provider session once and rejects late responses.
 runs `_ensure_fallback_window` (shared with `hide`) in the widget's _own_
 tabpage before closing, and before `WidgetRegistry.unregister` — otherwise
 `find_first_non_widget_window` stops recognising the widget's own windows and
-hands one back. Regression:
-`chat_widget.test.lua::"keeps the tabpage alive when the widget holds its only windows"`.
+hands one back.
 
 **Identity is published.** Every hook payload carries `session_key`, stable for
 life. `tab_page_id` survives as placement only, nil for a background session;

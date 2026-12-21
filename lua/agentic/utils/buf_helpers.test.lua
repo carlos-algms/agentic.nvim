@@ -604,74 +604,83 @@ describe("BufHelpers", function()
             assert.is_nil(BufHelpers.find_visible_win(bufnr))
         end)
 
-        it("prefers the caller's own window over another tab's", function()
-            vim.cmd("tabnew")
-            local foreign_win = vim.api.nvim_get_current_win()
-            vim.api.nvim_win_set_buf(foreign_win, bufnr)
-
-            vim.cmd("tabnew")
-            local own_win = vim.api.nvim_get_current_win()
-            vim.api.nvim_win_set_buf(own_win, bufnr)
-
-            assert.equal(own_win, BufHelpers.find_visible_win(bufnr, own_win))
-        end)
-
-        it(
-            "ignores a preferred window that no longer shows the buffer",
-            function()
-                vim.cmd("tabnew")
-                local real_win = vim.api.nvim_get_current_win()
-                vim.api.nvim_win_set_buf(real_win, bufnr)
-
-                local stale_win = vim.api.nvim_open_win(
-                    vim.api.nvim_create_buf(false, true),
-                    false,
-                    { split = "below", win = real_win }
-                )
-
-                assert.equal(
-                    real_win,
-                    BufHelpers.find_visible_win(bufnr, stale_win)
-                )
-            end
-        )
-
-        it(
-            "rejects a preferred window outside the requested tabpage",
-            function()
+        describe("resolves only windows for the requested tabpage", function()
+            it("prefers the caller's own window over another tab's", function()
                 vim.cmd("tabnew")
                 local foreign_win = vim.api.nvim_get_current_win()
                 vim.api.nvim_win_set_buf(foreign_win, bufnr)
 
                 vim.cmd("tabnew")
-                local wanted_tab = vim.api.nvim_get_current_tabpage()
-                local wanted_win = vim.api.nvim_get_current_win()
-                vim.api.nvim_win_set_buf(wanted_win, bufnr)
+                local own_win = vim.api.nvim_get_current_win()
+                vim.api.nvim_win_set_buf(own_win, bufnr)
 
-                -- Preferred window still shows the buffer, so only the tab
-                -- filter can reject it.
                 assert.equal(
-                    wanted_win,
-                    BufHelpers.find_visible_win(bufnr, foreign_win, wanted_tab)
+                    own_win,
+                    BufHelpers.find_visible_win(bufnr, own_win)
                 )
-            end
-        )
+            end)
 
-        it("restricts the search to a given tabpage", function()
-            vim.cmd("tabnew")
-            local first_win = vim.api.nvim_get_current_win()
-            vim.api.nvim_win_set_buf(first_win, bufnr)
+            it(
+                "ignores a preferred window that no longer shows the buffer",
+                function()
+                    vim.cmd("tabnew")
+                    local real_win = vim.api.nvim_get_current_win()
+                    vim.api.nvim_win_set_buf(real_win, bufnr)
 
-            vim.cmd("tabnew")
-            local second_tab = vim.api.nvim_get_current_tabpage()
-            local second_win = vim.api.nvim_get_current_win()
-            vim.api.nvim_win_set_buf(second_win, bufnr)
+                    local stale_win = vim.api.nvim_open_win(
+                        vim.api.nvim_create_buf(false, true),
+                        false,
+                        { split = "below", win = real_win }
+                    )
 
-            -- Same file open in two tabs must resolve to the session's own.
-            assert.equal(
-                second_win,
-                BufHelpers.find_visible_win(bufnr, nil, second_tab)
+                    assert.equal(
+                        real_win,
+                        BufHelpers.find_visible_win(bufnr, stale_win)
+                    )
+                end
             )
+
+            it(
+                "rejects a preferred window outside the requested tabpage",
+                function()
+                    vim.cmd("tabnew")
+                    local foreign_win = vim.api.nvim_get_current_win()
+                    vim.api.nvim_win_set_buf(foreign_win, bufnr)
+
+                    vim.cmd("tabnew")
+                    local wanted_tab = vim.api.nvim_get_current_tabpage()
+                    local wanted_win = vim.api.nvim_get_current_win()
+                    vim.api.nvim_win_set_buf(wanted_win, bufnr)
+
+                    -- Preferred window still shows the buffer, so only the tab
+                    -- filter can reject it.
+                    assert.equal(
+                        wanted_win,
+                        BufHelpers.find_visible_win(
+                            bufnr,
+                            foreign_win,
+                            wanted_tab
+                        )
+                    )
+                end
+            )
+
+            it("restricts the search to a given tabpage", function()
+                vim.cmd("tabnew")
+                local first_win = vim.api.nvim_get_current_win()
+                vim.api.nvim_win_set_buf(first_win, bufnr)
+
+                vim.cmd("tabnew")
+                local second_tab = vim.api.nvim_get_current_tabpage()
+                local second_win = vim.api.nvim_get_current_win()
+                vim.api.nvim_win_set_buf(second_win, bufnr)
+
+                -- Same file open in two tabs must resolve to the session's own.
+                assert.equal(
+                    second_win,
+                    BufHelpers.find_visible_win(bufnr, nil, second_tab)
+                )
+            end)
         end)
 
         it(
@@ -843,19 +852,24 @@ describe("BufHelpers", function()
             assert.is_false(BufHelpers.is_win_usable(winid))
         end)
 
-        -- On 0.11.x `tabclose` leaves handles still valid per
-        -- `nvim_win_is_valid`; `nvim_win_close` on one segfaults. The tabpage is
-        -- the only axis rejecting it. Stubbed: stale-valid is platform-specific.
-        it("returns false for a valid window whose tabpage is gone", function()
-            vim.cmd("tabnew")
-            local winid = vim.api.nvim_get_current_win()
-            local dead_tab = vim.api.nvim_get_current_tabpage()
-            vim.cmd("tabclose!")
+        describe("rejects stale-valid handles whose tabpage is gone", function()
+            -- On 0.11.x `tabclose` leaves handles still valid per
+            -- `nvim_win_is_valid`; `nvim_win_close` on one segfaults. The tabpage is
+            -- the only axis rejecting it. Stubbed: stale-valid is platform-specific.
+            it(
+                "returns false for a valid window whose tabpage is gone",
+                function()
+                    vim.cmd("tabnew")
+                    local winid = vim.api.nvim_get_current_win()
+                    local dead_tab = vim.api.nvim_get_current_tabpage()
+                    vim.cmd("tabclose!")
 
-            stub(vim.api, "nvim_win_is_valid"):returns(true)
-            stub(vim.api, "nvim_win_get_tabpage"):returns(dead_tab)
+                    stub(vim.api, "nvim_win_is_valid"):returns(true)
+                    stub(vim.api, "nvim_win_get_tabpage"):returns(dead_tab)
 
-            assert.is_false(BufHelpers.is_win_usable(winid))
+                    assert.is_false(BufHelpers.is_win_usable(winid))
+                end
+            )
         end)
     end)
 end)

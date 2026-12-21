@@ -372,41 +372,49 @@ describe("agentic.ui.MessageWriter", function()
             return count
         end
 
-        it(
-            "writes the status word as real text at row N for non-pending blocks",
-            function()
-                writer:write_tool_call_block(
-                    make_tool_call_block("row-n-completed", "completed")
-                )
+        describe("renders status rows as real text below the block", function()
+            it(
+                "writes the status word as real text at row N for non-pending blocks",
+                function()
+                    writer:write_tool_call_block(
+                        make_tool_call_block("row-n-completed", "completed")
+                    )
 
-                local text = status_row_text("row-n-completed")
-                assert.truthy(text:find("completed"))
-                assert.is_true(#text > 0)
-            end
-        )
-
-        it("writes pending status word as real text at row N", function()
-            writer:write_tool_call_block(
-                make_tool_call_block("row-n-pending", "pending")
+                    local text = status_row_text("row-n-completed")
+                    assert.truthy(text:find("completed"))
+                    assert.is_true(#text > 0)
+                end
             )
 
-            assert.truthy(status_row_text("row-n-pending"):find("pending"))
-        end)
+            it("writes pending status word as real text at row N", function()
+                writer:write_tool_call_block(
+                    make_tool_call_block("row-n-pending", "pending")
+                )
 
-        it("defaults missing initial tool call fields before render", function()
-            writer:write_tool_call_block({
-                tool_call_id = "row-n-missing-fields",
-            })
+                assert.truthy(status_row_text("row-n-pending"):find("pending"))
+            end)
 
-            local tracker = writer.tool_call_blocks["row-n-missing-fields"]
-            assert.is_not_nil(tracker)
-            --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
-            assert.equal("other", tracker.kind)
-            assert.equal("Pending", tracker.argument)
-            assert.equal("pending", tracker.status)
-            assert.truthy(get_all_content():find("other(Pending)", 1, true))
-            assert.truthy(
-                status_row_text("row-n-missing-fields"):find("pending")
+            it(
+                "defaults missing initial tool call fields before render",
+                function()
+                    writer:write_tool_call_block({
+                        tool_call_id = "row-n-missing-fields",
+                    })
+
+                    local tracker =
+                        writer.tool_call_blocks["row-n-missing-fields"]
+                    assert.is_not_nil(tracker)
+                    --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
+                    assert.equal("other", tracker.kind)
+                    assert.equal("Pending", tracker.argument)
+                    assert.equal("pending", tracker.status)
+                    assert.truthy(
+                        get_all_content():find("other(Pending)", 1, true)
+                    )
+                    assert.truthy(
+                        status_row_text("row-n-missing-fields"):find("pending")
+                    )
+                end
             )
         end)
 
@@ -1584,7 +1592,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
     end)
 
-    describe("sender header tracking", function()
+    describe("classifies updates into one sender header per run", function()
         --- @type TestStub
         local schedule_stub
 
@@ -2407,27 +2415,36 @@ describe("agentic.ui.MessageWriter", function()
             assert_fold_closed("fold-title")
         end)
 
-        it("emits anchor pad lines around the body in every block", function()
-            writer:write_tool_call_block({
-                tool_call_id = "anchors",
-                status = "pending",
-                kind = "execute",
-                argument = "ls",
-                body = { "B1", "B2" },
-            })
+        describe("keeps stable anchor pads around tool-call bodies", function()
+            it(
+                "emits anchor pad lines around the body in every block",
+                function()
+                    writer:write_tool_call_block({
+                        tool_call_id = "anchors",
+                        status = "pending",
+                        kind = "execute",
+                        argument = "ls",
+                        body = { "B1", "B2" },
+                    })
 
-            local start_row, top_pad_row, bottom_pad_row, end_row =
-                block_layout("anchors")
-            local lines =
-                vim.api.nvim_buf_get_lines(bufnr, start_row, end_row + 1, false)
-            -- Layout: header, top_pad, B1, B2, bottom_pad, trailing
-            assert.equal(#lines, 6)
-            assert.equal(lines[2], "")
-            assert.equal(lines[3], "B1")
-            assert.equal(lines[4], "B2")
-            assert.equal(lines[5], "")
-            assert.equal(top_pad_row, start_row + 1)
-            assert.equal(bottom_pad_row, end_row - 1)
+                    local start_row, top_pad_row, bottom_pad_row, end_row =
+                        block_layout("anchors")
+                    local lines = vim.api.nvim_buf_get_lines(
+                        bufnr,
+                        start_row,
+                        end_row + 1,
+                        false
+                    )
+                    -- Layout: header, top_pad, B1, B2, bottom_pad, trailing
+                    assert.equal(#lines, 6)
+                    assert.equal(lines[2], "")
+                    assert.equal(lines[3], "B1")
+                    assert.equal(lines[4], "B2")
+                    assert.equal(lines[5], "")
+                    assert.equal(top_pad_row, start_row + 1)
+                    assert.equal(bottom_pad_row, end_row - 1)
+                end
+            )
         end)
     end)
 
