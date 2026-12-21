@@ -1239,6 +1239,9 @@ describe("agentic.SessionManager", function()
                     file_path = "/tmp/failed.lua",
                 },
             })
+            session.diff_coordinator.get_displayed_path = function()
+                return "/tmp/failed.lua"
+            end
 
             SessionManager._on_tool_call_update(
                 session,
@@ -1252,6 +1255,27 @@ describe("agentic.SessionManager", function()
             )
             assert.spy(cleanup_suggestion_buffer_stub).was.called(0)
         end)
+
+        it(
+            "does not discard a suggestion for a failed call with no display",
+            function()
+                local session = make_session({
+                    ["tc-write"] = {
+                        kind = "write",
+                        status = "in_progress",
+                        file_path = "/tmp/pending.lua",
+                    },
+                })
+
+                SessionManager._on_tool_call_update(
+                    session,
+                    { tool_call_id = "tc-write", status = "failed" }
+                )
+
+                assert.spy(discard_suggestion_buffer_stub).was.called(0)
+                assert.spy(cleanup_suggestion_buffer_stub).was.called(0)
+            end
+        )
 
         it("cleans only the first diff's suggestion buffer", function()
             local session = make_session({
@@ -2588,6 +2612,44 @@ describe("agentic.SessionManager", function()
                 assert.equal(case.expected, clear_calls[1].is_rejection)
             end
         end)
+
+        it(
+            "does not clear the original preview for a duplicate request",
+            function()
+                session._start_spinner = function() end
+                session.permission_manager.pending = {
+                    ["tool-1"] = {},
+                }
+                session.permission_manager.has_pending = function()
+                    return true
+                end
+                session.permission_manager.add_request = function(
+                    _self,
+                    _request,
+                    callback
+                )
+                    callback(nil)
+                end
+                local clear_spy = spy.new(function() end)
+                session.diff_coordinator.clear = clear_spy
+                local answer_count = 0
+                local last_option = "unset"
+                local handlers = session:_build_handlers()
+
+                handlers.on_request_permission({
+                    sessionId = "test-session-123",
+                    toolCall = { toolCallId = "tool-1" },
+                    options = {},
+                }, function(option_id)
+                    answer_count = answer_count + 1
+                    last_option = option_id
+                end)
+
+                assert.spy(clear_spy).was.called(0)
+                assert.equal(1, answer_count)
+                assert.is_nil(last_option)
+            end
+        )
 
         it(
             "forwards permission-origin tool updates to the update handler",

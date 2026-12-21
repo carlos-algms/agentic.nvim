@@ -516,7 +516,7 @@ function SessionManager:_on_tool_call_update(
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
     then
         local cleanup_path = displayed_path
-        if not cleanup_path then
+        if not cleanup_path and is_completed then
             cleanup_path = tracker_paths(tracker)[1]
         end
         if cleanup_path then
@@ -854,11 +854,12 @@ function SessionManager:_build_handlers(is_replaying)
             local function wrapped_callback(option_id)
                 callback(option_id)
 
-                local is_rejection = option_is_rejection(request, option_id)
-                self.diff_coordinator:clear(
-                    request.toolCall.toolCallId,
-                    is_rejection
-                )
+                local tool_call_id = request.toolCall.toolCallId
+                local pending = self.permission_manager.pending
+                if not (pending and pending[tool_call_id]) then
+                    local is_rejection = option_is_rejection(request, option_id)
+                    self.diff_coordinator:clear(tool_call_id, is_rejection)
+                end
 
                 if not self.permission_manager:has_pending() then
                     self:_start_spinner("generating")

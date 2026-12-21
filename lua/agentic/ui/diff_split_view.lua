@@ -303,12 +303,21 @@ function M.show_split_diff(opts)
         return false
     end
 
-    -- Nothing to diff (e.g. Write tool initial call with empty content)
+    -- Nothing to diff when the target is absent or empty. An existing nonempty
+    -- target renders an empty replacement as a deletion.
     if
         ToolCallDiff.is_empty_lines(old_lines)
         and ToolCallDiff.is_empty_lines(new_lines)
     then
-        return false
+        local target_lines
+        if existing_split then
+            target_lines = split_source_lines(abs_path, existing_split)
+        else
+            target_lines = read_source_lines(abs_path)
+        end
+        if not target_lines or ToolCallDiff.is_empty_lines(target_lines) then
+            return false
+        end
     end
 
     local modified_lines

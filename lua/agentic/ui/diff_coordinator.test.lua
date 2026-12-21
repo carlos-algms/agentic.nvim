@@ -417,6 +417,22 @@ describe("agentic.ui.DiffCoordinator", function()
                 assert.equal("/tmp/displayed.lua", clear_diff_stub.calls[1][1])
             end
         )
+
+        it(
+            "clears the displayed path after rendered diffs are emptied",
+            function()
+                local block = edit_block()
+                local c = make_coordinator({ t1 = block })
+                show_diff_stub:returns(true)
+
+                c:show("t1")
+                block.diffs = {}
+                c:clear("t1", false)
+
+                assert.spy(clear_diff_stub).was.called(1)
+                assert.equal("/tmp/a.lua", clear_diff_stub.calls[1][1])
+            end
+        )
     end)
 end)
 
@@ -761,6 +777,80 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
             end
         end
     )
+
+    for _, layout in ipairs({ "inline", "split" }) do
+        it(
+            "keeps an empty replacement deletion preview in "
+                .. layout
+                .. " layout",
+            function()
+                Config.diff_preview.layout = layout
+                widget:show({ focus_prompt = false })
+                local tracker = message_writer.tool_call_blocks.t1
+                tracker.diffs = {
+                    { path = file_path, old = {}, new = {} },
+                }
+                tracker.latest_diffs = tracker.diffs
+
+                coordinator:show("t1")
+
+                assert.equal(file_path, coordinator:get_displayed_path("t1"))
+                if layout == "split" then
+                    local abs_path = FileSystem.to_absolute_path(file_path)
+                    assert.is_not_nil(
+                        coordinator.diff_state.split_state
+                            and coordinator.diff_state.split_state[abs_path]
+                    )
+                else
+                    assert.is_not_nil(coordinator.diff_state.preview_bufnr)
+                end
+            end
+        )
+
+        it(
+            "continues same-file composition after an intermediate retirement in "
+                .. layout
+                .. " layout",
+            function()
+                Config.diff_preview.layout = layout
+                local target_path = vim.fn.tempname() .. ".lua"
+                vim.fn.writefile({ "a", "b" }, target_path)
+                extra_files[#extra_files + 1] = target_path
+                widget:show({ focus_prompt = false })
+                local tracker = message_writer.tool_call_blocks.t1
+                tracker.file_path = target_path
+                tracker.latest_file_path = target_path
+                tracker.diffs = {
+                    { old = { "a" }, new = { "b" } },
+                    { old = { "b" }, new = { "a" } },
+                    { old = { "a" }, new = { "c" } },
+                }
+                tracker.latest_diffs = tracker.diffs
+
+                coordinator:show("t1")
+
+                local lines
+                if layout == "split" then
+                    local abs_path = FileSystem.to_absolute_path(target_path)
+                    local split = coordinator.diff_state.split_state
+                        and coordinator.diff_state.split_state[abs_path]
+                    assert.is_not_nil(split)
+                    if split then
+                        lines = vim.api.nvim_buf_get_lines(
+                            split.new_bufnr,
+                            0,
+                            -1,
+                            false
+                        )
+                    end
+                else
+                    lines = coordinator.diff_state.preview_lines
+                end
+                assert.same({ "c", "b" }, lines)
+                assert.equal(target_path, coordinator:get_displayed_path("t1"))
+            end
+        )
+    end
 
     it(
         "does not clear another tool call's preview on terminal cleanup",

@@ -1844,6 +1844,19 @@ describe("agentic.ui.MessageWriter", function()
             assert.same({ "/one.lua", "/two.lua" }, tracker.latest_paths)
         end)
 
+        it("keeps the scalar path alongside different locations", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block(make_diff_block("raw-location-paths", {
+                status = "in_progress",
+                argument = "/raw.lua",
+                file_path = "/raw.lua",
+                file_paths = { "/location.lua" },
+            }))
+
+            local tracker = writer.tool_call_blocks["raw-location-paths"]
+            assert.same({ "/raw.lua", "/location.lua" }, tracker.latest_paths)
+        end)
+
         it(
             "clears location paths when an explicit empty list replaces them",
             function()

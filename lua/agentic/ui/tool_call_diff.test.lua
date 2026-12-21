@@ -458,5 +458,14 @@ describe("tool_call_diff", function()
 
             assert.same({ "/tmp/dup.lua", "/tmp/fallback.lua" }, paths)
         end)
+
+        it("keeps the scalar path alongside locations without diffs", function()
+            local paths = ToolCallDiff.resolve_paths({
+                file_path = "/tmp/raw.lua",
+                file_paths = { "/tmp/location.lua" },
+            })
+
+            assert.same({ "/tmp/raw.lua", "/tmp/location.lua" }, paths)
+        end)
     end)
 end)

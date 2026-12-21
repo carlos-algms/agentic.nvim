@@ -134,25 +134,31 @@ ask often.
   provider diffs and paths read by side effects (hooks, history, cleanup).
   Provider collections replace wholesale when present, including an empty list;
   omitted fields keep the previous latest value; never deep-merge provider list
-  fields. Union diff paths and location paths for side effects. History uses
-  latest provider diffs and file path so handoff replays the final state. A
-  permission update refreshes rendered diffs from latest state; ordinary
-  updates keep rendered diffs frozen. Tests:
+  fields. Union diff paths and location paths for side effects. When diffs are
+  empty, include the scalar `file_path` fallback first so a `rawInput` target
+  survives a different `locations` list. History uses latest provider diffs and
+  file path so handoff replays the final state. A permission update refreshes
+  rendered diffs from latest state; ordinary updates keep rendered diffs
+  frozen. Tests:
   `lua/agentic/ui/message_writer.test.lua::"keeps latest provider data when an update omits it"`,
   `::"replaces latest diffs with an explicit empty list"`,
   `::"refreshes rendered diffs for the first permission scope"`,
   `::"keeps supplied latest metadata and rendered fields on replay"`,
+  `::"keeps the scalar path alongside different locations"`,
+  `lua/agentic/ui/tool_call_diff.test.lua::"keeps the scalar path alongside locations without diffs"`,
   `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,
   and
   `lua/agentic/ui/message_writer.test.lua::"keeps diff paths when a location update names another path"`.
 - Side effects read latest provider state, not frozen data. Clean up the path
-  each call displayed on terminal cleanup; failed calls discard the suggestion
-  instead of promoting it. Completion hooks are idempotent per tool call and
-  path across repeated terminal updates. Rejection classification reads the
-  chosen option's `kind`, never option IDs. Tests:
+  each call displayed on terminal cleanup; a failed call discards only a
+  suggestion whose path it displayed, instead of promoting it or falling back
+  to tracker paths. Completion hooks are idempotent per tool call and path
+  across repeated terminal updates. Rejection classification reads the chosen
+  option's `kind`, never option IDs. Tests:
   `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
   `lua/agentic/session_manager.test.lua::"invokes on_file_edit for the same path in separate tool calls"`,
   `lua/agentic/session_manager.test.lua::"cleans the displayed suggestion path after retargeting"`,
+  `lua/agentic/session_manager.test.lua::"does not discard a suggestion for a failed call with no display"`,
   `lua/agentic/session_manager.test.lua::"classifies rejection by option kind, not option id"`,
   `lua/agentic/acp/acp_client.test.lua::"marks permission tool-call updates as permission-origin"`,
   `lua/agentic/session_manager.test.lua::"discards the suggestion buffer on failure"`,

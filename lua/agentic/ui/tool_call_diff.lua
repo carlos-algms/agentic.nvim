@@ -571,8 +571,12 @@ function M.resolve_paths(tracker)
         end
     end
 
-    for _, diff in ipairs(tracker.diffs or {}) do
+    local diffs = tracker.diffs or {}
+    for _, diff in ipairs(diffs) do
         add_path(M.resolve_path(diff, tracker))
+    end
+    if #diffs == 0 then
+        add_path(M.resolve_path(nil, tracker))
     end
     for _, path in ipairs(tracker.file_paths or {}) do
         add_path(path)

@@ -57,10 +57,14 @@ Phase 3: terminal update
 - Provider collections replace wholesale when present, including an empty list;
   omitted fields keep the previous latest value. Never deep-merge provider list
   fields. `locations` fills `file_paths`; an explicit content diff path takes
-  precedence over a different `rawInput` file path. Tests:
+  precedence over a different `rawInput` file path. When diffs are empty,
+  resolved hook paths include the scalar `file_path` before `file_paths`, so a
+  `rawInput` target survives a different `locations` list. Tests:
   `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
   `lua/agentic/acp/acp_client.test.lua::"keeps rawInput file_path and location paths"`,
   `lua/agentic/acp/acp_client.test.lua::"keeps explicit diff path over rawInput file_path"`,
+  `lua/agentic/ui/message_writer.test.lua::"keeps the scalar path alongside different locations"`,
+  `lua/agentic/ui/tool_call_diff.test.lua::"keeps the scalar path alongside locations without diffs"`,
   and
   `lua/agentic/ui/message_writer.test.lua::"replaces latest diffs with an explicit empty list"`.
 - Keep frozen rendered diffs separate from latest provider fields read by side
@@ -107,6 +111,9 @@ Phase 3: terminal update
   `lua/agentic/session_manager.test.lua::"classifies rejection by option kind, not option id"`.
 - `PermissionManager:add_request` stores pending requests by `tool_call_id` and
   preserves insertion order.
+- A rejected duplicate permission request is cancelled without clearing the
+  original pending preview. Regression:
+  `lua/agentic/session_manager.test.lua::"does not clear the original preview for a duplicate request"`.
 - Focus tracks the oldest pending request; new arrivals do not steal focus.
 - Digit keys dispatch the focused block option.
 - Cycle keys switch pending-block focus.

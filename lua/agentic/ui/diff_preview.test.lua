@@ -1716,8 +1716,25 @@ describe("diff_preview owner isolation", function()
 
             assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
             assert.equal(bufnr, state.preview_bufnr)
+            assert.same(
+                { "first" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            )
         end
     )
+
+    it("classifies suggestion content for empty replacement", function()
+        local path = vim.fn.tempname() .. ".lua"
+        --- @type agentic.ui.DiffState
+        local state = {}
+        show_new(path, state, "content")
+
+        assert.is_true(DiffPreview.has_target_content(path, state))
+
+        show_new(path, state, "")
+
+        assert.is_false(DiffPreview.has_target_content(path, state))
+    end)
 
     it("renders an empty composed suggestion as read-only", function()
         local path = vim.fn.tempname() .. ".lua"

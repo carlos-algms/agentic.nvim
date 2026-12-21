@@ -100,9 +100,11 @@ function DiffCoordinator:show(tool_call_id)
     for _, diff in ipairs(diffs) do
         local old_lines = ToolCallDiff.normalize_to_lines(diff.old)
         local new_lines = ToolCallDiff.normalize_to_lines(diff.new)
+        local empty_replacement = ToolCallDiff.is_empty_lines(old_lines)
+            and ToolCallDiff.is_empty_lines(new_lines)
         if
-            not ToolCallDiff.is_empty_lines(old_lines)
-            or not ToolCallDiff.is_empty_lines(new_lines)
+            not empty_replacement
+            or DiffPreview.has_target_content(file_path, self.diff_state)
         then
             local ok, shown, retired = pcall(DiffPreview.show_diff, {
                 file_path = file_path,
@@ -121,7 +123,7 @@ function DiffCoordinator:show(tool_call_id)
                 break
             elseif retired then
                 last_action = "retired"
-                break
+                appended = false
             elseif shown then
                 last_action = "shown"
                 appended = true
@@ -151,14 +153,13 @@ end
 --- @param tool_call_id string
 --- @param is_rejection boolean|nil
 function DiffCoordinator:clear(tool_call_id, is_rejection)
-    local tracker = self:_edit_tracker(tool_call_id)
-    if not tracker then
-        return
-    end
-
     --- @type string|nil
     local file_path = self._displayed_paths[tool_call_id]
     if not file_path then
+        local tracker = self:_edit_tracker(tool_call_id)
+        if not tracker then
+            return
+        end
         local diff = tracker.latest_diffs and tracker.latest_diffs[1]
             or tracker.diffs and tracker.diffs[1]
         local tracker_path = tracker.latest_file_path or tracker.file_path
