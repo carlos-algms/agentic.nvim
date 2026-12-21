@@ -2,8 +2,9 @@
 name: agentic-docs-authoring
 description: >
   Rules for writing agent docs: anti-staleness, rule-needs-a-test citation,
-  router and .coderabbit.yaml sync, ADR template, glossary. Use before editing
-  AGENTS.md, CONTEXT.md, docs/adr/**, .agents/skills/**, or .coderabbit.yaml.
+  loading table and .coderabbit.yaml sync, ADR template, glossary. Use before
+  editing AGENTS.md, GLOSSARY.md, docs/adr/**, .agents/skills/**, or
+  .coderabbit.yaml.
 ---
 
 # Writing agent docs
@@ -14,17 +15,20 @@ obvious.
 
 ## Where a rule goes
 
-- Route by the file the rule governs, using the router table in root
-  `AGENTS.md`. A rule goes in root `AGENTS.md` only when it applies to every
-  edit
+- Root `AGENTS.md` holds the repo identity, the loading table, and rules that
+  apply to every edit (`No assumptions`, `Banned everywhere`)
+- Route by the file or action using the loading table in root `AGENTS.md`
 - A rule about one subsystem goes in that folder's `AGENTS.md` or in the skill
-  the router points to for those files
+  the loading table points to for those files
 - Procedure (steps to follow) goes in a skill. Rules (what must or must not be
-  true) go in `AGENTS.md`
+  true) go in `AGENTS.md` or the routed skill
+- Long detail, failure examples, and API facts go in a skill's `references/`
+  file, linked from the skill. Keep `SKILL.md` to triggers, short rules, and
+  links
 
-## Router and `.coderabbit.yaml` stay in sync
+## Loading table and `.coderabbit.yaml` stay in sync
 
-The router table in root `AGENTS.md` and
+The file-scoped rows of the loading table in root `AGENTS.md` and
 `knowledge_base.code_guidelines.filePatterns` in `.coderabbit.yaml` describe the
 same mapping. CodeRabbit applies a nested `AGENTS.md` to its own folder and all
 subfolders. It also auto-discovers every `.agents/skills/<name>/SKILL.md` as an
@@ -80,10 +84,17 @@ numbering match this repo; its template does NOT. Use `docs/adr/README.md`
 verbatim. Keep the `Rejected / superseded alternatives` table and `Changelog`.
 Changelog rows contain only the date and change summary.
 
-## CONTEXT.md
+## GLOSSARY.md
 
-Glossary only, no implementation. Add overloaded terms as they come up. Not a
+Glossary only, no implementation. Keep only ambiguous and domain-specific terms,
+and dedupe overlapping entries. Add overloaded terms as they come up. Not a
 spec, scratchpad, or design doc.
+
+## User-facing docs
+
+`doc/agentic.txt`, `README.md`, and help tags are for users. Describe behavior,
+configuration, keymaps, and public APIs. Do not add implementation details,
+internal module names, test names, or agent workflow rules.
 
 ## After editing
 

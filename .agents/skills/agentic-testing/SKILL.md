@@ -8,7 +8,7 @@ description: >
 # Agentic Testing
 
 The rules are in `tests/AGENTS.md`. Read it first. This skill holds the
-procedure.
+procedure and routes to the detail references.
 
 ## TDD procedure
 
@@ -24,16 +24,18 @@ For every bug fix or behavioral change:
 5. Fix and re-run `make test-file FILE=<path>` until green.
 6. Revert check: undo the fix (keep the test), run
    `make test-file FILE=<path>`, and confirm red. Restore the fix. Still green
-   with the fix undone = the test does not discriminate; rewrite it (see "A
-   test must be able to fail" in `tests/AGENTS.md`). A test that exists only to
-   force a type check goes red under `make luals`, not `make test-file`; run
-   the revert check there.
+   with the fix undone = the test does not discriminate; rewrite it (see
+   `references/normal-tests.md`). A test that exists only to force a type check
+   goes red under `make luals`, not `make test-file`; run the revert check
+   there.
 
 Use `make test-file FILE=<path>` for the whole loop. It runs one file in
 seconds.
 
 ## Load references only when needed
 
-- `references/assert-spy.md`: custom assert, spy, and stub API details
+- `references/normal-tests.md`: normal test rules, fail/revert check, stubs,
+  cleanup, isolation
+- `references/async-tests.md`: scheduled and deferred code rules and traps
 - `references/child-nvim.md`: child process tests and RPC helpers
-- `references/async-tests.md`: scheduled and deferred code
+- `references/assert-spy.md`: where to read the helper APIs; revert rule

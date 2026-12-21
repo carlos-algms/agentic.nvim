@@ -7,7 +7,8 @@ every caller: grep for the symbol and read each call site before changing it.
 
 `lua/agentic/utils/buf_helpers.lua` wraps Neovim calls that differ between
 versions or that are unsafe on stale handles. Root `AGENTS.md` bans the raw
-calls; the reasons are in `lua/agentic/AGENTS.md`, section "Banned calls".
+calls; reasons and regressions are in skill `agentic-lua-class`, reference
+`references/runtime-bans.md`.
 
 - `keymap_set` / `keymap_del` pick `buf` or `buffer` per Neovim version.
 - `keymap_del` already wraps `vim.keymap.del` in `pcall`. Callers must not add

@@ -129,6 +129,14 @@ clear thinking state first or the next thought extends the wrong extmark.
   breaks. Once a diff exists, refresh only header/status.
 - Overwriting status/button rows while permission is pending: buttons disappear
   until the next focus repaint. Use `_render_permission_section`.
+- Restarting the spinner without bumping `StatusAnimation._epoch`
+  - `vim.defer_fn` cannot un-queue a callback that already fired, so a `stop` ->
+    `start` cycle straddling a fired-but-unrun timer leaves the old callback to
+    schedule a second chain: two live chains, double frame rate, and the first
+    unreferenced so nothing can cancel it. `start` bumps `_epoch`;
+    `_render_frame` returns without rescheduling when its scheduled epoch no
+    longer matches. Regression:
+    `status_animation.test.lua::"drops a stale frame instead of scheduling a successor"`.
 
 ## Test invariants
 

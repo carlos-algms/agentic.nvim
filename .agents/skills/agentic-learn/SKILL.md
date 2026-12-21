@@ -36,7 +36,7 @@ Only the agent that receives sub-agent reports appends to it. Sub-agents never
 write it. One entry per gap:
 
 ```markdown
-- 2026-10-04 | lua/agentic/ui/chat_widget.lua | rule: ui/AGENTS.md "Traps" |
+- 2026-10-04 | lua/agentic/ui/chat_widget.lua | rule: skill agentic-ui-widget-lifecycle |
   gap: wrong | rule says X, code does Y
 ```
 
@@ -48,13 +48,13 @@ followed).
 1. Verify it against the current code. Read the code; do not trust the report
 2. `wrong`: fix or delete the rule. The code is the truth unless the gap shows
    a bug; then fix the bug with TDD and keep the rule
-3. `missing`: write the rule where the router sends that file. Follow skill
-   `agentic-docs-authoring`: a runtime rule cites a test that fails without it,
+3. `missing`: write the rule where the loading table sends that file. Follow
+   skill `agentic-docs-authoring`: a runtime rule cites a test that fails without it,
    and a banned token goes into the `BANNED` list in `scripts/check-rules.sh`,
    unless Selene or LuaLS already fails `make validate` on it (see skill
    `agentic-docs-authoring`)
 4. `broken`: the rule exists and was not read or not followed. Make it easier
-   to find: move it closer to the code, or into the router, or make it
+   to find: move it closer to the code, or into the loading table, or make it
    mechanical (a check that fails). Rewording alone rarely helps
 5. Remove the entry from `rules-report.md`. Delete the file when it is empty
 

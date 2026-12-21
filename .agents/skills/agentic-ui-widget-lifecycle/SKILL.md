@@ -128,6 +128,55 @@ Regression:
   once `win_nrs` was repointed. Regression:
   `lua/agentic/ui/widget_layout.test.lua::"creates a fresh chat window when the cached one is in another tab"`.
 
+## Layout, fold, and decoration traps
+
+- `style = "minimal"` on panel windows
+  - Stores an empty fold map in the buffer's last-window memory; wipes manual
+    folds across reopens.
+- Setting `foldmethod` / `foldlevel` unconditionally
+  - Only `Fold.setup_window` (in `lua/agentic/ui/tool_call_fold.lua`) is allowed
+    to write these. The set-handler triggers even on no-op assigns, closing the
+    user's `zo`-opened folds. See ADR 0001.
+- Calling `nvim_win_close` or `nvim_win_call` after tabclose
+  - Handle returns valid from `nvim_win_is_valid` but segfaults on 0.11.5. Use
+    `BufHelpers.is_win_usable(winid)` — validity plus a live tabpage — per
+    window, not once at the start of a loop. It backs `WidgetLayout.close`,
+    `WidgetLayout.close_optional_window`, the empty-panel close in
+    `open_or_resize_dynamic_window`, and both handles in
+    `DiffSplitView.clear_split_diff`. A bare `nvim_win_is_valid` is still fine
+    for reading geometry and for deciding whether to open a window.
+- Two windows holding the chat buffer concurrently
+  - Breaks fold-state preservation. ADR 0001.
+- `:edit` on a widget buffer
+  - Normal `:edit` allocates a separate foreign buffer. The widget buffer keeps
+    its identity and `nofile` type. `BufferGuard.on_buf_enter` takes the
+    `cur_buf ~= expected` path, restores the widget buffer in its window, and
+    `redirect_foreign` moves the foreign buffer to a non-widget window in the
+    same tabpage and focuses that destination.
+  - The named non-`nofile` in-place replacement branch in
+    `BufferGuard.on_buf_enter` still exists, but normal widget operations do not
+    reach it.
+- A float sized to its content, resized only when it opens
+  - `ConfigOptionsModal` rewrites buffer rows and virtual lines in `_render`,
+    and `AgentConfigOptions.set_options` replaces the whole option array after a
+    config change. Recompute the height in the function that rewrites the
+    content; an open-time height goes stale and clips the new rows. Regression:
+    `config_options_modal.test.lua::"resizes the window when a rerender changes the content height"`.
+- Writing header state back after reading it
+  - `WindowDecoration`'s header-state getter hands back the owning widget's own
+    `ChatWidget.headers` table, so an in-place mutation is already visible to the
+    next reader. Mutate in place; there is no setter and none is needed. A
+    copying setter would drop concurrent edits. With no widget owning the bufnr
+    the getter deep-copies the module defaults, so a mutation on that path is
+    discarded — do not treat the fallback as shared state. Regressions:
+    `chat_widget.test.lua::"keeps each widget's header context independent"` and
+    `::"hands out a fresh default table per call when no widget owns the bufnr"`.
+- Direct `nvim_buf_set_name` for widget buffers
+  - Session restore (e.g. `mksession` with `blank` in `sessionoptions`) persists
+    agentic buffer names; direct calls raise E95 on reopen. Use
+    `WindowDecoration._set_buffer_name`, which renames any pre-existing holder
+    to `<name>-old-N`. Regression: `lua/agentic/ui/window_decoration.test.lua`.
+
 ## Hidden chat float
 
 A hidden chat floating window keeps the chat buffer attached while the widget

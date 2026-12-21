@@ -1,9 +1,9 @@
 ---
 name: agentic-pr-workflow
 description: >
-  Draft-first PR flow and single-commit CodeRabbit review rounds. Use before
-  opening a PR, marking one ready for review, or handling a CodeRabbit review
-  round and its findings.
+  Branch, commit, and draft-first PR flow plus single-commit CodeRabbit review
+  rounds. Use before branching, committing, staging, opening a PR, marking one
+  ready for review, or handling a CodeRabbit review round and its findings.
 ---
 
 # Pull request workflow
@@ -11,14 +11,31 @@ description: >
 CodeRabbit reviews every push to a non-draft PR and has a rate limit. Each rule
 below exists to keep the number of pushes, and so the number of reviews, low.
 
+## Branch and commit
+
+- Never commit to `main`. Branch names: `feat/`, `fix/`, `chore/`, `docs/`,
+  `refactor/` + kebab-case description
+- For isolation, use a worktree under `./.worktrees/` (gitignored)
+- This repo only squash-merges. The PR title follows Conventional Commits: the
+  title becomes the commit subject and the description becomes the commit body
+- Never rewrite branch history (rebase, amend, force-push) to tidy commits. The
+  squash discards them
+- Never use `--no-verify` or `--no-gpg-sign`
+
+## Local-only files
+
+Never stage or commit these. If you staged one, unstage it:
+
+- `docs/plans/`, `docs/superpowers/`: per-developer plans and notes
+- `rules-report.md`: the rule-gap queue. It stays untracked and visible in
+  `git status` until skill `agentic-learn` empties and deletes it
+
 ## Opening a PR
 
 1. Open every PR as draft. Iteration pushes on a non-draft PR each trigger a
    review and hit the rate limit
-2. The PR title follows Conventional Commits. This repo only squash-merges: the
-   title becomes the commit subject and the description becomes the commit body
-3. Never stage `docs/plans/`, `docs/superpowers/`, or `rules-report.md`
-4. Flip to "ready for review" only when the user asks
+2. Never stage `docs/plans/`, `docs/superpowers/`, or `rules-report.md`
+3. Flip to "ready for review" only when the user asks
 
 ## A review round is one batch
 
