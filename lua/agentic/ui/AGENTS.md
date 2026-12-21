@@ -43,16 +43,21 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/message_writer.test.lua::"refreshes permission scope from retained latest diffs when update omits them"`,
   and
   `lua/agentic/session_manager.test.lua::"marks first permission updates for rendered scope refresh"`.
-- **Lifecycle.** Track the path each tool call displayed and clear it even after
-  rendered diffs are emptied. Terminal cleanup cleans its suggestion buffer;
-  failed calls discard only a path that call displayed. A rejected duplicate
-  permission request leaves the original pending preview intact. Preview
-  ownership is per session state: a second session never overwrites another
-  session's inline preview or suggestion buffer. Tests:
+- **Lifecycle.** Track the path each tool call displayed and clear it even
+  after rendered diffs are emptied. Clear and terminal cleanup use only that
+  recorded path, never a tracker fallback. Completion cleans and failure
+  discards only a suggestion whose path that call displayed. A pending
+  duplicate permission request is cancelled without showing a preview or
+  refreshing rendered chat diffs. Preview ownership is per session state: a
+  second session never overwrites another session's inline preview or
+  suggestion buffer. Tests:
   `lua/agentic/ui/diff_coordinator.test.lua::"keeps the displayed path for completion cleanup until forgot"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not clear when this tool call displayed nothing"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after rendered diffs are emptied"`,
   `lua/agentic/session_manager.test.lua::"cleans the displayed suggestion path after retargeting"`,
+  `lua/agentic/session_manager.test.lua::"does not clean a suggestion for a completion with no display"`,
   `lua/agentic/session_manager.test.lua::"does not clear the original preview for a duplicate request"`,
+  `lua/agentic/session_manager.test.lua::"keeps rendered diffs frozen for a duplicate permission update"`,
   `lua/agentic/session_manager.test.lua::"does not discard a suggestion for a failed call with no display"`,
   `lua/agentic/ui/diff_preview.test.lua::"skips a second inline owner for an existing-file buffer"`,
   `lua/agentic/ui/diff_preview.test.lua::"cleans only the owning session's same-path suggestion"`,

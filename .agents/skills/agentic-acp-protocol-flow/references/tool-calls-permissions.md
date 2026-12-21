@@ -111,9 +111,12 @@ Phase 3: terminal update
   `lua/agentic/session_manager.test.lua::"classifies rejection by option kind, not option id"`.
 - `PermissionManager:add_request` stores pending requests by `tool_call_id` and
   preserves insertion order.
-- A rejected duplicate permission request is cancelled without clearing the
-  original pending preview. Regression:
-  `lua/agentic/session_manager.test.lua::"does not clear the original preview for a duplicate request"`.
+- A pending duplicate permission request is cancelled without showing its
+  preview or refreshing rendered chat diffs, so the original preview and chat
+  diff stay unchanged. Tests:
+  `lua/agentic/session_manager.test.lua::"does not clear the original preview for a duplicate request"`
+  and
+  `lua/agentic/session_manager.test.lua::"keeps rendered diffs frozen for a duplicate permission update"`.
 - Focus tracks the oldest pending request; new arrivals do not steal focus.
 - Digit keys dispatch the focused block option.
 - Cycle keys switch pending-block focus.

@@ -1214,6 +1214,9 @@ describe("agentic.SessionManager", function()
                     file_path = "/tmp/owned.lua",
                 },
             })
+            session.diff_coordinator.get_displayed_path = function()
+                return "/tmp/owned.lua"
+            end
 
             SessionManager._on_tool_call_update(
                 session,
@@ -1230,6 +1233,28 @@ describe("agentic.SessionManager", function()
                 cleanup_suggestion_buffer_stub.calls[1][2]
             )
         end)
+
+        it(
+            "does not clean a suggestion for a completion with no display",
+            function()
+                local session = make_session({
+                    ["tc-delete"] = {
+                        kind = "delete",
+                        status = "in_progress",
+                        file_path = "/tmp/removed.lua",
+                        latest_paths = { "/tmp/removed.lua" },
+                    },
+                })
+
+                SessionManager._on_tool_call_update(
+                    session,
+                    { tool_call_id = "tc-delete", status = "completed" }
+                )
+
+                assert.spy(cleanup_suggestion_buffer_stub).was.called(0)
+                assert.spy(discard_suggestion_buffer_stub).was.called(0)
+            end
+        )
 
         it("discards the suggestion buffer on failure", function()
             local session = make_session({
@@ -1277,7 +1302,7 @@ describe("agentic.SessionManager", function()
             end
         )
 
-        it("cleans only the first diff's suggestion buffer", function()
+        it("cleans only the displayed suggestion buffer", function()
             local session = make_session({
                 ["tc-1"] = {
                     kind = "edit",
@@ -1297,6 +1322,9 @@ describe("agentic.SessionManager", function()
                     },
                 },
             })
+            session.diff_coordinator.get_displayed_path = function()
+                return "/tmp/first.lua"
+            end
 
             SessionManager._on_tool_call_update(
                 session,
@@ -1309,6 +1337,52 @@ describe("agentic.SessionManager", function()
                 cleanup_suggestion_buffer_stub.calls[1][1]
             )
         end)
+
+        it(
+            "keeps rendered diffs frozen for a duplicate permission update",
+            function()
+                local session = make_session({
+                    ["tc-1"] = {
+                        kind = "edit",
+                        status = "in_progress",
+                        file_path = "/tmp/a.lua",
+                        diffs = {
+                            {
+                                path = "/tmp/a.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
+                        },
+                    },
+                })
+                session.permission_manager.pending = {
+                    ["tc-1"] = {},
+                }
+                --- @type { refresh_diff_scope?: boolean }
+                local captured_opts = {}
+                session.message_writer.update_tool_call_block = function(
+                    _self,
+                    _update,
+                    opts
+                )
+                    captured_opts = opts or {}
+                end
+
+                SessionManager._on_tool_call_update(session, {
+                    tool_call_id = "tc-1",
+                    status = "in_progress",
+                    diffs = {
+                        {
+                            path = "/tmp/a.lua",
+                            old = { "a" },
+                            new = { "c" },
+                        },
+                    },
+                }, false, true)
+
+                assert.is_false(captured_opts.refresh_diff_scope)
+            end
+        )
 
         it(
             "marks first permission updates for rendered scope refresh",
@@ -1374,40 +1448,46 @@ describe("agentic.SessionManager", function()
             end
         )
 
-        it("cleans latest diff path when latest file path is absent", function()
-            local session = make_session({
-                ["tc-1"] = {
-                    kind = "edit",
-                    status = "in_progress",
-                    file_path = "/tmp/rendered.lua",
-                    diffs = {
-                        {
-                            path = "/tmp/rendered.lua",
-                            old = { "a" },
-                            new = { "b" },
+        it(
+            "cleans the displayed suggestion path when tracker path differs",
+            function()
+                local session = make_session({
+                    ["tc-1"] = {
+                        kind = "edit",
+                        status = "in_progress",
+                        file_path = "/tmp/rendered.lua",
+                        diffs = {
+                            {
+                                path = "/tmp/rendered.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
+                        },
+                        latest_diffs = {
+                            {
+                                path = "/tmp/latest-diff.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
                         },
                     },
-                    latest_diffs = {
-                        {
-                            path = "/tmp/latest-diff.lua",
-                            old = { "a" },
-                            new = { "b" },
-                        },
-                    },
-                },
-            })
+                })
+                session.diff_coordinator.get_displayed_path = function()
+                    return "/tmp/latest-diff.lua"
+                end
 
-            SessionManager._on_tool_call_update(
-                session,
-                { tool_call_id = "tc-1", status = "completed" }
-            )
+                SessionManager._on_tool_call_update(
+                    session,
+                    { tool_call_id = "tc-1", status = "completed" }
+                )
 
-            assert.spy(cleanup_suggestion_buffer_stub).was.called(1)
-            assert.equal(
-                "/tmp/latest-diff.lua",
-                cleanup_suggestion_buffer_stub.calls[1][1]
-            )
-        end)
+                assert.spy(cleanup_suggestion_buffer_stub).was.called(1)
+                assert.equal(
+                    "/tmp/latest-diff.lua",
+                    cleanup_suggestion_buffer_stub.calls[1][1]
+                )
+            end
+        )
 
         it("cleans the displayed suggestion path after retargeting", function()
             local session = make_session({
@@ -1504,6 +1584,8 @@ describe("agentic.SessionManager", function()
                             return current_winid
                         end,
                     }, { "return true" })
+                    session.diff_coordinator._displayed_paths[tool_call_id] =
+                        file_path
                 end
 
                 show_suggestion()
@@ -2716,6 +2798,8 @@ describe("agentic.SessionManager", function()
                 end
                 local clear_spy = spy.new(function() end)
                 session.diff_coordinator.clear = clear_spy
+                local show_spy = spy.new(function() end)
+                session.diff_coordinator.show = show_spy
                 local answer_count = 0
                 local last_option = "unset"
                 local handlers = session:_build_handlers()
@@ -2729,6 +2813,7 @@ describe("agentic.SessionManager", function()
                     last_option = option_id
                 end)
 
+                assert.spy(show_spy).was.called(0)
                 assert.spy(clear_spy).was.called(0)
                 assert.equal(1, answer_count)
                 assert.is_nil(last_option)

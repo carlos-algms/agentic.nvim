@@ -153,23 +153,11 @@ end
 --- @param tool_call_id string
 --- @param is_rejection boolean|nil
 function DiffCoordinator:clear(tool_call_id, is_rejection)
-    --- @type string|nil
     local file_path = self._displayed_paths[tool_call_id]
     if not file_path then
-        local tracker = self:_edit_tracker(tool_call_id)
-        if not tracker then
-            return
-        end
-        local diff = tracker.latest_diffs and tracker.latest_diffs[1]
-            or tracker.diffs and tracker.diffs[1]
-        local tracker_path = tracker.latest_file_path or tracker.file_path
-        file_path = ToolCallDiff.resolve_path(diff, {
-            file_path = tracker_path,
-        })
+        return
     end
-    if file_path then
-        DiffPreview.clear_diff(file_path, is_rejection, self.diff_state)
-    end
+    DiffPreview.clear_diff(file_path, is_rejection, self.diff_state)
 end
 
 return DiffCoordinator

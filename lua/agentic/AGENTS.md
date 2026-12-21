@@ -149,15 +149,16 @@ ask often.
   `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,
   and
   `lua/agentic/ui/message_writer.test.lua::"keeps diff paths when a location update names another path"`.
-- Side effects read latest provider state, not frozen data. Clean up the path
-  each call displayed on terminal cleanup; a failed call discards only a
-  suggestion whose path it displayed, instead of promoting it or falling back
-  to tracker paths. Completion hooks are idempotent per tool call and path
-  across repeated terminal updates. Rejection classification reads the chosen
-  option's `kind`, never option IDs. Tests:
+- Side effects read latest provider state, not frozen data. Clean up only the
+  path each call displayed on terminal cleanup; completion cleans and failure
+  discards only a suggestion whose path it displayed, never falling back to
+  tracker paths. Completion hooks are idempotent per tool call and path across
+  repeated terminal updates. Rejection classification reads the chosen option's
+  `kind`, never option IDs. Tests:
   `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
   `lua/agentic/session_manager.test.lua::"invokes on_file_edit for the same path in separate tool calls"`,
   `lua/agentic/session_manager.test.lua::"cleans the displayed suggestion path after retargeting"`,
+  `lua/agentic/session_manager.test.lua::"does not clean a suggestion for a completion with no display"`,
   `lua/agentic/session_manager.test.lua::"does not discard a suggestion for a failed call with no display"`,
   `lua/agentic/session_manager.test.lua::"classifies rejection by option kind, not option id"`,
   `lua/agentic/acp/acp_client.test.lua::"marks permission tool-call updates as permission-origin"`,

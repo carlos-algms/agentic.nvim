@@ -460,13 +460,18 @@ function SessionManager:_on_tool_call_update(
     replaying,
     from_permission_request
 )
+    local duplicate_permission = from_permission_request == true
+        and self.permission_manager.pending
+        and self.permission_manager.pending[tool_call_update.tool_call_id]
+            ~= nil
     if
         not self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
     then
         self:_on_tool_call(tool_call_update, replaying)
     else
         self.message_writer:update_tool_call_block(tool_call_update, {
-            refresh_diff_scope = from_permission_request == true,
+            refresh_diff_scope = from_permission_request == true
+                and not duplicate_permission,
         })
 
         local merged =
@@ -516,9 +521,6 @@ function SessionManager:_on_tool_call_update(
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
     then
         local cleanup_path = displayed_path
-        if not cleanup_path and is_completed then
-            cleanup_path = tracker_paths(tracker)[1]
-        end
         if cleanup_path then
             if is_completed then
                 DiffPreview.cleanup_suggestion_buffer(
@@ -884,7 +886,11 @@ function SessionManager:_build_handlers(is_replaying)
                 end
             end
 
-            self.diff_coordinator:show(request.toolCall.toolCallId)
+            local tool_call_id = request.toolCall.toolCallId
+            local pending = self.permission_manager.pending
+            if not (pending and pending[tool_call_id]) then
+                self.diff_coordinator:show(tool_call_id)
+            end
             self.permission_manager:add_request(request, wrapped_callback)
         end,
     }

@@ -311,8 +311,10 @@ describe("agentic.ui.DiffCoordinator", function()
     end)
 
     describe("clear", function()
-        it("dispatches clear_diff for a valid edit tracker", function()
+        it("dispatches clear_diff for a displayed edit tracker", function()
             local c = make_coordinator({ t1 = edit_block() })
+            show_diff_stub:returns(true)
+            c:show("t1")
 
             c:clear("t1", true)
 
@@ -337,6 +339,8 @@ describe("agentic.ui.DiffCoordinator", function()
                 },
             }
             local c = make_coordinator({ t1 = block })
+            show_diff_stub:returns(true)
+            c:show("t1")
 
             c:clear("t1", false)
 
@@ -349,6 +353,8 @@ describe("agentic.ui.DiffCoordinator", function()
             local second = make_coordinator({ t1 = edit_block() })
             first.diff_state.preview_bufnr = 11
             second.diff_state.preview_bufnr = 22
+            show_diff_stub:returns(true)
+            first:show("t1")
 
             first:clear("t1")
 
@@ -417,6 +423,17 @@ describe("agentic.ui.DiffCoordinator", function()
                 assert.equal("/tmp/displayed.lua", clear_diff_stub.calls[1][1])
             end
         )
+
+        it("does not clear when this tool call displayed nothing", function()
+            local block = edit_block()
+            local c = make_coordinator({ t1 = block })
+            show_diff_stub:returns(false)
+
+            c:show("t1")
+            c:clear("t1", false)
+
+            assert.spy(clear_diff_stub).was.called(0)
+        end)
 
         it(
             "clears the displayed path after rendered diffs are emptied",
