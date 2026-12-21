@@ -75,6 +75,7 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_preview.test.lua::"keeps deletion preview for a loaded buffer with no disk file"`,
   `lua/agentic/ui/diff_preview.test.lua::"composes an empty full replacement in the split append sequence"`,
   `lua/agentic/ui/diff_preview.test.lua::"composes an empty full replacement in the inline append sequence"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"reaches the final hunk after repeated empty full replacements in split layout"`,
   `lua/agentic/ui/diff_preview.test.lua::"clears a suggestion on empty full replacement and accepts a later replacement"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not open a later hunk alone when the first hunk fails"`,
   `lua/agentic/ui/diff_preview.test.lua::"preserves a same-owner suggestion when refresh cannot open"`,

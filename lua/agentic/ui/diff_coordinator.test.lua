@@ -618,6 +618,42 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         assert.is_true(#marks > 0)
     end)
 
+    it(
+        "reaches the final hunk after repeated empty full replacements in split layout",
+        function()
+            Config.diff_preview.layout = "split"
+            widget:show({ focus_prompt = false })
+            message_writer.tool_call_blocks.t1.diffs = {
+                {
+                    path = file_path,
+                    old = { "local x = 1" },
+                    new = { "local x = 2" },
+                },
+                { path = file_path, old = {}, new = {} },
+                { path = file_path, old = {}, new = {} },
+                {
+                    path = file_path,
+                    old = {},
+                    new = { "local x = 3" },
+                },
+            }
+
+            coordinator:show("t1")
+
+            local abs_path = FileSystem.to_absolute_path(file_path)
+            local split = coordinator.diff_state.split_state
+                and coordinator.diff_state.split_state[abs_path]
+            assert.is_not_nil(split)
+            if split then
+                assert.same(
+                    { "local x = 3" },
+                    vim.api.nvim_buf_get_lines(split.new_bufnr, 0, -1, false)
+                )
+            end
+            assert.equal(file_path, coordinator:get_displayed_path("t1"))
+        end
+    )
+
     it("renders into the widget's tab without moving the cursor", function()
         widget:show({ focus_prompt = false })
 
