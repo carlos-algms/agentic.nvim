@@ -799,10 +799,12 @@ function M._show_new_file_diff(opts, new_lines)
         bufnr = vim.api.nvim_create_buf(false, true)
         vim.api.nvim_buf_set_name(bufnr, suggestion_name)
     end
+    local suggestion_for = vim.b[bufnr]._agentic_suggestion_for
     local owned_refresh = opts.state ~= nil
         and opts.state.preview_bufnr == bufnr
         and vim.b[bufnr]._agentic_inline_diff_owner == owner_for(opts.state)
-        and vim.b[bufnr]._agentic_suggestion_for == opts.file_path
+        and type(suggestion_for) == "string"
+        and is_same_file_path(suggestion_for, opts.file_path)
 
     -- Set buffer properties
     vim.bo[bufnr].buflisted = false

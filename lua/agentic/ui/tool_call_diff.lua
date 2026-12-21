@@ -537,7 +537,8 @@ end
 --- @return string|nil path
 --- @return agentic.ui.MessageWriter.ToolCallDiff[] diffs
 function M.first_path_group(tracker)
-    local first = (tracker.diffs or {})[1]
+    local diffs = tracker.diffs or {}
+    local first = diffs[1]
     if not first then
         return nil, {}
     end

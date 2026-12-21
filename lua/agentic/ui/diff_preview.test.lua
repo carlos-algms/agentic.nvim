@@ -1701,6 +1701,24 @@ describe("diff_preview owner isolation", function()
         )
     end)
 
+    it(
+        "keeps a suggestion on another path spelling without a window",
+        function()
+            local path = vim.fn.tempname() .. ".lua"
+            --- @type agentic.ui.DiffState
+            local state = {}
+            show_new(path, state, "first")
+            local bufnr = state.preview_bufnr
+            assert.is_not_nil(bufnr)
+            ---@cast bufnr integer
+
+            show_new(FileSystem.to_smart_path(path), state, "second", false)
+
+            assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
+            assert.equal(bufnr, state.preview_bufnr)
+        end
+    )
+
     it("renders an empty composed suggestion as read-only", function()
         local path = vim.fn.tempname() .. ".lua"
         --- @type agentic.ui.DiffState
