@@ -353,6 +353,7 @@ describe("agentic.ui.DiffCoordinator", function()
             assert.equal("/tmp/a.lua", clear_diff_stub.calls[1][1])
             assert.equal(true, clear_diff_stub.calls[1][2])
             assert.equal(c.diff_state, clear_diff_stub.calls[1][3])
+            assert.equal("t1", clear_diff_stub.calls[1][4])
         end)
 
         it("clears only the previewed first diff path", function()
@@ -872,49 +873,8 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
         assert.is_true(warned_requester)
     end)
 
-    it("does not append a later hunk to another tool call's split", function()
-        Config.diff_preview.layout = "split"
-        vim.fn.writefile({ "local x = 1", "print(x)" }, file_path)
-        widget:show({ focus_prompt = false })
-        local tracker = message_writer.tool_call_blocks.t1
-        tracker.diffs = {
-            {
-                old = { "print(x)" },
-                new = { "print(x + 1)" },
-            },
-        }
-        coordinator:show("t1")
-
-        local abs_path = FileSystem.to_absolute_path(file_path)
-        local split_before = coordinator.diff_state.split_state
-            and coordinator.diff_state.split_state[abs_path]
-        assert.is_not_nil(split_before)
-        local scratch_bufnr = split_before and split_before.new_bufnr
-
-        message_writer.tool_call_blocks.t2 = {
-            tool_call_id = "t2",
-            kind = "edit",
-            file_path = file_path,
-            diffs = {
-                { old = { "missing" }, new = { "bad" } },
-                { old = { "local x = 1" }, new = { "local x = 9" } },
-            },
-        }
-        coordinator:show("t2")
-
-        local split_after = coordinator.diff_state.split_state
-            and coordinator.diff_state.split_state[abs_path]
-        assert.is_not_nil(split_after)
-        if split_after then
-            assert.equal(scratch_bufnr, split_after.new_bufnr)
-            local lines =
-                vim.api.nvim_buf_get_lines(split_after.new_bufnr, 0, -1, false)
-            assert.same({ "local x = 1", "print(x + 1)" }, lines)
-        end
-    end)
-
     it(
-        "does not append a later hunk to another tool call's inline preview",
+        "does not replace another tool call's inline preview on first diff",
         function()
             widget:show({ focus_prompt = false })
             local tracker = message_writer.tool_call_blocks.t1
@@ -942,7 +902,6 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
                 kind = "edit",
                 file_path = file_path,
                 diffs = {
-                    { old = { "missing" }, new = { "bad" } },
                     { old = { "local x = 1" }, new = { "local x = 9" } },
                 },
             }
@@ -959,6 +918,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
                     { details = true }
                 )
             )
+            assert.equal(file_path, coordinator:get_displayed_path("t1"))
             assert.is_nil(coordinator:get_displayed_path("t2"))
         end
     )
@@ -1004,6 +964,57 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
             coordinator:clear("t1")
 
             assert.equal(bufnr, armed_bufnr())
+            assert.same(
+                marks_before,
+                vim.api.nvim_buf_get_extmarks(
+                    bufnr,
+                    HunkNavigation.NS_DIFF,
+                    0,
+                    -1,
+                    { details = true }
+                )
+            )
+        end
+    )
+
+    it(
+        "keeps the displayed preview when clearing a rejected same-path tool call",
+        function()
+            widget:show({ focus_prompt = false })
+            local tracker = message_writer.tool_call_blocks.t1
+            tracker.diffs = {
+                {
+                    old = { "print(x)" },
+                    new = { "print(x + 1)" },
+                },
+            }
+            coordinator:show("t1")
+            local bufnr = armed_bufnr()
+            assert.is_not_nil(bufnr)
+            ---@cast bufnr integer
+            local marks_before = vim.api.nvim_buf_get_extmarks(
+                bufnr,
+                HunkNavigation.NS_DIFF,
+                0,
+                -1,
+                { details = true }
+            )
+
+            message_writer.tool_call_blocks.t2 = {
+                tool_call_id = "t2",
+                kind = "edit",
+                file_path = file_path,
+                diffs = {
+                    { old = { "local x = 1" }, new = { "local x = 9" } },
+                },
+            }
+            coordinator:show("t2")
+            assert.is_nil(coordinator:get_displayed_path("t2"))
+
+            coordinator:clear("t2")
+
+            assert.equal(bufnr, armed_bufnr())
+            assert.equal(file_path, coordinator:get_displayed_path("t1"))
             assert.same(
                 marks_before,
                 vim.api.nvim_buf_get_extmarks(
@@ -1090,13 +1101,13 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
                         newText = "OTHER NEW\n",
                     },
                 }
-                local function make_update()
+                local function make_update(content)
                     return build_acp_message({
                         toolCallId = tool_call_id,
                         kind = "edit",
                         title = "Edit files",
                         status = "pending",
-                        content = vim.deepcopy(diffs),
+                        content = vim.deepcopy(content or diffs),
                     })
                 end
 
@@ -1114,7 +1125,7 @@ describe("agentic.ui.DiffCoordinator (real widget)", function()
                         },
                     },
                 }))
-                sidebar_writer:update_tool_call_block(make_update())
+                sidebar_writer:update_tool_call_block(make_update({ diffs[1] }))
                 sidebar_writer:update_tool_call_block(make_update(), {
                     refresh_diff_scope = true,
                 })

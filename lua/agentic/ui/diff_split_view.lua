@@ -267,13 +267,10 @@ local function resolve_buf_and_win(abs_path, get_winid, tabpage, diff_state)
 end
 
 --- Update the scratch buffer of an existing split for this path.
---- @param abs_path string
+--- @param existing_split agentic.ui.DiffSplitView.State|nil
 --- @param modified_lines string[]
---- @param diff_state agentic.ui.DiffState
 --- @return boolean reused
-local function update_existing_split(abs_path, modified_lines, diff_state)
-    local existing_split = diff_state.split_state
-        and diff_state.split_state[abs_path]
+local function update_existing_split(existing_split, modified_lines)
     if
         not existing_split
         or not vim.api.nvim_buf_is_valid(existing_split.new_bufnr)
@@ -302,11 +299,9 @@ local function read_source_lines(abs_path)
 end
 
 --- @param abs_path string
---- @param diff_state agentic.ui.DiffState
+--- @param existing_split agentic.ui.DiffSplitView.State|nil
 --- @return string[]|nil lines
-local function split_source_lines(abs_path, diff_state)
-    local existing_split = diff_state.split_state
-        and diff_state.split_state[abs_path]
+local function split_source_lines(abs_path, existing_split)
     if
         existing_split
         and vim.api.nvim_buf_is_valid(existing_split.new_bufnr)
@@ -372,7 +367,7 @@ function M.show_split_diff(opts)
     else
         local source_lines
         if opts.append then
-            source_lines = split_source_lines(abs_path, opts.state)
+            source_lines = split_source_lines(abs_path, existing_split)
         else
             source_lines = read_source_lines(abs_path)
         end
@@ -425,7 +420,7 @@ function M.show_split_diff(opts)
 
     if
         opts.append
-        and update_existing_split(abs_path, modified_lines, opts.state)
+        and update_existing_split(existing_split, modified_lines)
     then
         return true
     end

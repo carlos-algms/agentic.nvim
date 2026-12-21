@@ -137,130 +137,62 @@ ask often.
   what setup enabled. Regressions:
   `lua/agentic/ui/diff_split_view.test.lua::"rolls back target window diff mode when its diffthis fails"`
   and `lua/agentic/ui/diff_split_view.test.lua::"preserves an existing target diff mode during rollback"`.
-- A partial merge that preserves an earlier value must preserve it only when
-  present; a missing earlier value must never overwrite a later resolved one.
-  Provider collection fields replace whole; never deep-merge list fields. An
-  omitted field keeps the previous latest value; an explicit empty list clears
-  it. Keep frozen render snapshots separate from latest provider data read by
-  side effects (hooks, completion). Keep resolved latest paths separately from
-  the diff list so clearing diffs without replacement paths still notifies
-  every prior file; replacement paths replace that set. History records use
-  latest provider data for their rendered fields so provider handoff replays
-  the final state; replay itself preserves supplied latest metadata and renders
-  supplied rendered fields. The first permission update for a tool call
-  refreshes rendered diffs from the effective latest state so files added or
-  changed by an earlier ordinary update appear in chat even when the permission
-  request omits diffs; ordinary updates keep rendered diffs frozen. Regressions:
-  `lua/agentic/ui/message_writer.test.lua::"refreshes rendered diffs for the first permission scope"`,
-  `lua/agentic/ui/message_writer.test.lua::"refreshes permission scope from retained latest diffs when update omits them"`,
-  `lua/agentic/session_manager.test.lua::"marks first permission updates for rendered scope refresh"`,
+- Partial provider merges: keep frozen rendered diffs separate from latest
+  provider diffs and paths read by side effects (hooks, history, cleanup).
+  Provider collections replace wholesale when present, including an empty list;
+  omitted fields keep the previous latest value; never deep-merge provider list
+  fields. Treat diff paths, `raw_file_path`, and `file_paths` as independent
+  provenance and union distinct absolute paths for side effects; retarget
+  per-file diffs only for single-file calls. History uses latest provider diffs
+  and file path so handoff replays the final state. Replay preserves supplied
+  latest metadata and rendered fields, clears inherited hook paths, never
+  dispatches inherited hooks, and drops inherited hook metadata on the first
+  live update reusing the ID. The first permission update refreshes rendered
+  diffs from effective latest state; ordinary updates keep rendered diffs
+  frozen. Tests:
   `lua/agentic/ui/message_writer.test.lua::"keeps latest provider data when an update omits it"`,
   `::"replaces latest diffs with an explicit empty list"`,
-  `::"keeps all latest paths when a clear omits paths"`,
   `::"keeps supplied latest metadata and rendered fields on replay"`,
   `::"drops replayed hook metadata when a live update reuses the id"`,
-  `::"does not restore historical path after a later live update"`,
-  `lua/agentic/session_manager.test.lua::"notifies all latest paths when completion clears diffs"`,
-  `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`,
-  and `lua/agentic/session_manager.test.lua::"prefers latest update diffs for on_file_edit"`.
-- Permission previews and hooks read latest provider state, not frozen render
-  data. A location-only update retargets latest diffs and paths; preserve every
-  path from provider collection fields (`locations`) for hooks. Replay blocks
-  must not dispatch inherited hooks, and provider handoff strips latest provider
-  hook fields from copied tool calls. Replayed trackers keep rendered data for
-  display but drop inherited hook metadata on the first live update reusing the
-  ID, and never fall back to rendered historical diffs or paths on later
-  updates. Regressions:
-  `lua/agentic/ui/diff_coordinator.test.lua::"previews latest provider state instead of frozen render data"`,
-  `lua/agentic/ui/message_writer.test.lua::"retargets latest paths on a location-only update"`,
-  `lua/agentic/ui/message_writer.test.lua::"resolves all location paths when diffs are absent"`,
+  `::"refreshes rendered diffs for the first permission scope"`,
   `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,
-  `lua/agentic/ui/message_writer.test.lua::"keeps supplied latest metadata and rendered fields on replay"`,
-  `lua/agentic/ui/message_writer.test.lua::"drops replayed hook metadata when a live update reuses the id"`,
-  and `lua/agentic/ui/message_writer.test.lua::"does not restore historical path after a later live update"`.
-- Shared preview state is keyed by canonical path and owned per tool call.
-  Gate every access path, not only append; compare paths after canonicalizing.
-  Inline and split layout behavior must match when both implement a preview
-  feature. Regressions:
-  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on a suggestion"`,
-  `lua/agentic/ui/diff_preview.test.lua::"rejects an aliased-path suggestion append from another tool call"`,
-  `lua/agentic/ui/diff_preview.test.lua::"rejects another tool call's first diff on an existing-file preview"`,
-  `lua/agentic/ui/diff_preview.test.lua::"normalizes split path before ownership check"`,
-  `lua/agentic/ui/diff_split_view.test.lua::"rejects another tool call's first diff on an existing split"`,
-  `lua/agentic/ui/diff_preview.test.lua::"composes inline diffs that depend on earlier inserted text"`,
-  and `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`.
-- Collection replacement depends on presence, not length: a present empty list
-  emits and clears the field, while an omitted field keeps prior state. Merge
-  independent provider path sources (diffs and locations) for side effects
-  instead of treating one as a fallback for the other; keep per-file diff
-  identities when a multi-file update carries only locations. Regressions:
-  `lua/agentic/acp/acp_client.test.lua::"emits empty location paths when locations is explicitly empty"`,
-  `lua/agentic/acp/acp_client.test.lua::"keeps rawInput target independent of locations"`,
-  `lua/agentic/ui/message_writer.test.lua::"clears location paths when an explicit empty list replaces them"`,
-  `::"preserves diff paths when an explicit empty location list clears locations"`,
-  `::"keeps a retained pathless diff path when empty locations clear"`,
-  `::"keeps rawInput target independent of diff and locations"`,
-  `::"keeps raw target when a location update repeats the diff path"`,
-  `::"preserves raw target when a diff update repeats the same target"`,
-  `::"abandons raw target when a location update retargets a single-file edit"`,
-  `::"abandons raw target when replacement diffs move to a new location"`,
-  `lua/agentic/acp/acp_client.test.lua::"drops rawInput target when explicit diffs target another path"`,
-  `lua/agentic/ui/message_writer.test.lua::"includes location paths alongside diff paths"`,
-  `::"preserves per-file diff paths on a multi-file location-only update"`,
-  `::"uses stored locations when retargeting a diff path"`,
   and
-  `lua/agentic/ui/tool_call_diff.test.lua::"merges location paths with diff paths without duplicates"`.
-- Duplicate permission requests must stop before every side effect, including
-  hook dispatch: no show can overwrite the pending original's displayed path,
-  no duplicate callback can clear its preview, and rejected duplicate metadata
-  must not reach later hooks. Restore the pre-update provider snapshot when
-  rejecting the duplicate: tracker rendered and latest diffs/file paths, raw
-  target, path collections, and the chat-history record, so cancelled metadata
-  cannot survive in handoff history. Permission-origin tool updates for a
-  pending request are skipped before message rendering, so rejected duplicate
-  diffs never paint visible rows. Permission rejection classification reads the
-  chosen option's `kind`, never literal option IDs. Regressions:
+  `lua/agentic/ui/message_writer.test.lua::"preserves per-file diff paths on a multi-file location-only update"`.
+- Side effects read latest provider state, not frozen data. Clean up the path
+  each call actually displayed and every accepted suggestion path on terminal
+  cleanup; a retired preview clears its displayed record. Failed calls discard
+  every owned suggestion instead of promoting it. Completion hooks are
+  idempotent per tool call and path across repeated terminal updates. Capture
+  session identity and the bound loaded buffer before `vim.schedule`; inside
+  the callback revalidate that same handle and path binding and pass `nil` if
+  it no longer holds, never resolving another buffer loaded later at the same
+  path. Record delivery before scheduling; the hook owns retry. A path delivered
+  with `bufnr = nil` is recorded and not redelivered. Tests:
+  `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
+  `lua/agentic/session_manager.test.lua::"invokes on_file_edit for the same path in separate tool calls"`,
+  `lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
+  `lua/agentic/session_manager.test.lua::"does not resolve a buffer loaded after completion"`,
+  `lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"retains every accepted path for completion cleanup"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`,
+  and
+  `lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`.
+- Duplicate permission requests for a pending tool call stop before hooks,
+  preview show, or callback clear. Skip the permission-origin tool-call update
+  before rendering when the call is pending. On rejection restore the snapshot
+  captured from updates that arrived while pending (rendered/latest diffs and
+  paths, raw target, collections, history record), and clear the snapshot when
+  the request starts or resolves; the pending original keeps its displayed path
+  and split. Rejection classification reads the chosen option's `kind`, never
+  option IDs. Tests:
   `lua/agentic/session_manager.test.lua::"rejects duplicate permission requests without touching the preview"`,
   `lua/agentic/session_manager.test.lua::"restores provider state when rejecting duplicate permission metadata"`,
   `lua/agentic/session_manager.test.lua::"skips duplicate permission updates before rendering"`,
   `lua/agentic/session_manager.test.lua::"classifies rejection by option kind, not option id"`,
-  `lua/agentic/acp/acp_client.test.lua::"marks permission tool-call updates as permission-origin"`,
   and
-  `lua/agentic/ui/permission_manager.test.lua::"reports pending requests by tool call id"`.
-- Cleanup targets every accepted or displayed instance for a request, not the
-  latest or rendered path. Retiring a preview clears its displayed record so it
-  cannot be copied into accepted paths later. Failed calls release every owned
-  suggestion with failure-specific discard cleanup instead of promoting it to a
-  real-file view. Completion hooks are idempotent per tool call and path across
-  repeated terminal updates. Hook payloads resolve
-  editor state inside the scheduled callback, but entity identity is captured
-  before scheduling: the edit hook captures the bound loaded buffer at
-  completion and only revalidates that same handle and path binding in the
-  callback. A buffer repurposed since completion, or a different buffer loaded
-  later at the same path, is passed as nil. A path delivered with `bufnr = nil`
-  is still recorded delivered; repeated completions do not redeliver after the
-  buffer loads, so buffer-only hooks own recovery for skipped work. Session
-  identity is also captured before scheduling so a late callback still has the
-  completed edit's session ID. Regressions:
-  `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after later updates retarget the preview"`,
-  `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`,
-  `lua/agentic/ui/diff_coordinator.test.lua::"retains every accepted path for completion cleanup"`,
-  `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
-  `lua/agentic/session_manager.test.lua::"cleans latest suggestion path after retargeting without a displayed preview"`,
-  `lua/agentic/session_manager.test.lua::"cleans accepted suggestion path after retargeting"`,
-  `lua/agentic/session_manager.test.lua::"cleans all accepted and displayed suggestion paths"`,
-  `lua/agentic/session_manager.test.lua::"discards all accepted and displayed suggestion paths on failure"`,
-  `lua/agentic/ui/diff_preview.test.lua::"discards only the owning suggestion without promoting it"`,
-  `lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
-  `lua/agentic/session_manager.test.lua::"does not resolve a buffer loaded after completion"`,
-  `lua/agentic/session_manager.test.lua::"does not redeliver a path after a nil-buffer hook on repeated completion"`,
-  `lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`,
-  `lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,
-  and
-  `lua/agentic/session_manager.test.lua::"stores latest provider diffs in history for replay"`.
-  Hook dispatch is recorded as delivery before the scheduled callback runs; a
-  failed callback owns its retry, and a repeated completion report is not an
-  acknowledgment.
+  `lua/agentic/acp/acp_client.test.lua::"marks permission tool-call updates as permission-origin"`.
+- Preview ownership, failure outcomes, and suggestion cleanup are specified in
+  `lua/agentic/ui/AGENTS.md`.
 
 ## Banned calls
 

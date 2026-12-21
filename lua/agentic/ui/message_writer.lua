@@ -25,6 +25,21 @@ local PERMISSION_OPTION_LABELS = {
 
 local TITLE_FENCE = "`````"
 
+--- @param keys table<string, boolean>
+--- @param path string|nil
+--- @return integer added
+local function add_path_key(keys, path)
+    if type(path) ~= "string" or path == "" then
+        return 0
+    end
+    local key = FileSystem.to_absolute_path(path)
+    if keys[key] then
+        return 0
+    end
+    keys[key] = true
+    return 1
+end
+
 --- @class agentic.ui.MessageWriter.HighlightRange
 --- @field type "comment"|"old"|"new"|"new_modification" Type of highlight to apply
 --- @field line_index integer Line index relative to returned lines (0-based)
@@ -532,7 +547,7 @@ function MessageWriter:write_tool_call_block(tool_call_block, is_replay)
 end
 
 --- @param tool_call_block agentic.ui.MessageWriter.ToolCallBlock
---- @param opts? { refresh_diff_scope?: boolean } Replace rendered diffs with the current permission scope
+--- @param opts { refresh_diff_scope?: boolean }|nil Replace rendered diffs with the current permission scope
 function MessageWriter:update_tool_call_block(tool_call_block, opts)
     local tracker = self.tool_call_blocks[tool_call_block.tool_call_id]
     local refresh_diff_scope = opts ~= nil and opts.refresh_diff_scope == true
@@ -592,8 +607,6 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
     if has_incoming_file_paths then
         tracker.file_paths = incoming_file_paths
-    else
-        tracker.file_paths = previous_file_paths
     end
     if has_incoming_raw_file_path then
         tracker.raw_file_path = incoming_raw_file_path
@@ -624,26 +637,15 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
                     and diff.path ~= ""
                     and diff.path
                 or diff_fallback
-            if type(path) == "string" and path ~= "" then
-                local key = FileSystem.to_absolute_path(path)
-                if not diff_file_keys[key] then
-                    diff_file_keys[key] = true
-                    diff_file_count = diff_file_count + 1
-                end
-            end
+            diff_file_count = diff_file_count
+                + add_path_key(diff_file_keys, path)
         end
         local location_keys = {}
         local location_count = 0
         if tracker.file_paths ~= nil then
-            local paths = tracker.file_paths or {}
-            for _, path in ipairs(paths) do
-                if type(path) == "string" and path ~= "" then
-                    local key = FileSystem.to_absolute_path(path)
-                    if not location_keys[key] then
-                        location_keys[key] = true
-                        location_count = location_count + 1
-                    end
-                end
+            for _, path in ipairs(tracker.file_paths or {}) do
+                location_count = location_count
+                    + add_path_key(location_keys, path)
             end
         elseif has_incoming_file_path then
             location_count = 1
@@ -686,24 +688,15 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
         local function primary_target_keys(diffs, fallback, explicit)
             local keys = {}
             local count = 0
-            local function add(path)
-                if type(path) == "string" and path ~= "" then
-                    local key = FileSystem.to_absolute_path(path)
-                    if not keys[key] then
-                        keys[key] = true
-                        count = count + 1
-                    end
-                end
-            end
             for _, diff in ipairs(diffs or {}) do
                 local path = type(diff.path) == "string"
                         and diff.path ~= ""
                         and diff.path
                     or fallback
-                add(path)
+                count = count + add_path_key(keys, path)
             end
-            add(fallback)
-            add(explicit)
+            count = count + add_path_key(keys, fallback)
+            count = count + add_path_key(keys, explicit)
             return keys, count
         end
 
@@ -728,44 +721,21 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
 
         if primary_changed then
             local raw_key = FileSystem.to_absolute_path(tracker.raw_file_path)
-            local raw_still_targeted = false
+            local incoming_targets = {}
             if has_incoming_file_path then
-                ---@cast incoming_file_path string
-                if
-                    FileSystem.to_absolute_path(incoming_file_path) == raw_key
-                then
-                    raw_still_targeted = true
-                end
+                add_path_key(incoming_targets, incoming_file_path)
             end
-            if not raw_still_targeted then
-                for _, diff in ipairs(tracker.latest_diffs or {}) do
-                    local path = type(diff.path) == "string"
-                            and diff.path ~= ""
-                            and diff.path
-                        or incoming_file_path
-                    if
-                        type(path) == "string"
-                        and path ~= ""
-                        and FileSystem.to_absolute_path(path) == raw_key
-                    then
-                        raw_still_targeted = true
-                        break
-                    end
-                end
+            for _, diff in ipairs(tracker.latest_diffs or {}) do
+                local path = type(diff.path) == "string"
+                        and diff.path ~= ""
+                        and diff.path
+                    or incoming_file_path
+                add_path_key(incoming_targets, path)
             end
-            if not raw_still_targeted then
-                for _, path in ipairs(tracker.file_paths or {}) do
-                    if
-                        type(path) == "string"
-                        and path ~= ""
-                        and FileSystem.to_absolute_path(path) == raw_key
-                    then
-                        raw_still_targeted = true
-                        break
-                    end
-                end
+            for _, path in ipairs(tracker.file_paths or {}) do
+                add_path_key(incoming_targets, path)
             end
-            should_clear_raw = not raw_still_targeted
+            should_clear_raw = incoming_targets[raw_key] ~= true
         end
     end
     if should_clear_raw and not has_incoming_raw_file_path then
@@ -773,7 +743,6 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
     end
     if has_incoming_diff_paths or has_incoming_file_path then
         tracker.latest_paths = ToolCallDiff.resolve_paths({
-            tool_call_id = tracker.tool_call_id,
             diffs = tracker.latest_diffs,
             file_path = tracker.latest_file_path,
             file_paths = tracker.file_paths,
@@ -785,7 +754,6 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
             retained_diff_file_path = tracker.latest_file_path
         end
         tracker.latest_paths = ToolCallDiff.resolve_paths({
-            tool_call_id = tracker.tool_call_id,
             diffs = tracker.latest_diffs,
             file_path = retained_diff_file_path,
             file_paths = incoming_file_paths,
@@ -793,7 +761,6 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
         })
     elseif tracker.latest_paths == nil then
         tracker.latest_paths = ToolCallDiff.resolve_paths({
-            tool_call_id = tracker.tool_call_id,
             diffs = previous_latest_diffs,
             file_path = previous_latest_file_path,
             file_paths = previous_file_paths,
@@ -834,8 +801,6 @@ function MessageWriter:update_tool_call_block(tool_call_block, opts)
         then
             tracker.file_path = effective_scope_file_path
         end
-    elseif not already_has_diff and incoming_diffs ~= nil then
-        tracker.diffs = incoming_diffs
     end
 
     -- Merge body: append new to previous with divider if both exist and are different

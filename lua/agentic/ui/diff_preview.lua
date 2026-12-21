@@ -21,6 +21,30 @@ local function owner_for(state)
     return state and tostring(state) or LEGACY_OWNER
 end
 
+--- @param bufnr integer
+--- @param state agentic.ui.DiffState|nil
+--- @param tool_call_id string|nil
+--- @return boolean foreign
+local function has_foreign_owner(bufnr, state, tool_call_id)
+    local is_suggestion = vim.b[bufnr]._agentic_suggestion_for ~= nil
+    if
+        is_suggestion
+        and tool_call_id ~= nil
+        and vim.b[bufnr]._agentic_suggestion_tool_call_id ~= tool_call_id
+    then
+        return true
+    end
+    if
+        state
+        and state.preview_bufnr == bufnr
+        and tool_call_id ~= nil
+        and state.preview_tool_call_id ~= tool_call_id
+    then
+        return true
+    end
+    return vim.b[bufnr]._agentic_inline_diff_owner ~= owner_for(state)
+end
+
 --- @param opts agentic.ui.DiffPreview.ShowOpts
 --- @param owner string|nil
 local function notify_owner_conflict(opts, owner)
@@ -49,6 +73,34 @@ end
 --- @return string identity
 local function state_identity(state)
     return state and tostring(state):gsub("^table: ", "") or LEGACY_OWNER
+end
+
+--- @param file_path string
+--- @param state agentic.ui.DiffState|nil
+--- @return string name
+local function suggestion_buffer_name(file_path, state)
+    local smart_path = FileSystem.to_smart_path(file_path)
+    if not state then
+        return smart_path
+    end
+    return string.format(
+        "%s (suggestion %s)",
+        smart_path,
+        state_identity(state)
+    )
+end
+
+--- @param state agentic.ui.DiffState|nil
+local function clear_preview_fields(state)
+    if not state then
+        return
+    end
+    state.preview_bufnr = nil
+    state.preview_winid = nil
+    state.preview_tool_call_id = nil
+    state.preview_lines = nil
+    state.preview_path = nil
+    state.preview_incomplete = nil
 end
 
 --- @param bufnr integer
@@ -81,16 +133,12 @@ local function retire_previous_inline_preview(state, next_bufnr)
     end
 
     if not vim.api.nvim_buf_is_valid(previous_bufnr) then
-        state.preview_bufnr = nil
-        state.preview_winid = nil
-        state.preview_tool_call_id = nil
+        clear_preview_fields(state)
         return
     end
 
     if vim.b[previous_bufnr]._agentic_inline_diff_owner ~= owner_for(state) then
-        state.preview_bufnr = nil
-        state.preview_winid = nil
-        state.preview_tool_call_id = nil
+        clear_preview_fields(state)
         return
     end
 
@@ -109,23 +157,14 @@ local function retire_previous_inline_preview(state, next_bufnr)
         end
     end
 
-    state.preview_bufnr = nil
-    state.preview_winid = nil
-    state.preview_tool_call_id = nil
+    clear_preview_fields(state)
 end
 
 --- @param file_path string
 --- @param state agentic.ui.DiffState|nil
 --- @return integer bufnr
 local function find_suggestion_buffer(file_path, state)
-    local smart_path = FileSystem.to_smart_path(file_path)
-    local suggestion_name = state
-            and string.format(
-                "%s (suggestion %s)",
-                smart_path,
-                state_identity(state)
-            )
-        or smart_path
+    local suggestion_name = suggestion_buffer_name(file_path, state)
     local bufnr = vim.fn.bufnr(suggestion_name)
     if bufnr ~= -1 and vim.b[bufnr]._agentic_suggestion_for then
         return bufnr
@@ -356,6 +395,8 @@ function M.show_diff(opts)
         return false
     end
 
+    local old_lines = ToolCallDiff.normalize_to_lines(opts.diff.old)
+    local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
     local preview_bufnr = opts.state and opts.state.preview_bufnr
     if preview_bufnr and vim.api.nvim_buf_is_valid(preview_bufnr) then
         local abs_path = FileSystem.to_absolute_path(opts.file_path)
@@ -371,27 +412,19 @@ function M.show_diff(opts)
                 notify_owner_conflict(opts)
                 return false
             end
-            local old_lines = ToolCallDiff.normalize_to_lines(opts.diff.old)
-            local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
+            local modified
             if ToolCallDiff.is_empty_lines(old_lines) then
-                local shown = M._show_new_file_diff(opts, new_lines)
-                if
-                    not shown
-                    and opts.state
-                    and opts.state.preview_incomplete
-                then
-                    return false, nil, true
-                end
-                return shown
+                modified = new_lines
+            else
+                local current_lines =
+                    vim.api.nvim_buf_get_lines(preview_bufnr, 0, -1, false)
+                modified = ToolCallDiff.apply_diff(
+                    current_lines,
+                    old_lines,
+                    new_lines,
+                    opts.diff.all
+                )
             end
-            local current_lines =
-                vim.api.nvim_buf_get_lines(preview_bufnr, 0, -1, false)
-            local modified = ToolCallDiff.apply_diff(
-                current_lines,
-                old_lines,
-                new_lines,
-                opts.diff.all
-            )
             if modified then
                 local shown = M._show_new_file_diff(opts, modified)
                 if
@@ -417,12 +450,8 @@ function M.show_diff(opts)
         end
     end
 
-    local diff_old_empty = ToolCallDiff.is_empty_lines(
-        ToolCallDiff.normalize_to_lines(opts.diff.old)
-    )
-    local diff_new_empty = ToolCallDiff.is_empty_lines(
-        ToolCallDiff.normalize_to_lines(opts.diff.new)
-    )
+    local diff_old_empty = ToolCallDiff.is_empty_lines(old_lines)
+    local diff_new_empty = ToolCallDiff.is_empty_lines(new_lines)
     if diff_old_empty and diff_new_empty then
         local abs_path = FileSystem.to_absolute_path(opts.file_path)
         local has_existing_preview = false
@@ -491,7 +520,6 @@ function M.show_diff(opts)
         local file_exists = has_loaded_file_buffer(abs_path)
             or vim.uv.fs_stat(abs_path) ~= nil
         if not file_exists then
-            local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
             if not ToolCallDiff.is_empty_lines(new_lines) then
                 return M._show_new_file_diff(opts, new_lines)
             end
@@ -509,8 +537,6 @@ function M.show_diff(opts)
     if owned_inline_append and opts.state.preview_lines then
         local preview_lines = opts.state.preview_lines
         ---@cast preview_lines string[]
-        local old_lines = ToolCallDiff.normalize_to_lines(opts.diff.old)
-        local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
         local modified
         if ToolCallDiff.is_empty_lines(old_lines) then
             modified = vim.deepcopy(new_lines)
@@ -564,8 +590,6 @@ function M.show_diff(opts)
 
     if #diff_blocks == 0 then
         -- Empty diff is valid (e.g. new file Write tool where content arrives in updates)
-        local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new or {})
-        local old_lines = ToolCallDiff.normalize_to_lines(opts.diff.old or {})
         local has_content = not ToolCallDiff.is_empty_lines(new_lines)
             or not ToolCallDiff.is_empty_lines(old_lines)
         if has_content then
@@ -677,8 +701,6 @@ function M.show_diff(opts)
         if opts.state then
             local preview_lines = composed_lines
             if not preview_lines then
-                local old_lines = ToolCallDiff.normalize_to_lines(opts.diff.old)
-                local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
                 if ToolCallDiff.is_empty_lines(old_lines) then
                     preview_lines = vim.deepcopy(new_lines)
                 else
@@ -774,35 +796,13 @@ function M.clear_diff(buf, is_rejection, state, tool_call_id)
     end
 
     local is_suggestion = vim.b[bufnr]._agentic_suggestion_for ~= nil
-    if
-        is_suggestion
-        and tool_call_id ~= nil
-        and vim.b[bufnr]._agentic_suggestion_tool_call_id ~= tool_call_id
-    then
-        return
-    end
-
-    if
-        state
-        and state.preview_bufnr == bufnr
-        and tool_call_id ~= nil
-        and state.preview_tool_call_id ~= tool_call_id
-    then
-        return
-    end
-
-    if vim.b[bufnr]._agentic_inline_diff_owner ~= owner_for(state) then
+    if has_foreign_owner(bufnr, state, tool_call_id) then
         return
     end
 
     HunkNavigation.restore_keymaps(bufnr, state)
     if state and state.preview_bufnr == bufnr then
-        state.preview_bufnr = nil
-        state.preview_winid = nil
-        state.preview_tool_call_id = nil
-        state.preview_lines = nil
-        state.preview_path = nil
-        state.preview_incomplete = nil
+        clear_preview_fields(state)
     end
     if not is_suggestion or is_rejection then
         vim.b[bufnr]._agentic_inline_diff_owner = nil
@@ -925,14 +925,7 @@ end
 --- @param opts agentic.ui.DiffPreview.ShowOpts
 --- @param new_lines string[]
 function M._show_new_file_diff(opts, new_lines)
-    local smart_path = FileSystem.to_smart_path(opts.file_path)
-    local suggestion_name = opts.state
-            and string.format(
-                "%s (suggestion %s)",
-                smart_path,
-                state_identity(opts.state)
-            )
-        or smart_path
+    local suggestion_name = suggestion_buffer_name(opts.file_path, opts.state)
     local bufnr = vim.fn.bufnr(suggestion_name)
     local created = bufnr == -1
     if created then
@@ -982,9 +975,7 @@ function M._show_new_file_diff(opts, new_lines)
             if deleted then
                 HunkNavigation.clear_state(bufnr)
                 if opts.state and opts.state.preview_bufnr == bufnr then
-                    opts.state.preview_bufnr = nil
-                    opts.state.preview_winid = nil
-                    opts.state.preview_tool_call_id = nil
+                    clear_preview_fields(opts.state)
                 end
             end
         end
@@ -1045,51 +1036,18 @@ function M.discard_suggestion_buffer(file_path, state, tool_call_id)
         return
     end
 
-    local smart_path = FileSystem.to_smart_path(file_path)
-    local suggestion_name = state
-            and string.format(
-                "%s (suggestion %s)",
-                smart_path,
-                state_identity(state)
-            )
-        or smart_path
-    local suggestion_bufnr = vim.fn.bufnr(suggestion_name)
-    if
-        suggestion_bufnr == -1
-        or not vim.b[suggestion_bufnr]._agentic_suggestion_for
-    then
+    local suggestion_bufnr = find_suggestion_buffer(file_path, state)
+    if suggestion_bufnr == -1 then
         return
     end
-
-    if
-        tool_call_id ~= nil
-        and vim.b[suggestion_bufnr]._agentic_suggestion_tool_call_id
-            ~= tool_call_id
-    then
-        return
-    end
-
-    if
-        state
-        and state.preview_bufnr == suggestion_bufnr
-        and tool_call_id ~= nil
-        and state.preview_tool_call_id ~= tool_call_id
-    then
-        return
-    end
-
-    if
-        vim.b[suggestion_bufnr]._agentic_inline_diff_owner ~= owner_for(state)
-    then
+    if has_foreign_owner(suggestion_bufnr, state, tool_call_id) then
         return
     end
 
     delete_buffer_without_closing_windows(suggestion_bufnr)
     HunkNavigation.clear_state(suggestion_bufnr)
     if state and state.preview_bufnr == suggestion_bufnr then
-        state.preview_bufnr = nil
-        state.preview_winid = nil
-        state.preview_tool_call_id = nil
+        clear_preview_fields(state)
     end
 end
 
@@ -1103,42 +1061,11 @@ function M.cleanup_suggestion_buffer(file_path, state, tool_call_id)
         return
     end
 
-    local smart_path = FileSystem.to_smart_path(file_path)
-    local suggestion_name = state
-            and string.format(
-                "%s (suggestion %s)",
-                smart_path,
-                state_identity(state)
-            )
-        or smart_path
-    local suggestion_bufnr = vim.fn.bufnr(suggestion_name)
-    if
-        suggestion_bufnr == -1
-        or not vim.b[suggestion_bufnr]._agentic_suggestion_for
-    then
+    local suggestion_bufnr = find_suggestion_buffer(file_path, state)
+    if suggestion_bufnr == -1 then
         return
     end
-
-    if
-        tool_call_id ~= nil
-        and vim.b[suggestion_bufnr]._agentic_suggestion_tool_call_id
-            ~= tool_call_id
-    then
-        return
-    end
-
-    if
-        state
-        and state.preview_bufnr == suggestion_bufnr
-        and tool_call_id ~= nil
-        and state.preview_tool_call_id ~= tool_call_id
-    then
-        return
-    end
-
-    if
-        vim.b[suggestion_bufnr]._agentic_inline_diff_owner ~= owner_for(state)
-    then
+    if has_foreign_owner(suggestion_bufnr, state, tool_call_id) then
         return
     end
 
@@ -1162,9 +1089,7 @@ function M.cleanup_suggestion_buffer(file_path, state, tool_call_id)
     end
 
     if state and state.preview_bufnr == suggestion_bufnr then
-        state.preview_bufnr = nil
-        state.preview_winid = nil
-        state.preview_tool_call_id = nil
+        clear_preview_fields(state)
     end
 end
 

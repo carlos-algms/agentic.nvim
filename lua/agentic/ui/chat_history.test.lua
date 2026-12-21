@@ -16,6 +16,12 @@ describe("ChatHistory", function()
     describe("message operations", function()
         it("replaces a tool call by id", function()
             local history = ChatHistory:new()
+            history:add_message({ type = "user", text = "keep me" })
+            history:add_message({
+                type = "tool_call",
+                tool_call_id = "tc-2",
+                file_path = "/tmp/other.lua",
+            })
             history:add_message({
                 type = "tool_call",
                 tool_call_id = "tc-1",
@@ -35,8 +41,25 @@ describe("ChatHistory", function()
                 file_path = "/tmp/b.lua",
             })
 
-            assert.equal("/tmp/b.lua", history.messages[1].file_path)
-            assert.is_nil(history.messages[1].diffs)
+            assert.same(
+                { type = "user", text = "keep me" },
+                history.messages[1]
+            )
+            assert.same({
+                type = "tool_call",
+                tool_call_id = "tc-2",
+                file_path = "/tmp/other.lua",
+            }, history.messages[2])
+            assert.equal("/tmp/b.lua", history.messages[3].file_path)
+            assert.is_nil(history.messages[3].diffs)
+
+            local before_missing = vim.deepcopy(history.messages)
+            history:replace_tool_call("missing", {
+                type = "tool_call",
+                tool_call_id = "missing",
+                file_path = "/tmp/missing.lua",
+            })
+            assert.same(before_missing, history.messages)
         end)
 
         it("add_message preserves insertion order", function()

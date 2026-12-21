@@ -30,22 +30,10 @@ do not remove one as a duplicate.
 Two contracts live in one table. `Hooks.invoke` is fire-and-forget: it defers
 through `vim.schedule`, and its return value is dropped. Its `data` may be a
 factory resolved inside the scheduled callback, so callers pass live editor
-state instead of stale pre-schedule values. Capture entity identity before
-scheduling, not only session identity: an edit hook captures its bound loaded
-buffer before scheduling, then the callback revalidates that captured handle
-and its path binding, passing `nil` when the binding no longer holds and never
-resolving a replacement buffer loaded later at the same path. Regressions:
-`lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,
-`lua/agentic/session_manager.test.lua::"revalidates hook buffer binding when the callback runs"`,
-`lua/agentic/session_manager.test.lua::"does not resolve a buffer loaded after completion"`,
-and
-`lua/agentic/session_manager.test.lua::"captures session identity before the queued hook runs"`.
-A path delivered with `bufnr = nil` is still recorded delivered; repeated
-completions do not redeliver after the buffer loads, so buffer-only hooks own
-recovery for skipped work. Regression:
-`lua/agentic/session_manager.test.lua::"does not redeliver a path after a nil-buffer hook on repeated completion"`. `Hooks.invoke_sync`
-waits for the hook and returns its value, so only the hooks typed in
-`Hooks.SyncName` may use it. Calling `invoke` on a sync hook gives the caller
+state instead of stale pre-schedule values. Regression:
+`lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`.
+`Hooks.invoke_sync` waits for the hook and returns its value, so only the hooks
+typed in `Hooks.SyncName` may use it. Calling `invoke` on a sync hook gives the caller
 `nil` and runs the hook after the prompt was already sent; calling `invoke_sync`
 on a notification hook lets a slow notification delay the prompt. Regression:
 `lua/agentic/utils/hooks.test.lua::"returns the hook value with the payload, without scheduling"`.

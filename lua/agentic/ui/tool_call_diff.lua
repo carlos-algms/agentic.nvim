@@ -28,6 +28,17 @@
 --- @field key string Absolute path used for matching
 --- @field diffs agentic.ui.MessageWriter.ToolCallDiff[]
 
+--- @alias agentic.ui.ToolCallDiff.TrackerSource {
+---   tool_call_id?: string,
+---   diffs?: agentic.ui.MessageWriter.ToolCallDiff[],
+---   file_path?: string,
+---   file_paths?: string[],
+---   raw_file_path?: string,
+---   latest_diffs?: agentic.ui.MessageWriter.ToolCallDiff[],
+---   latest_file_path?: string,
+---   latest_paths?: string[],
+--- }
+
 --- @class agentic.ui.ToolCallDiff
 local M = {}
 
@@ -485,7 +496,7 @@ end
 
 --- Resolve the file a diff targets, falling back to the tool call's file_path.
 --- @param diff agentic.ui.MessageWriter.ToolCallDiff|nil
---- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @param tracker agentic.ui.ToolCallDiff.TrackerSource
 --- @return string|nil path
 function M.resolve_path(diff, tracker)
     if diff and type(diff.path) == "string" and diff.path ~= "" then
@@ -498,7 +509,7 @@ function M.resolve_path(diff, tracker)
 end
 
 --- Group a tool call's diffs by absolute path, preserving first-seen order.
---- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @param tracker agentic.ui.ToolCallDiff.TrackerSource
 --- @return agentic.ui.ToolCallDiff.PathGroup[] groups
 local function group_diffs_by_path(tracker)
     --- @type agentic.ui.ToolCallDiff.PathGroup[]
@@ -525,15 +536,13 @@ local function group_diffs_by_path(tracker)
 end
 
 --- Diffs targeting the same file as the first diff, in array order.
---- Other files are skipped on purpose: previewing each extra file opens
---- another original/scratch window pair, so 4 changed files would produce
---- 8 split windows and become unreadable.
---- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- Other files are skipped: previewing extra files opens more window pairs
+--- or overwrites the single inline preview buffer.
+--- @param tracker agentic.ui.ToolCallDiff.TrackerSource
 --- @return string|nil path
 --- @return agentic.ui.MessageWriter.ToolCallDiff[] diffs
 function M.first_path_group(tracker)
-    local diffs = tracker.diffs or {}
-    local first = diffs[1]
+    local first = (tracker.diffs or {})[1]
     if not first then
         return nil, {}
     end
@@ -541,18 +550,16 @@ function M.first_path_group(tracker)
     if not target_path then
         return nil, {}
     end
-    local target_key = FileSystem.to_absolute_path(target_path)
-    for _, group in ipairs(group_diffs_by_path(tracker)) do
-        if group.key == target_key then
-            return target_path, group.diffs
-        end
+    local first_group = group_diffs_by_path(tracker)[1]
+    if not first_group then
+        return target_path, {}
     end
-    return target_path, {}
+    return first_group.path, first_group.diffs
 end
 
 --- Unique file paths touched by a tool call's diffs, rawInput target, and
 --- locations, de-duplicated by absolute path while preserving diff paths first.
---- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @param tracker agentic.ui.ToolCallDiff.TrackerSource
 --- @return string[] paths
 function M.resolve_paths(tracker)
     --- @type string[]
@@ -599,7 +606,7 @@ end
 
 --- Unique file paths from the latest provider update, not the frozen rendered
 --- diff list. Hooks use this; ACP content updates replace the whole array.
---- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @param tracker agentic.ui.ToolCallDiff.TrackerSource
 --- @return string[] paths
 function M.resolve_latest_paths(tracker)
     if tracker.latest_paths ~= nil then
@@ -611,7 +618,6 @@ function M.resolve_latest_paths(tracker)
     end
 
     return M.resolve_paths({
-        tool_call_id = tracker.tool_call_id,
         diffs = tracker.latest_diffs or tracker.diffs,
         file_path = tracker.latest_file_path or tracker.file_path,
         raw_file_path = tracker.raw_file_path,

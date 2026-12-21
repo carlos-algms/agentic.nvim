@@ -73,10 +73,8 @@ function DiffCoordinator:show(tool_call_id)
     end
 
     local preview_tracker = {
-        tool_call_id = tracker.tool_call_id,
         diffs = tracker.latest_diffs or tracker.diffs,
         file_path = tracker.latest_file_path or tracker.file_path,
-        file_paths = tracker.file_paths,
     }
     local file_path, diffs = ToolCallDiff.first_path_group(preview_tracker)
     if not file_path then

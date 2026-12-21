@@ -60,87 +60,35 @@ for every changed file.
     gave for free (`'wrap'`, fold level, `'scrolloff'`, conceal, syntax) and
     prove the new one matches. Any loss is a tradeoff: stop and ask the user
     before implementing it
-12. **All access paths.** For shared state or a shared buffer with an owner,
-    enumerate every path that reads, mutates, or clears it (first diff vs
-    append, suggestion vs existing file, split vs inline, clear vs cleanup,
-    preview vs hooks). Guard each path; an ownership check on one branch is not
-    enough. Compare identity keys only after canonicalizing them with the same
-    helper used to store or tear down the state
-13. **Latest vs rendered.** Permission previews, hooks, and handoff are side
-    effects: check they read latest provider state and complete path
-    collections, not the frozen render snapshot. Clean up the instance that
-    was actually displayed, not the latest or rendered path. Presence, not
-    length, decides collection replacement: a present empty list clears derived
-    state; omitted keeps prior. Merge independent sources for union effects
-    instead of fallback-only; a pathless surviving diff uses the stored latest
-    path only while diffs exist. Raw-input targets are independent provenance,
-    not a fallback suppressed by locations or diff presence, but an actual
-    canonical diff-path change on a single-file location retarget abandons the
-    stale raw target; repeating the same path preserves it, while a replacement
-    diff plus locations abandons raw only on an actual target change when raw is
-    not among incoming targets. A location-only update, an empty collection, or
-    a replayed/copied tool-call ID is a boundary case
-14. **Layout and boundary parity.** When both inline and split layouts
-    implement a feature, check both. Test empty results, meaningful trailing
-    blank lines, one-shot normalization, and duplicate path spellings; they are
-    where regressions survive. Derived line arrays must not be normalized again
-    and a successful no-change composition retires the preview instead of
-    falling back to a failed match, in every layout. A failed owned same-file
-    append keeps the preview already shown for that file, never clears it, falls
-    back to matching against the original source, or lets a later hunk replace
-    earlier annotations. A preview left showing earlier content, in split,
-    inline, or new-file suggestion layout, carries an explicit incomplete
-    outcome so callers stop applying later hunks instead of treating the
-    partial preview as success; a failed or thrown first hunk stops the sequence
-    instead of opening a later hunk alone, while a harmless empty hunk is a
-    distinct no-op outcome that keeps later hunks running. Classify it only
-    after checking any composed preview: an existing nonempty target (disk file
-    or loaded buffer) renders an empty replacement as deletion, and owned
-    appends clear or replace composed split, inline, and suggestion previews,
-    including repeated empty replacements of an already-empty owned split; only
-    a genuinely empty target is a no-op. Rejection cleanup deletes only
-    suggestion buffers with no disk file, never real loaded buffers with unsaved
-    work. Resolve the window before rewriting an owned suggestion refresh so a
-    nil window keeps earlier content and marks it incomplete. A retirement is a handled outcome distinct from failure, so no
-    fallback renders a false edit. A
-    foreign-owned preview is never reported as displayed or allowed to fall
-    through to another layout, and refusal warns with owner and requester IDs.
-    Retiring a preview clears its displayed record so it is not later stored as
-    accepted. Compare composed arrays directly; normalize disk-read lines at their input
-    boundary so meaningful trailing blank lines survive; only a zero-line
-    composed result becomes `{ "" }` to match an empty buffer
-15. **Repeated events.** For live updates that can repeat (completion,
-    permission updates), make each side effect idempotent per request and file,
-    not just per event. Repeated terminal updates must not enqueue hooks twice;
-    a later completion that adds a file must still notify that new file once.
-    Reject duplicate permission requests before hooks, preview show, or clear
-    callbacks, and restore the full pre-update provider snapshot (rendered and
-    latest diffs/file paths, raw target, collections, history record) because
-    ACP sends the duplicate's tool-call update first; the pending original keeps
-    its displayed path. Retarget and ownership gates read the effective stored
-    state, not only the incoming payload. A replayed tracker's historical hook
-    metadata must not feed any later live update reusing the same id, and a
-    replacement diff plus locations abandons stale raw provenance only on an
-    actual target change when raw is not among incoming targets; repeating the
-    same target preserves raw. Explicit content diffs take precedence over a
-    different rawInput path. Suggestion buffers keep a persistent
-    per-tool-call owner check after acceptance clears active preview state, and
-    cleanup falls back to the latest provider target before rendered data, and
-    every accepted suggestion path is retained as a set until terminal cleanup
-    even after later retargets, and failed calls discard every owned suggestion
-    instead of promoting it. The persistent suggestion owner gates rejection
-    too, and rejection classification reads option kind not option ID. Duplicate
-    permission-origin updates are skipped before message rendering, not painted
-    then rolled back. The first permission update refreshes rendered chat diffs
-    from the effective latest state so files added or changed by an earlier
-    update are visible even when the permission request omits diffs; ordinary
-    updates keep rendered diffs frozen. Hook payloads resolve editor state in the scheduled
-    callback, but entity identity is captured before scheduling: the edit hook
-    captures its bound loaded buffer, then the callback revalidates that
-    captured handle and its path binding, passing nil when the binding no longer
-    holds and never resolving a replacement buffer loaded later at the same
-    path. Stable request/session identity is also captured before scheduling.
-    Hook dispatch is delivery success; callback retry belongs to the hook
+12. **All access paths.** List every read, mutate, and clear path for shared
+    state or buffers with an owner (first diff vs append, suggestion vs existing
+    file, split vs inline, clear vs cleanup, preview vs hooks). Guard ownership
+    on each path. Compare identity only after canonicalizing with the same
+    helper used to store or tear down state
+13. **Latest vs rendered.** Side effects read latest provider state and
+    complete path collections, not frozen renders. Clean up the displayed
+    instance, not the latest or rendered path. Presence, not length, replaces
+    provider collections. Union independent path sources for effects; retarget
+    per-file diffs only on single-file calls; treat `raw_file_path` as
+    independent provenance and drop it only on an actual target change when raw
+    is not incoming. Keep snapshot rollback for duplicate permission requests
+14. **Layout and boundary parity.** When inline and split both implement a
+    feature, test both: empty results, meaningful trailing blank lines, path
+    aliases, and one-shot normalization. Failure keeps the existing preview and
+    reports incomplete so callers stop later hunks; no-op and retirement are
+    distinct outcomes classified after composition; no fallback renders a false
+    edit; a foreign preview is never reported as displayed. Rejection cleanup
+    deletes a suggestion buffer only without a disk file. Resolve the window
+    before rewriting an owned suggestion
+15. **Repeated events.** Make side effects idempotent per request and file for
+    repeated completion and permission updates. Reject duplicate permission
+    requests before hooks, preview show, or callback clear; skip their
+    permission-origin update before rendering; restore the snapshot captured
+    while pending; the pending original keeps its displayed path. A replay's
+    hook metadata never feeds a later live update. Capture entity identity and
+    bound handles before scheduling; revalidate that handle and path binding in
+    the callback and pass nil if it changed. Record hook delivery before
+    scheduling; the hook owns retry
 
 ## Output
 

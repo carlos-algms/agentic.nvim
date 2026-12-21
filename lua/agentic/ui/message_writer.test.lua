@@ -1370,6 +1370,18 @@ describe("agentic.ui.MessageWriter", function()
         local FileSystem
         local read_stub
         local path_stub
+        local ToolCallDiff = require("agentic.ui.tool_call_diff")
+
+        --- @param tool_call_id string
+        --- @param overrides table|nil
+        --- @return agentic.ui.ChatHistory.ToolCall
+        local function make_diff_block(tool_call_id, overrides)
+            return vim.tbl_deep_extend("force", {
+                tool_call_id = tool_call_id,
+                status = "pending",
+                kind = "edit",
+            }, overrides or {}) --[[@as agentic.ui.ChatHistory.ToolCall]]
+        end
 
         before_each(function()
             FileSystem = require("agentic.utils.file_system")
@@ -1496,12 +1508,13 @@ describe("agentic.ui.MessageWriter", function()
                 },
             }
 
-            local lines = writer:_prepare_block_lines(block)
+            local lines, highlight_ranges = writer:_prepare_block_lines(block)
             local joined = table.concat(lines, "\n")
 
             assert.truthy(joined:find("one new", 1, true))
             assert.truthy(joined:find("two new", 1, true))
             local one_idx, two_idx
+            local fence_count = 0
             for i, line in ipairs(lines) do
                 if line == "/one.lua" then
                     one_idx = i
@@ -1509,10 +1522,24 @@ describe("agentic.ui.MessageWriter", function()
                 if line == "/two.lua" then
                     two_idx = i
                 end
+                if line == "`````lua" or line == "`````" then
+                    fence_count = fence_count + 1
+                end
             end
             assert.is_not_nil(one_idx)
             assert.is_not_nil(two_idx)
             assert.is_true(one_idx < two_idx)
+            assert.equal(4, fence_count)
+            local function has_comment_highlight(line_index)
+                for _, range in ipairs(highlight_ranges) do
+                    if range.line_index == line_index - 1 then
+                        return range.type == "comment"
+                    end
+                end
+                return false
+            end
+            assert.is_true(has_comment_highlight(one_idx))
+            assert.is_true(has_comment_highlight(two_idx))
         end)
 
         it("does not print a path line for a single diff", function()
@@ -1541,52 +1568,33 @@ describe("agentic.ui.MessageWriter", function()
             end
         end)
 
-        it("keeps rendered diffs after an update carries new diffs", function()
+        it("initializes latest provider fields when writing a block", function()
             read_stub:returns({ "old" })
 
-            writer:write_tool_call_block({
-                tool_call_id = "keep-diffs",
-                status = "pending",
-                kind = "edit",
-                argument = "/one.lua",
-                file_path = "/one.lua",
+            writer:write_tool_call_block(make_diff_block("write-latest", {
+                argument = "/x.lua",
+                file_path = "/x.lua",
                 diffs = {
-                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                    { old = { "old" }, new = { "new" } },
                 },
-            })
+            }))
 
-            writer:update_tool_call_block({
-                tool_call_id = "keep-diffs",
-                status = "in_progress",
-                file_path = "/two.lua",
-                diffs = {
-                    { path = "/two.lua", old = { "x" }, new = { "y" } },
-                },
-            })
-
-            local tracker = writer.tool_call_blocks["keep-diffs"]
-            assert.same({
-                { path = "/one.lua", old = { "old" }, new = { "new" } },
-            }, tracker.diffs)
-            assert.equal("/one.lua", tracker.file_path)
-            assert.same({
-                { path = "/two.lua", old = { "x" }, new = { "y" } },
-            }, tracker.latest_diffs)
-            assert.equal("/two.lua", tracker.latest_file_path)
+            local tracker = writer.tool_call_blocks["write-latest"]
+            assert.same(tracker.diffs, tracker.latest_diffs)
+            assert.equal("/x.lua", tracker.latest_file_path)
+            assert.same({ "/x.lua" }, tracker.latest_paths)
         end)
 
         it("refreshes rendered diffs for the first permission scope", function()
             read_stub:returns({ "old" })
-            writer:write_tool_call_block({
-                tool_call_id = "permission-scope",
+            writer:write_tool_call_block(make_diff_block("permission-scope", {
                 status = "in_progress",
-                kind = "edit",
                 argument = "/one.lua",
                 file_path = "/one.lua",
                 diffs = {
                     { path = "/one.lua", old = { "old" }, new = { "new" } },
                 },
-            })
+            }))
 
             writer:update_tool_call_block({
                 tool_call_id = "permission-scope",
@@ -1619,20 +1627,20 @@ describe("agentic.ui.MessageWriter", function()
             "refreshes permission scope from retained latest diffs when update omits them",
             function()
                 read_stub:returns({ "old" })
-                writer:write_tool_call_block({
-                    tool_call_id = "permission-omitted",
-                    status = "in_progress",
-                    kind = "edit",
-                    argument = "/one.lua",
-                    file_path = "/one.lua",
-                    diffs = {
-                        {
-                            path = "/one.lua",
-                            old = { "old" },
-                            new = { "new" },
+                writer:write_tool_call_block(
+                    make_diff_block("permission-omitted", {
+                        status = "in_progress",
+                        argument = "/one.lua",
+                        file_path = "/one.lua",
+                        diffs = {
+                            {
+                                path = "/one.lua",
+                                old = { "old" },
+                                new = { "new" },
+                            },
                         },
-                    },
-                })
+                    })
+                )
                 writer:update_tool_call_block({
                     tool_call_id = "permission-omitted",
                     status = "in_progress",
@@ -1690,13 +1698,10 @@ describe("agentic.ui.MessageWriter", function()
             function()
                 read_stub:returns({ "old" })
 
-                writer:write_tool_call_block({
-                    tool_call_id = "late-path",
-                    status = "pending",
-                    kind = "edit",
+                writer:write_tool_call_block(make_diff_block("late-path", {
                     argument = "/one.lua",
                     diffs = { { old = { "old" }, new = { "new" } } },
-                })
+                }))
 
                 writer:update_tool_call_block({
                     tool_call_id = "late-path",
@@ -1713,16 +1718,13 @@ describe("agentic.ui.MessageWriter", function()
         it("keeps latest provider data when an update omits it", function()
             read_stub:returns({ "old" })
 
-            writer:write_tool_call_block({
-                tool_call_id = "keep-latest",
-                status = "pending",
-                kind = "edit",
+            writer:write_tool_call_block(make_diff_block("keep-latest", {
                 argument = "/one.lua",
                 file_path = "/one.lua",
                 diffs = {
                     { path = "/one.lua", old = { "old" }, new = { "new" } },
                 },
-            })
+            }))
 
             writer:update_tool_call_block({
                 tool_call_id = "keep-latest",
@@ -1750,17 +1752,13 @@ describe("agentic.ui.MessageWriter", function()
 
         it("replaces latest diffs with an explicit empty list", function()
             read_stub:returns({ "old" })
-            local ToolCallDiff = require("agentic.ui.tool_call_diff")
-            writer:write_tool_call_block({
-                tool_call_id = "clear-latest",
-                status = "pending",
-                kind = "edit",
+            writer:write_tool_call_block(make_diff_block("clear-latest", {
                 argument = "/one.lua",
                 file_path = "/one.lua",
                 diffs = {
                     { path = "/one.lua", old = { "old" }, new = { "new" } },
                 },
-            })
+            }))
 
             writer:update_tool_call_block({
                 tool_call_id = "clear-latest",
@@ -1777,26 +1775,18 @@ describe("agentic.ui.MessageWriter", function()
             assert.same({}, tracker.latest_diffs)
             assert.equal("/two.lua", tracker.latest_file_path)
             assert.same({ "/two.lua" }, tracker.latest_paths)
-            assert.same(
-                { "/two.lua" },
-                ToolCallDiff.resolve_latest_paths(tracker)
-            )
         end)
 
         it("keeps all latest paths when a clear omits paths", function()
             read_stub:returns({ "old" })
-            local ToolCallDiff = require("agentic.ui.tool_call_diff")
-            writer:write_tool_call_block({
-                tool_call_id = "keep-paths",
-                status = "pending",
-                kind = "edit",
+            writer:write_tool_call_block(make_diff_block("keep-paths", {
                 argument = "/one.lua",
                 file_path = "/one.lua",
                 diffs = {
                     { path = "/one.lua", old = { "a" }, new = { "b" } },
                     { path = "/two.lua", old = { "c" }, new = { "d" } },
                 },
-            })
+            }))
 
             writer:update_tool_call_block({
                 tool_call_id = "keep-paths",
@@ -1815,17 +1805,14 @@ describe("agentic.ui.MessageWriter", function()
 
         it("retargets latest paths on a location-only update", function()
             read_stub:returns({ "old" })
-            local ToolCallDiff = require("agentic.ui.tool_call_diff")
-            writer:write_tool_call_block({
-                tool_call_id = "location-only",
+            writer:write_tool_call_block(make_diff_block("location-only", {
                 status = "in_progress",
-                kind = "edit",
                 argument = "/one.lua",
                 file_path = "/one.lua",
                 diffs = {
                     { path = "/one.lua", old = { "old" }, new = { "new" } },
                 },
-            })
+            }))
 
             writer:update_tool_call_block({
                 tool_call_id = "location-only",
@@ -1844,23 +1831,16 @@ describe("agentic.ui.MessageWriter", function()
                 { { path = "/two.lua", old = { "old" }, new = { "new" } } },
                 tracker.latest_diffs
             )
-            assert.same(
-                { "/two.lua" },
-                ToolCallDiff.resolve_latest_paths(tracker)
-            )
         end)
 
         it("resolves all location paths when diffs are absent", function()
             read_stub:returns({ "old" })
-            local ToolCallDiff = require("agentic.ui.tool_call_diff")
-            writer:write_tool_call_block({
-                tool_call_id = "locations-only",
+            writer:write_tool_call_block(make_diff_block("locations-only", {
                 status = "in_progress",
-                kind = "edit",
                 argument = "/one.lua",
                 file_path = "/one.lua",
                 file_paths = { "/one.lua", "/two.lua" },
-            })
+            }))
 
             local tracker = writer.tool_call_blocks["locations-only"]
             assert.same(
@@ -1873,15 +1853,14 @@ describe("agentic.ui.MessageWriter", function()
             "clears location paths when an explicit empty list replaces them",
             function()
                 read_stub:returns({ "old" })
-                local ToolCallDiff = require("agentic.ui.tool_call_diff")
-                writer:write_tool_call_block({
-                    tool_call_id = "clear-locations",
-                    status = "in_progress",
-                    kind = "edit",
-                    argument = "/one.lua",
-                    file_path = "/one.lua",
-                    file_paths = { "/one.lua", "/two.lua" },
-                })
+                writer:write_tool_call_block(
+                    make_diff_block("clear-locations", {
+                        status = "in_progress",
+                        argument = "/one.lua",
+                        file_path = "/one.lua",
+                        file_paths = { "/one.lua", "/two.lua" },
+                    })
+                )
 
                 writer:update_tool_call_block({
                     tool_call_id = "clear-locations",
@@ -1900,18 +1879,21 @@ describe("agentic.ui.MessageWriter", function()
             "preserves diff paths when an explicit empty location list clears locations",
             function()
                 read_stub:returns({ "a" })
-                local ToolCallDiff = require("agentic.ui.tool_call_diff")
-                writer:write_tool_call_block({
-                    tool_call_id = "clear-locations-with-diffs",
-                    status = "in_progress",
-                    kind = "edit",
-                    argument = "/diff.lua",
-                    file_path = "/diff.lua",
-                    file_paths = { "/diff.lua", "/extra.lua" },
-                    diffs = {
-                        { path = "/diff.lua", old = { "a" }, new = { "b" } },
-                    },
-                })
+                writer:write_tool_call_block(
+                    make_diff_block("clear-locations-with-diffs", {
+                        status = "in_progress",
+                        argument = "/diff.lua",
+                        file_path = "/diff.lua",
+                        file_paths = { "/diff.lua", "/extra.lua" },
+                        diffs = {
+                            {
+                                path = "/diff.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
+                        },
+                    })
+                )
 
                 writer:update_tool_call_block({
                     tool_call_id = "clear-locations-with-diffs",
@@ -1926,27 +1908,20 @@ describe("agentic.ui.MessageWriter", function()
                     { path = "/diff.lua", old = { "a" }, new = { "b" } },
                 }, tracker.latest_diffs)
                 assert.same({ "/diff.lua" }, tracker.latest_paths)
-                assert.same(
-                    { "/diff.lua" },
-                    ToolCallDiff.resolve_latest_paths(tracker)
-                )
             end
         )
 
         it("includes location paths alongside diff paths", function()
             read_stub:returns({ "old" })
-            local ToolCallDiff = require("agentic.ui.tool_call_diff")
-            writer:write_tool_call_block({
-                tool_call_id = "mixed-paths",
+            writer:write_tool_call_block(make_diff_block("mixed-paths", {
                 status = "in_progress",
-                kind = "edit",
                 argument = "/one.lua",
                 file_path = "/one.lua",
                 file_paths = { "/one.lua", "/two.lua" },
                 diffs = {
                     { path = "/one.lua", old = { "old" }, new = { "new" } },
                 },
-            })
+            }))
 
             local tracker = writer.tool_call_blocks["mixed-paths"]
             assert.same(
@@ -1959,10 +1934,8 @@ describe("agentic.ui.MessageWriter", function()
             "keeps raw target when a location update repeats the diff path",
             function()
                 read_stub:returns({ "a" })
-                writer:write_tool_call_block({
-                    tool_call_id = "raw-repeat",
+                writer:write_tool_call_block(make_diff_block("raw-repeat", {
                     status = "in_progress",
-                    kind = "edit",
                     argument = "/b.lua",
                     file_path = "/b.lua",
                     raw_file_path = "/a.lua",
@@ -1970,7 +1943,7 @@ describe("agentic.ui.MessageWriter", function()
                     diffs = {
                         { path = "/b.lua", old = { "a" }, new = { "b" } },
                     },
-                })
+                }))
 
                 writer:update_tool_call_block({
                     tool_call_id = "raw-repeat",
@@ -1989,17 +1962,15 @@ describe("agentic.ui.MessageWriter", function()
             "abandons raw target when a location update retargets a single-file edit",
             function()
                 read_stub:returns({ "a" })
-                writer:write_tool_call_block({
-                    tool_call_id = "raw-retarget",
+                writer:write_tool_call_block(make_diff_block("raw-retarget", {
                     status = "in_progress",
-                    kind = "edit",
                     argument = "/raw.lua",
                     file_path = "/raw.lua",
                     raw_file_path = "/raw.lua",
                     diffs = {
                         { old = { "a" }, new = { "b" } },
                     },
-                })
+                }))
 
                 writer:update_tool_call_block({
                     tool_call_id = "raw-retarget",
@@ -2021,18 +1992,17 @@ describe("agentic.ui.MessageWriter", function()
             "abandons raw target when replacement diffs move to a new location",
             function()
                 read_stub:returns({ "a" })
-                local ToolCallDiff = require("agentic.ui.tool_call_diff")
-                writer:write_tool_call_block({
-                    tool_call_id = "raw-replacement",
-                    status = "in_progress",
-                    kind = "edit",
-                    argument = "/old.lua",
-                    file_path = "/old.lua",
-                    raw_file_path = "/old.lua",
-                    diffs = {
-                        { old = { "a" }, new = { "b" } },
-                    },
-                })
+                writer:write_tool_call_block(
+                    make_diff_block("raw-replacement", {
+                        status = "in_progress",
+                        argument = "/old.lua",
+                        file_path = "/old.lua",
+                        raw_file_path = "/old.lua",
+                        diffs = {
+                            { old = { "a" }, new = { "b" } },
+                        },
+                    })
+                )
 
                 writer:update_tool_call_block({
                     tool_call_id = "raw-replacement",
@@ -2051,10 +2021,6 @@ describe("agentic.ui.MessageWriter", function()
                 local tracker = writer.tool_call_blocks["raw-replacement"]
                 assert.is_nil(tracker.raw_file_path)
                 assert.same({ "/new.lua" }, tracker.latest_paths)
-                assert.same(
-                    { "/new.lua" },
-                    ToolCallDiff.resolve_latest_paths(tracker)
-                )
             end
         )
 
@@ -2062,18 +2028,18 @@ describe("agentic.ui.MessageWriter", function()
             "preserves raw target when a diff update repeats the same target",
             function()
                 read_stub:returns({ "a" })
-                writer:write_tool_call_block({
-                    tool_call_id = "raw-repeat-diff",
-                    status = "in_progress",
-                    kind = "edit",
-                    argument = "/b.lua",
-                    file_path = "/b.lua",
-                    raw_file_path = "/a.lua",
-                    file_paths = { "/b.lua" },
-                    diffs = {
-                        { path = "/b.lua", old = { "a" }, new = { "b" } },
-                    },
-                })
+                writer:write_tool_call_block(
+                    make_diff_block("raw-repeat-diff", {
+                        status = "in_progress",
+                        argument = "/b.lua",
+                        file_path = "/b.lua",
+                        raw_file_path = "/a.lua",
+                        file_paths = { "/b.lua" },
+                        diffs = {
+                            { path = "/b.lua", old = { "a" }, new = { "b" } },
+                        },
+                    })
+                )
 
                 writer:update_tool_call_block({
                     tool_call_id = "raw-repeat-diff",
@@ -2091,16 +2057,13 @@ describe("agentic.ui.MessageWriter", function()
 
         it("keeps rawInput target independent of diff and locations", function()
             read_stub:returns({ "a" })
-            local ToolCallDiff = require("agentic.ui.tool_call_diff")
-            writer:write_tool_call_block({
-                tool_call_id = "raw-target",
+            writer:write_tool_call_block(make_diff_block("raw-target", {
                 status = "in_progress",
-                kind = "edit",
                 argument = "/raw.lua",
                 file_path = "/raw.lua",
                 raw_file_path = "/raw.lua",
                 file_paths = { "/loc.lua" },
-            })
+            }))
 
             assert.same(
                 { "/raw.lua", "/loc.lua" },
@@ -2116,27 +2079,20 @@ describe("agentic.ui.MessageWriter", function()
             local tracker = writer.tool_call_blocks["raw-target"]
             assert.equal("/raw.lua", tracker.raw_file_path)
             assert.same({ "/raw.lua" }, tracker.latest_paths)
-            assert.same(
-                { "/raw.lua" },
-                ToolCallDiff.resolve_latest_paths(tracker)
-            )
         end)
 
         it(
             "keeps a retained pathless diff path when empty locations clear",
             function()
                 read_stub:returns({ "a" })
-                local ToolCallDiff = require("agentic.ui.tool_call_diff")
-                writer:write_tool_call_block({
-                    tool_call_id = "rawinput-clear",
+                writer:write_tool_call_block(make_diff_block("rawinput-clear", {
                     status = "in_progress",
-                    kind = "edit",
                     argument = "/raw.lua",
                     file_path = "/raw.lua",
                     diffs = {
                         { old = { "a" }, new = { "b" } },
                     },
-                })
+                }))
 
                 writer:update_tool_call_block({
                     tool_call_id = "rawinput-clear",
@@ -2147,26 +2103,20 @@ describe("agentic.ui.MessageWriter", function()
                 local tracker = writer.tool_call_blocks["rawinput-clear"]
                 assert.same({}, tracker.file_paths)
                 assert.same({ "/raw.lua" }, tracker.latest_paths)
-                assert.same(
-                    { "/raw.lua" },
-                    ToolCallDiff.resolve_latest_paths(tracker)
-                )
             end
         )
 
         it("uses stored locations when retargeting a diff path", function()
             read_stub:returns({ "old" })
-            writer:write_tool_call_block({
-                tool_call_id = "stored-locations",
+            writer:write_tool_call_block(make_diff_block("stored-locations", {
                 status = "in_progress",
-                kind = "edit",
                 argument = "/a.lua",
                 file_path = "/a.lua",
                 file_paths = { "/a.lua", "/b.lua" },
                 diffs = {
                     { path = "/a.lua", old = { "a1" }, new = { "a2" } },
                 },
-            })
+            }))
 
             writer:update_tool_call_block({
                 tool_call_id = "stored-locations",
@@ -2186,23 +2136,20 @@ describe("agentic.ui.MessageWriter", function()
             "preserves per-file diff paths on a multi-file location-only update",
             function()
                 read_stub:returns({ "old" })
-                writer:write_tool_call_block({
-                    tool_call_id = "multi-location",
+                writer:write_tool_call_block(make_diff_block("multi-location", {
                     status = "in_progress",
-                    kind = "edit",
                     argument = "/a.lua",
                     file_path = "/a.lua",
                     diffs = {
                         { path = "/a.lua", old = { "a1" }, new = { "a2" } },
                         { path = "/b.lua", old = { "b1" }, new = { "b2" } },
                     },
-                })
+                }))
 
                 writer:update_tool_call_block({
                     tool_call_id = "multi-location",
                     status = "completed",
                     file_path = "/a.lua",
-                    file_paths = { "/a.lua", "/b.lua" },
                 })
 
                 local tracker = writer.tool_call_blocks["multi-location"]
@@ -2216,16 +2163,13 @@ describe("agentic.ui.MessageWriter", function()
 
         it("replaces latest diffs without deep-merging list entries", function()
             read_stub:returns({ "old" })
-            writer:write_tool_call_block({
-                tool_call_id = "replace-list",
-                status = "pending",
-                kind = "edit",
+            writer:write_tool_call_block(make_diff_block("replace-list", {
                 argument = "/one.lua",
                 file_path = "/one.lua",
                 diffs = {
                     { path = "/one.lua", old = { "old" }, new = { "new" } },
                 },
-            })
+            }))
             writer:update_tool_call_block({
                 tool_call_id = "replace-list",
                 status = "in_progress",
@@ -2253,12 +2197,9 @@ describe("agentic.ui.MessageWriter", function()
             "drops replayed hook metadata when a live update reuses the id",
             function()
                 read_stub:returns({ "old" })
-                local ToolCallDiff = require("agentic.ui.tool_call_diff")
                 writer:replay_history_messages({
-                    {
+                    make_diff_block("replayed-reused", {
                         type = "tool_call",
-                        tool_call_id = "replayed-reused",
-                        kind = "edit",
                         status = "completed",
                         file_path = "/old-one.lua",
                         diffs = {
@@ -2273,7 +2214,7 @@ describe("agentic.ui.MessageWriter", function()
                                 new = { "y" },
                             },
                         },
-                    },
+                    }),
                 })
 
                 writer:update_tool_call_block({
@@ -2298,12 +2239,9 @@ describe("agentic.ui.MessageWriter", function()
             "does not restore historical path after a later live update",
             function()
                 read_stub:returns({ "a" })
-                local ToolCallDiff = require("agentic.ui.tool_call_diff")
                 writer:replay_history_messages({
-                    {
+                    make_diff_block("replayed-later", {
                         type = "tool_call",
-                        tool_call_id = "replayed-later",
-                        kind = "edit",
                         status = "completed",
                         file_path = "/old.lua",
                         diffs = {
@@ -2313,7 +2251,7 @@ describe("agentic.ui.MessageWriter", function()
                                 new = { "b" },
                             },
                         },
-                    },
+                    }),
                 })
                 writer:update_tool_call_block({
                     tool_call_id = "replayed-later",
@@ -2340,10 +2278,8 @@ describe("agentic.ui.MessageWriter", function()
             function()
                 read_stub:returns({ "old" })
                 writer:replay_history_messages({
-                    {
+                    make_diff_block("replay-latest", {
                         type = "tool_call",
-                        tool_call_id = "replay-latest",
-                        kind = "edit",
                         status = "completed",
                         file_path = "/one.lua",
                         diffs = {
@@ -2362,7 +2298,7 @@ describe("agentic.ui.MessageWriter", function()
                             },
                         },
                         provider_name = "Claude",
-                    },
+                    }),
                 })
 
                 local tracker = writer.tool_call_blocks["replay-latest"]

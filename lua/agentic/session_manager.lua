@@ -86,6 +86,24 @@ local function option_is_rejection(request, option_id)
     return option_id == "reject_once" or option_id == "reject_always"
 end
 
+--- @param bufnr integer
+--- @param abs_path string
+--- @return integer|nil bufnr
+local function bound_loaded_bufnr(bufnr, abs_path)
+    if
+        bufnr == -1
+        or not vim.api.nvim_buf_is_valid(bufnr)
+        or not vim.api.nvim_buf_is_loaded(bufnr)
+    then
+        return nil
+    end
+    local buf_name = vim.api.nvim_buf_get_name(bufnr)
+    if buf_name == "" or FileSystem.to_absolute_path(buf_name) ~= abs_path then
+        return nil
+    end
+    return bufnr
+end
+
 --- @param agent agentic.acp.ACPClient
 --- @param provider_name agentic.UserConfig.ProviderName
 --- @param on_new_session fun(session: agentic.SessionManager)
@@ -454,48 +472,55 @@ function SessionManager:_on_tool_call_update(
     then
         self:_on_tool_call(tool_call_update, replaying)
     else
-        local current =
-            self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
-        local history_before = nil
-        if self.chat_history and self.chat_history.messages then
-            for i = #self.chat_history.messages, 1, -1 do
-                local message = self.chat_history.messages[i]
-                if
-                    message.type == "tool_call"
-                    and message.tool_call_id
-                        == tool_call_update.tool_call_id
-                then
-                    history_before = vim.deepcopy(message)
-                    break
-                end
-            end
-        end
-        self._pre_update_snapshots = self._pre_update_snapshots or {}
-        self._pre_update_snapshots[tool_call_update.tool_call_id] = {
-            diffs = current.diffs ~= nil and vim.deepcopy(current.diffs) or nil,
-            file_path = current.file_path,
-            raw_file_path = current.raw_file_path,
-            latest_diffs = current.latest_diffs ~= nil and vim.deepcopy(
-                current.latest_diffs
-            ) or nil,
-            latest_file_path = current.latest_file_path,
-            latest_paths = current.latest_paths ~= nil and vim.deepcopy(
-                current.latest_paths
-            ) or nil,
-            file_paths = current.file_paths ~= nil and vim.deepcopy(
-                current.file_paths
-            ) or nil,
-            history = history_before,
-        }
-        if
-            from_permission_request
-            and self.permission_manager
+        local has_pending_request = self.permission_manager
             and self.permission_manager.has_pending_request
             and self.permission_manager:has_pending_request(
                 tool_call_update.tool_call_id
             )
-        then
+        if from_permission_request and has_pending_request then
             return
+        end
+        local current =
+            self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
+        if
+            has_pending_request
+            and not (
+                self._pre_update_snapshots
+                and self._pre_update_snapshots[tool_call_update.tool_call_id]
+            )
+        then
+            local history_before = nil
+            if self.chat_history and self.chat_history.messages then
+                for i = #self.chat_history.messages, 1, -1 do
+                    local message = self.chat_history.messages[i]
+                    if
+                        message.type == "tool_call"
+                        and message.tool_call_id
+                            == tool_call_update.tool_call_id
+                    then
+                        history_before = vim.deepcopy(message)
+                        break
+                    end
+                end
+            end
+            self._pre_update_snapshots = self._pre_update_snapshots or {}
+            self._pre_update_snapshots[tool_call_update.tool_call_id] = {
+                diffs = current.diffs ~= nil and vim.deepcopy(current.diffs)
+                    or nil,
+                file_path = current.file_path,
+                raw_file_path = current.raw_file_path,
+                latest_diffs = current.latest_diffs ~= nil and vim.deepcopy(
+                    current.latest_diffs
+                ) or nil,
+                latest_file_path = current.latest_file_path,
+                latest_paths = current.latest_paths ~= nil and vim.deepcopy(
+                    current.latest_paths
+                ) or nil,
+                file_paths = current.file_paths ~= nil and vim.deepcopy(
+                    current.file_paths
+                ) or nil,
+                history = history_before,
+            }
         end
         self.message_writer:update_tool_call_block(tool_call_update, {
             refresh_diff_scope = from_permission_request == true,
@@ -651,43 +676,14 @@ function SessionManager:_on_tool_call_update(
                     local abs_path = FileSystem.to_absolute_path(path)
                     if not delivered[abs_path] then
                         delivered[abs_path] = true
-                        --- @type number|nil
-                        local captured_bufnr = nil
-                        local bound_bufnr = vim.fn.bufnr(abs_path)
-                        if
-                            bound_bufnr ~= -1
-                            and vim.api.nvim_buf_is_valid(bound_bufnr)
-                            and vim.api.nvim_buf_is_loaded(bound_bufnr)
-                        then
-                            local buf_name =
-                                vim.api.nvim_buf_get_name(bound_bufnr)
-                            if
-                                buf_name ~= ""
-                                and FileSystem.to_absolute_path(buf_name)
-                                    == abs_path
-                            then
-                                captured_bufnr = bound_bufnr
-                            end
-                        end
+                        local captured_bufnr =
+                            bound_loaded_bufnr(vim.fn.bufnr(abs_path), abs_path)
                         Hooks.invoke("on_file_edit", function()
-                            --- @type number|nil
+                            --- @type integer|nil
                             local bufnr = nil
-                            if
-                                captured_bufnr ~= nil
-                                and vim.api.nvim_buf_is_valid(captured_bufnr)
-                                and vim.api.nvim_buf_is_loaded(captured_bufnr)
-                            then
-                                local buf_name =
-                                    vim.api.nvim_buf_get_name(captured_bufnr)
-                                if
-                                    buf_name ~= ""
-                                    and FileSystem.to_absolute_path(
-                                            buf_name
-                                        )
-                                        == abs_path
-                                then
-                                    bufnr = captured_bufnr
-                                end
+                            if captured_bufnr ~= nil then
+                                bufnr =
+                                    bound_loaded_bufnr(captured_bufnr, abs_path)
                             end
                             --- @type agentic.UserConfig.FileEditData
                             return {
@@ -993,6 +989,9 @@ function SessionManager:_build_handlers(is_replaying)
                         vim.deepcopy(snapshot.history)
                     )
                 end
+                if self._pre_update_snapshots then
+                    self._pre_update_snapshots[tool_call_id] = nil
+                end
                 callback(nil)
                 return
             end
@@ -1009,6 +1008,10 @@ function SessionManager:_build_handlers(is_replaying)
             local function wrapped_callback(option_id)
                 callback(option_id)
 
+                if self._pre_update_snapshots then
+                    self._pre_update_snapshots[request.toolCall.toolCallId] =
+                        nil
+                end
                 local is_rejection = option_is_rejection(request, option_id)
                 self.diff_coordinator:clear(
                     request.toolCall.toolCallId,
@@ -1020,6 +1023,9 @@ function SessionManager:_build_handlers(is_replaying)
                 end
             end
 
+            if self._pre_update_snapshots then
+                self._pre_update_snapshots[request.toolCall.toolCallId] = nil
+            end
             self.diff_coordinator:show(request.toolCall.toolCallId)
             self.permission_manager:add_request(request, wrapped_callback)
         end,

@@ -304,6 +304,20 @@ describe("tool_call_diff", function()
             assert.is_nil(filtered.pairs[1].old_line)
             assert.equal("test=true", filtered.pairs[1].new_line)
         end)
+
+        it(
+            "keeps a trailing blank line when filtering unchanged lines",
+            function()
+                local filtered = ToolCallDiff.filter_unchanged_lines(
+                    { "a" },
+                    { "b", "" }
+                )
+
+                assert.same({ "a" }, filtered.old_lines)
+                assert.same({ "b", "" }, filtered.new_lines)
+                assert.equal("", filtered.pairs[2].new_line)
+            end
+        )
     end)
 
     describe("minimize_diff_blocks", function()
@@ -444,19 +458,35 @@ describe("tool_call_diff", function()
 
             assert.same({ "/tmp/dup.lua", "/tmp/fallback.lua" }, paths)
         end)
+    end)
 
+    describe("resolve_latest_paths", function()
         it(
-            "merges location paths with diff paths without duplicates",
+            "falls back to resolving tracked paths when latest_paths is absent",
             function()
-                local paths = ToolCallDiff.resolve_paths({
+                local paths = ToolCallDiff.resolve_latest_paths({
                     tool_call_id = "tc-x",
                     diffs = {
-                        { path = "/tmp/a.lua", old = { "a" }, new = { "b" } },
+                        { path = "/x.lua", old = { "a" }, new = { "b" } },
                     },
-                    file_paths = { "/tmp/a.lua", "/tmp/b.lua" },
                 })
 
-                assert.same({ "/tmp/a.lua", "/tmp/b.lua" }, paths)
+                assert.same({ "/x.lua" }, paths)
+            end
+        )
+
+        it(
+            "keeps an explicit empty latest_paths over rendered diffs",
+            function()
+                local paths = ToolCallDiff.resolve_latest_paths({
+                    tool_call_id = "tc-x",
+                    latest_paths = {},
+                    diffs = {
+                        { path = "/stale.lua", old = { "a" }, new = { "b" } },
+                    },
+                })
+
+                assert.same({}, paths)
             end
         )
     end)

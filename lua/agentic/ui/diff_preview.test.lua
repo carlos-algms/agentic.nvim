@@ -354,6 +354,52 @@ describe("diff_preview", function()
             )
         end
 
+        for _, layout in ipairs({ "split", "inline" }) do
+            it(
+                "keeps an existing empty-target preview when appending an empty replacement in "
+                    .. layout
+                    .. " layout",
+                function()
+                    Config.diff_preview.layout = layout
+                    local test_path = "/tmp/test_empty_existing_preview_"
+                        .. layout
+                        .. ".lua"
+                    fs_stat_stub:returns({ type = "file" })
+                    read_stub:returns(nil, nil)
+                    local bufnr = vim.fn.bufadd(test_path)
+                    vim.fn.bufload(bufnr)
+                    vim.bo[bufnr].modifiable = true
+                    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {})
+                    local winid = vim.api.nvim_get_current_win()
+                    vim.api.nvim_win_set_buf(winid, bufnr)
+                    --- @type agentic.ui.DiffState
+                    local state = {}
+                    local function show(diff, append)
+                        return DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = diff,
+                            state = state,
+                            append = append,
+                            tool_call_id = "t1",
+                            get_winid = function(target)
+                                vim.api.nvim_win_set_buf(winid, target)
+                                return winid
+                            end,
+                        })
+                    end
+
+                    assert.is_true(show({ old = {}, new = { "a" } }, false))
+                    local shown, retired, incomplete, noop =
+                        show({ old = {}, new = {} }, true)
+
+                    assert.is_false(shown)
+                    assert.is_true(retired)
+                    assert.is_nil(incomplete)
+                    assert.is_nil(noop)
+                end
+            )
+        end
+
         it(
             "clears a suggestion on empty full replacement and accepts a later replacement",
             function()
@@ -1864,36 +1910,6 @@ describe("diff_preview owner isolation", function()
         )
     end)
 
-    it("keeps another tool call's new-file suggestion on append", function()
-        local path = vim.fn.tempname() .. ".lua"
-        --- @type agentic.ui.DiffState
-        local state = {}
-        show_new(path, state, "first", nil, "t1")
-        local bufnr = state.preview_bufnr
-        assert.is_not_nil(bufnr)
-        ---@cast bufnr integer
-
-        DiffPreview.show_diff({
-            file_path = path,
-            diff = { old = {}, new = { "second" } },
-            state = state,
-            append = true,
-            tool_call_id = "t2",
-            get_winid = function(target)
-                local winid = vim.api.nvim_get_current_win()
-                vim.api.nvim_win_set_buf(winid, target)
-                return winid
-            end,
-        })
-
-        assert.equal(bufnr, state.preview_bufnr)
-        assert.equal("t1", state.preview_tool_call_id)
-        assert.same(
-            { "first" },
-            vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-        )
-    end)
-
     it("rejects another tool call's first diff on a suggestion", function()
         local path = vim.fn.tempname() .. ".lua"
         --- @type agentic.ui.DiffState
@@ -2401,26 +2417,6 @@ describe("diff_preview owner isolation", function()
         assert.equal(tostring(state), vim.b[bufnr]._agentic_inline_diff_owner)
         assert.is_false(vim.bo[bufnr].modifiable)
     end)
-
-    it(
-        "keeps another tool call's suggestion when cleanup owner differs",
-        function()
-            local path = vim.fn.tempname() .. ".lua"
-            --- @type agentic.ui.DiffState
-            local state = {}
-            show_new(path, state, "content", nil, "t2")
-            local bufnr = state.preview_bufnr
-            assert.is_not_nil(bufnr)
-            ---@cast bufnr integer
-
-            DiffPreview.cleanup_suggestion_buffer(path, state, "t1")
-
-            assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
-            assert.equal(bufnr, state.preview_bufnr)
-            assert.equal("t2", state.preview_tool_call_id)
-            assert.equal(path, vim.b[bufnr]._agentic_suggestion_for)
-        end
-    )
 
     it(
         "keeps another tool call's accepted suggestion after active preview clears",

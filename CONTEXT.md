@@ -166,10 +166,10 @@ owning **ChatWidget** (`ChatWidget.headers`), resolved through
 **WidgetRegistry**.
 
 **DiffPreview**: Inline or split diff rendered in the real file buffer, NOT in
-the chat buffer. A **Tool Call** whose diffs span several files previews only
-its first file's diffs (same-file diffs combined); every diff renders in the
-chat **Tool Call Block**. Distinct from **ToolCallDiff** (which is rendered
-inside the chat buffer).
+the chat buffer. A **Tool Call** that carries several diff path groups previews
+only its first path group (same-file diffs combined, in provider diff order);
+every diff renders in the chat **Tool Call Block**. Distinct from
+**ToolCallDiff** (which is rendered inside the chat buffer).
 
 **MessageWriter**: Owns the chat buffer content for one **ChatWidget**. Writes
 message chunks, **Tool Call Blocks**, status rows. State machine for
@@ -207,7 +207,8 @@ pad lines. See ADR 0001.
 **ToolCallDiff**: A diff extracted from a **Tool Call** and rendered inside the
 chat buffer's **Tool Call Block**. A **Tool Call** can carry several, each with
 its own `path`; a nil path falls back to the **Tool Call Block**'s `file_path`.
-Rendered diffs are immutable once shown; the provider's latest list drives
+Rendered diffs stay frozen after rendering; only the first permission update
+refreshes them from the provider's latest state. The latest list drives
 completion hooks.
 
 **ToolBlockBorder**: `╭ │ ╰` glyphs drawn via `statuscolumn` to fence each
@@ -219,7 +220,7 @@ buffer.
 ### Permissions
 
 **Permission Request**: A provider-initiated `session/request_permission` event
-tied to a specific **Tool Call** id. May carry a diff.
+tied to a specific **Tool Call** id. May carry one or more diffs.
 
 **PermissionManager**: Per-**SessionManager** owner of pending **Permission
 Requests**, focus state, per-block keymaps. Renders buttons inside the focused

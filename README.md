@@ -928,11 +928,12 @@ before you accept or reject them. You can configure the diff preview layout:
 - `"split"` (default) - Side-by-side diff view
 - `"inline"` - Unified diff view in a single buffer
 
-**Multiple files:** When a tool call carries diffs for several files, the chat
-block renders every diff under its file path. The file-buffer preview renders
-only the first file's diffs, combining all diffs for that file. Each extra file
-would add another split window pair (4 files = 8 windows), making the preview
-unreadable. Inline mode keeps one preview buffer.
+**Multiple files:** The chat block renders every diff under its file path. The
+file-buffer preview shows only the first path group (the first file in provider
+diff order, with all diffs for that file combined), in both layouts. Extra
+files would add more split window pairs or overwrite the single inline preview
+buffer. Providers are expected to send one path per edit in practice; later
+paths stay visible in chat.
 
 A diff whose old text occurs several times in a file renders and previews its
 first match: ACP diff content has no replace-all flag, and only the raw-input
