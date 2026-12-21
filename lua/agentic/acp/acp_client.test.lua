@@ -1,3 +1,4 @@
+--- @diagnostic disable: invisible, duplicate-set-field
 local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 local spy = require("tests.helpers.spy")
@@ -66,8 +67,9 @@ describe("ACPClient", function()
     }
 
     --- @param agent_caps agentic.acp.AgentCapabilities|nil
+    --- @param on_restart fun(client: agentic.acp.ACPClient)|nil
     --- @return agentic.acp.ACPClient client
-    local function create_ready_client(agent_caps)
+    local function create_ready_client(agent_caps, on_restart)
         create_transport_stub:invokes(function(_config, callbacks)
             captured_on_state_change = callbacks.on_state_change
             captured_on_message = callbacks.on_message
@@ -99,7 +101,11 @@ describe("ACPClient", function()
             end
         end)
 
-        local client = ACPClient:new({ command = "test-agent" }, function() end)
+        local client = ACPClient:new(
+            { command = "test-agent" },
+            function() end,
+            on_restart
+        )
 
         transport_send_stub:reset()
         transport_send_stub:invokes(function() end)
@@ -2658,5 +2664,332 @@ describe("ACPClient", function()
 
             assert.is_nil(message.diffs)
         end)
+    end)
+
+    describe("liveness probe", function()
+        local client
+        local select_stub
+        local defer_stub
+        local restart_spy
+        local timers
+        local sent
+
+        --- @param message agentic.acp.ResponseRaw
+        local function deliver(message)
+            local handler = captured_on_message
+            if not handler then
+                error("Missing ACP response handler")
+            end
+            handler(message)
+        end
+
+        local function disconnect()
+            local handler = captured_on_state_change
+            if not handler then
+                error("Missing ACP state handler")
+            end
+            handler("disconnected")
+        end
+
+        before_each(function()
+            timers = {}
+            defer_stub = spy.stub(vim, "defer_fn")
+            defer_stub:invokes(function()
+                local timer = vim.uv.new_timer()
+                timers[#timers + 1] = timer
+                return timer
+            end)
+            select_stub = spy.stub(vim.ui, "select")
+            restart_spy = spy.new()
+            client = create_ready_client(LIST_CAPS, function(agent)
+                restart_spy(agent)
+            end)
+            sent = capture_sent()
+        end)
+
+        after_each(function()
+            defer_stub:revert()
+            select_stub:revert()
+            for _, timer in ipairs(timers) do
+                if not timer:is_closing() then
+                    timer:close()
+                end
+            end
+        end)
+
+        it(
+            "accepts a method-not-found reply while the prompt is pending",
+            function()
+                local on_prompt = spy.new()
+                client:send_prompt("sess-1", {}, on_prompt)
+
+                assert.equal("session/prompt", sent[1].method)
+                assert.equal("_agentic/ping", sent[2] and sent[2].method)
+                assert.equal(5000, defer_stub.calls[1][2])
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[2].id,
+                    error = { code = -32601, message = "Method not found" },
+                })
+                defer_stub.calls[1][1]()
+
+                assert.is_true(timers[1]:is_closing())
+                assert.spy(select_stub).was.called(0)
+                assert.spy(on_prompt).was.called(0)
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[1].id,
+                    result = {},
+                })
+                assert.spy(on_prompt).was.called(1)
+            end
+        )
+
+        it(
+            "offers one restart without completing either pending request",
+            function()
+                local on_prompt = spy.new()
+                local on_list = spy.new()
+                client:send_prompt("sess-1", {}, on_prompt)
+                client:list_sessions("/tmp", on_list)
+
+                assert.equal("session/list", sent[3] and sent[3].method)
+                assert.spy(defer_stub).was.called(1)
+                defer_stub.calls[1][1]()
+                assert.spy(select_stub).was.called(1)
+                assert.spy(on_prompt).was.called(0)
+                assert.spy(on_list).was.called(0)
+
+                select_stub.calls[1][3]("No")
+                assert.spy(restart_spy).was.called(0)
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[1].id,
+                    result = {},
+                })
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[3].id,
+                    result = { sessions = {} },
+                })
+                assert.spy(on_prompt).was.called(1)
+                assert.spy(on_list).was.called(1)
+            end
+        )
+
+        it(
+            "probes again on Stop and restarts the provider on confirmation",
+            function()
+                client:send_prompt("sess-1", {}, function() end)
+                assert.equal("_agentic/ping", sent[2] and sent[2].method)
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[2].id,
+                    result = {},
+                })
+
+                client:stop_generation("sess-1")
+                assert.equal("session/cancel", sent[3].method)
+                assert.is_nil(sent[3].id)
+                assert.equal("_agentic/ping", sent[4] and sent[4].method)
+                defer_stub.calls[2][1]()
+                select_stub.calls[1][3]("Yes")
+                assert.spy(restart_spy).was.called(1)
+                assert.equal(client, restart_spy.calls[1][1])
+            end
+        )
+
+        it(
+            "ignores confirmation if the probe replied while the picker was open",
+            function()
+                client:list_sessions("/tmp", function() end)
+                assert.equal("_agentic/ping", sent[2] and sent[2].method)
+                defer_stub.calls[1][1]()
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[2].id,
+                    result = {},
+                })
+                select_stub.calls[1][3]("Yes")
+
+                assert.spy(restart_spy).was.called(0)
+            end
+        )
+
+        it("drops the probe when the provider disconnects", function()
+            local queue = queue_schedules()
+            client:list_sessions("/tmp", function() end)
+            assert.spy(defer_stub).was.called(1)
+            disconnect()
+            drain(queue)
+            defer_stub.calls[1][1]()
+
+            assert.is_true(timers[1]:is_closing())
+            assert.spy(select_stub).was.called(0)
+        end)
+
+        it(
+            "keeps a new handshake alive when the previous one drains",
+            function()
+                local queue = queue_schedules()
+                transport_stop_stub:invokes(disconnect)
+                client:reconnect()
+                client:reconnect()
+                local on_ready = spy.new()
+                local on_failure = spy.new()
+                client:when_ready(on_ready, on_failure)
+
+                assert.equal("initialize", sent[1].method)
+                assert.equal("initialize", sent[2].method)
+                drain(queue)
+                for i = #queue, 1, -1 do
+                    queue[i] = nil
+                end
+                assert.equal("initializing", client.state)
+                deliver({
+                    jsonrpc = "2.0",
+                    id = sent[2].id,
+                    result = { protocolVersion = 1 },
+                })
+                drain(queue)
+                assert.spy(on_ready).was.called(1)
+                assert.spy(on_failure).was.called(0)
+            end
+        )
+
+        for _, method in ipairs({ "initialize", "authenticate" }) do
+            it("fails readiness when " .. method .. " times out", function()
+                local queue = queue_schedules()
+                transport_stop_stub:invokes(function()
+                    disconnect()
+                end)
+                client.provider_config.timeout = 1234
+                if method == "authenticate" then
+                    client.provider_config.auth_method = "test"
+                    stub_send_response(
+                        client,
+                        "initialize",
+                        { protocolVersion = 1 },
+                        nil
+                    )
+                end
+                client:reconnect()
+                local on_ready = spy.new()
+                local on_failure = spy.new()
+                client:when_ready(on_ready, on_failure)
+
+                assert.equal(
+                    1234,
+                    defer_stub.calls[1] and defer_stub.calls[1][2]
+                )
+                defer_stub.calls[1][1]()
+                drain(queue)
+
+                assert.equal("error", client.state)
+                assert.spy(on_ready).was.called(0)
+                assert.spy(on_failure).was.called(1)
+            end)
+        end
+
+        it("rejects immediately when the transport send fails", function()
+            local queue = queue_schedules()
+            transport_send_stub:invokes(function()
+                return false
+            end)
+            local on_list = spy.new()
+            client:list_sessions("/tmp", on_list)
+            drain(queue)
+
+            assert.spy(on_list).was.called(1)
+            assert.equal(
+                client.ERROR_CODES.TRANSPORT_ERROR,
+                on_list.calls[1][2].code
+            )
+            assert.spy(defer_stub).was.called(0)
+        end)
+    end)
+
+    describe("reconnect", function()
+        local original_schedule
+
+        before_each(function()
+            -- The drain on disconnect defers rejection via vim.schedule; run it
+            -- inline so it resolves within the test.
+            original_schedule = vim.schedule
+            vim.schedule = function(fn)
+                fn()
+            end
+        end)
+
+        after_each(function()
+            vim.schedule = original_schedule
+        end)
+
+        it("stops the transport and re-initializes back to ready", function()
+            local client = create_ready_client(LOAD_CAPS)
+            assert.equal("ready", client.state)
+
+            -- stop() drives the connection down; _connect() needs "disconnected".
+            transport_stop_stub:invokes(function()
+                if captured_on_state_change then
+                    captured_on_state_change("disconnected")
+                end
+            end)
+
+            -- A fresh start() reconnects and answers the new initialize.
+            transport_start_stub:reset()
+            transport_start_stub:invokes(function()
+                if captured_on_state_change then
+                    captured_on_state_change("connected")
+                end
+            end)
+            transport_send_stub:reset()
+            transport_send_stub:invokes(function(_self, data)
+                local decoded = vim.json.decode(data)
+                if decoded.method == "initialize" and captured_on_message then
+                    captured_on_message({
+                        jsonrpc = "2.0",
+                        id = decoded.id,
+                        result = {
+                            protocolVersion = 1,
+                            agentCapabilities = LOAD_CAPS,
+                            agentInfo = { name = "test" },
+                        },
+                    })
+                end
+            end)
+
+            client:reconnect()
+
+            assert.spy(transport_stop_stub).was.called(1)
+            assert.spy(transport_start_stub).was.called(1)
+            assert.equal("ready", client.state)
+        end)
+
+        it(
+            "rejects in-flight requests when it tears the connection down",
+            function()
+                local client = create_ready_client(LOAD_CAPS)
+
+                --- @type agentic.acp.ACPError|nil
+                local prompt_err
+                client:send_prompt("sess-1", {}, function(_result, err)
+                    prompt_err = err
+                end)
+
+                -- stop() reports the drop, which must drain pending callbacks.
+                transport_stop_stub:invokes(function()
+                    if captured_on_state_change then
+                        captured_on_state_change("disconnected")
+                    end
+                end)
+                transport_start_stub:reset()
+                transport_start_stub:invokes(function() end)
+
+                client:reconnect()
+
+                assert.is_not_nil(prompt_err)
+            end
+        )
     end)
 end)

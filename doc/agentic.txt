@@ -620,6 +620,10 @@ agentic.switch_provider({opts})
 agentic.stop_generation()
   Stop the agent's current generation or tool execution. The
   session remains active and ready for the next prompt.
+  Cancellation is sent for the current live session even when local busy
+  tracking is idle. Pending permissions, busy state, and the spinner are
+  cleared immediately. Late completions do not clear a newer prompt's busy
+  state or spinner.
 
                                              *agentic.restore_session()*
 agentic.restore_session()
@@ -638,6 +642,30 @@ agentic.restore_session_by_id({session_id})
 
   Parameters: ~
     {session_id}  (string)  Session ID to restore.
+
+                                             *agentic.reconnect()*
+agentic.reconnect()
+  Respawn the current session's agent process and reload every
+  session on that provider in place, without quitting Neovim. Use it
+  when the agent stops responding, typically after the machine
+  resumes from suspend.
+
+  Once the provider is connected and ready, Agentic checks for a reply
+  to a separate probe when sending a request or when you stop generation.
+  If the probe gets no reply within five seconds, Agentic offers to
+  restart the provider. The original request can still finish while
+  the offer is open. If a chat freezes after the initial probe has
+  replied, press Stop to check the provider again.
+
+  The agent process is shared per provider, so every session on it loses
+  its connection when the process restarts. Recovery therefore replaces
+  each of those sessions after its reload succeeds, keeping each one in its
+  own tab and size. Sessions on other providers are untouched. A failed
+  reload keeps that session's old chat available for retry. If the
+  provider cannot reload sessions, each one starts a new conversation.
+  A confirmed restart interrupts any pending session startup on the
+  provider. If a startup or recovery is already in progress, the manual
+  command checks the provider before offering a restart.
 
                                               *agentic.rotate_layout()*
 agentic.rotate_layout({layouts})

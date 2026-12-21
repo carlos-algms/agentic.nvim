@@ -232,18 +232,26 @@ function Agentic.stop_generation()
         return
     end
 
-    if session.is_generating and session.session_id then
-        session.agent:stop_generation(session.session_id)
-    end
-
-    session.permission_manager:clear()
-    session.is_generating = false
-    session.status_animation:stop()
+    session:stop_generation()
 end
 
 --- show a selector to restore a previous session
 function Agentic.restore_session()
     SessionRestore.show_picker()
+end
+
+--- Recover from an unresponsive agent: respawn the current session's agent
+--- process and reload every session on it in place, without quitting Neovim. Use when the agent stops
+--- responding (e.g. after the machine resumes from suspend).
+function Agentic.reconnect()
+    -- `current`, never `resolve_or_create`: recovery acts on a session that
+    -- already exists, and spawning a provider subprocess is the opposite of
+    -- what a user reaching for this wants.
+    local session = SessionRegistry.current()
+
+    if session then
+        SessionRegistry.reconnect(session.session_key)
+    end
 end
 
 --- Restore a session by its ID.
