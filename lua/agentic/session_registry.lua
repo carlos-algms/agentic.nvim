@@ -281,6 +281,135 @@ function SessionRegistry.replace(source, provider_name, start_spec, opts)
     return target
 end
 
+--- Load a stale manager's conversation on the respawned process and swap the
+--- new manager in once its session is ready.
+--- @param source agentic.SessionManager
+local function replace_after_reconnect(source)
+    local session_key = source.session_key
+    if not session_key or SessionRegistry.get(session_key) ~= source then
+        return
+    end
+
+    local session_id = source.chat_history.session_id
+    local caps = source.agent.agent_capabilities
+    --- @type agentic.SessionStartSpec
+    local spec = { kind = "new" }
+    if session_id and caps and caps.loadSession then
+        spec = {
+            kind = "load",
+            session_id = session_id,
+            title = source.chat_history.title,
+            timestamp = source.chat_history.timestamp,
+        }
+    end
+
+    local existing = spec.kind == "load"
+            and SessionRegistry.find_by_acp_session_id(
+                spec.session_id,
+                source.agent
+            )
+        or nil
+    local target = existing
+        or SessionRegistry.create(source.provider_name, spec, source.agent)
+    if not target then
+        source.reconnecting = false
+        return
+    end
+    target.reconnect_source_key = session_key
+    if not existing and spec.kind == "load" then
+        target.config_options:restore_snapshot(source.config_options:snapshot())
+    end
+    local function finish()
+        source.reconnecting = false
+        target.reconnect_source_key = nil
+    end
+    target:on_session_ready(finish, finish)
+    await_replacement(source, target, {}, existing == nil)
+end
+
+--- Respawn the provider of the given session and replace every manager on
+--- that provider, since all of them lose their ACP session with the process.
+--- @param session_key integer
+function SessionRegistry.reconnect(session_key)
+    local requested = SessionRegistry.get(session_key)
+    if not requested then
+        return
+    end
+    SessionRegistry.reconnect_agent(requested.agent)
+end
+
+--- @param agent agentic.acp.ACPClient
+--- @param interrupt_startups boolean|nil
+function SessionRegistry.reconnect_agent(agent, interrupt_startups)
+    --- @type agentic.SessionManager[]
+    local sources = {}
+    --- @type table<agentic.SessionManager, agentic.SessionStartAttempt>
+    local pending = {}
+    --- @type table<integer, boolean>
+    local pending_reloads = {}
+    for _, session in pairs(SessionRegistry.sessions) do
+        if session.agent == agent then
+            local attempt = SessionRegistry._start_attempts[session]
+            if not interrupt_startups and (attempt or session.reconnecting) then
+                agent:probe_liveness()
+                return
+            end
+            if attempt then
+                pending[session] = attempt
+                if session.reconnect_source_key then
+                    pending_reloads[session.reconnect_source_key] = true
+                end
+            else
+                sources[#sources + 1] = session
+            end
+        end
+    end
+    for _, source in ipairs(sources) do
+        if source.reconnecting and not pending_reloads[source.session_key] then
+            return
+        end
+    end
+    for session, attempt in pairs(pending) do
+        if session.reconnect_source_key and session.session_key then
+            SessionRegistry.destroy(session.session_key)
+        else
+            attempt:cancel()
+        end
+    end
+    table.sort(sources, function(a, b)
+        return (a.session_key or 0) < (b.session_key or 0)
+    end)
+
+    for _, source in ipairs(sources) do
+        source.reconnecting = true
+        source.is_generating = false
+        source.status_animation:stop()
+        source.permission_manager:clear()
+
+        -- The old process owns this ID. Keep it in history for recovery/retry,
+        -- but relinquish the live claim before a new manager subscribes to the
+        -- same ID. Otherwise destroying the source cancels the replacement's
+        -- subscriber.
+        source.session_id = nil
+    end
+
+    Logger.notify("Reconnecting to agent…", vim.log.levels.INFO)
+    agent:reconnect()
+    agent:when_ready(function()
+        for _, source in ipairs(sources) do
+            replace_after_reconnect(source)
+        end
+    end, function(err)
+        for _, source in ipairs(sources) do
+            source.reconnecting = false
+        end
+        Logger.notify(
+            "Failed to reconnect: " .. err.message,
+            vim.log.levels.ERROR
+        )
+    end)
+end
+
 --- @param source agentic.SessionManager|nil
 --- @param target agentic.SessionManager
 --- @param opts agentic.SessionReplacementOpts
@@ -562,6 +691,12 @@ function SessionRegistry.destroy(session_key)
 
     if not session then
         return
+    end
+
+    local recovery_source = session.reconnect_source_key
+        and SessionRegistry.get(session.reconnect_source_key)
+    if recovery_source then
+        recovery_source.reconnecting = false
     end
 
     SessionRegistry.sessions[session_key] = nil

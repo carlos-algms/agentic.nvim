@@ -3,6 +3,10 @@ local JsonFormat = require("agentic.utils.json_format")
 local transport_module = require("agentic.acp.acp_transport")
 local Config = require("agentic.config")
 
+local PROBE_METHOD = "_agentic/ping"
+local PROBE_TIMEOUT_MS = 5000
+local DEFAULT_HANDSHAKE_TIMEOUT_MS = 60000
+
 --- JSON-RPC "Method not found", the answer the ACP spec requires for a request
 --- naming a method the receiver does not implement.
 local JSONRPC_METHOD_NOT_FOUND = -32601
@@ -48,6 +52,12 @@ local function try_session_cwd(callback, current_cwd)
     return nil
 end
 
+--- @class agentic.acp.LivenessProbe
+--- @field id? number
+--- @field timer? uv.uv_timer_t
+--- @field offered? boolean
+--- @field responded? boolean
+
 --- Split from the class so LuaLS validates instance fields without the prototype methods.
 --- @class agentic.acp.ACPClientData
 --- @field provider_config agentic.acp.ACPProviderConfig
@@ -63,9 +73,11 @@ end
 --- @field transport? agentic.acp.ACPTransportInstance
 --- @field ready_listeners { on_ready: fun(client: agentic.acp.ACPClient), on_failure: fun(err: agentic.acp.ACPError)|nil }[]
 --- @field subscribers table<string, agentic.acp.ClientHandlers>
+--- @field _probe? agentic.acp.LivenessProbe
 
 --- @class agentic.acp.ACPClient : agentic.acp.ACPClientData
 --- @field _on_ready fun(client: agentic.acp.ACPClient)
+--- @field _on_restart? fun(client: agentic.acp.ACPClient)
 local ACPClient = {}
 ACPClient.__index = ACPClient
 
@@ -82,8 +94,9 @@ ACPClient.ERROR_CODES = {
 
 --- @param config agentic.acp.ACPProviderConfig
 --- @param on_ready fun(client: agentic.acp.ACPClient)
+--- @param on_restart fun(client: agentic.acp.ACPClient)|nil
 --- @return agentic.acp.ACPClient client
-function ACPClient:new(config, on_ready)
+function ACPClient:new(config, on_ready, on_restart)
     --- @type agentic.acp.ACPClientData
     local instance = {
         provider_config = config,
@@ -116,6 +129,7 @@ function ACPClient:new(config, on_ready)
 
     local client = setmetatable(instance, self) --[[@as agentic.acp.ACPClient]]
     client._on_ready = on_ready
+    client._on_restart = on_restart
 
     client:_setup_transport()
     client:_connect()
@@ -297,17 +311,82 @@ end
 
 --- @protected
 --- @param reason string
-function ACPClient:_drain_pending_callbacks(reason)
+--- @param code? number Error code to reject with; defaults to TRANSPORT_ERROR.
+function ACPClient:_drain_pending_callbacks(reason, code)
+    self:_clear_probe()
     local pending = self.callbacks
     self.callbacks = {}
 
-    local err = self:__create_error(self.ERROR_CODES.TRANSPORT_ERROR, reason)
+    local err =
+        self:__create_error(code or self.ERROR_CODES.TRANSPORT_ERROR, reason)
 
     for _, callback in pairs(pending) do
         vim.schedule(function()
             pcall(callback, nil, err)
         end)
     end
+end
+
+function ACPClient:_clear_probe()
+    local probe = self._probe
+    self._probe = nil
+    if not probe then
+        return
+    end
+
+    if probe.timer and not probe.timer:is_closing() then
+        probe.timer:close()
+    end
+    if probe.id then
+        self.callbacks[probe.id] = nil
+    end
+end
+
+--- Ask whether to restart if the ready provider does not answer a probe.
+function ACPClient:probe_liveness()
+    local on_restart = self._on_restart
+    if not on_restart or self._probe or self.state ~= "ready" then
+        return
+    end
+
+    --- @type agentic.acp.LivenessProbe
+    local probe = {}
+    self._probe = probe
+    -- An unknown ACP extension method can be answered without waiting for
+    -- the operation that triggered the probe. Any reply proves liveness.
+    probe.id = self:_send_request(PROBE_METHOD, vim.empty_dict(), function()
+        if self._probe == probe then
+            if probe.offered then
+                probe.responded = true
+            else
+                self:_clear_probe()
+            end
+        end
+    end)
+
+    if not probe.id or self._probe ~= probe then
+        return
+    end
+
+    probe.timer = vim.defer_fn(function()
+        if self._probe ~= probe then
+            return
+        end
+
+        probe.offered = true
+        vim.ui.select({ "Yes", "No" }, {
+            prompt = "Agent is not responding. Restart it?",
+        }, function(choice)
+            if self._probe ~= probe then
+                return
+            end
+
+            self:_clear_probe()
+            if choice == "Yes" and not probe.responded then
+                on_restart(self)
+            end
+        end)
+    end, PROBE_TIMEOUT_MS)
 end
 
 --- @protected
@@ -332,7 +411,9 @@ end
 --- @param method string
 --- @param params table|nil
 --- @param callback fun(result: table|nil, err: agentic.acp.ACPError|nil)
+--- @return number|nil id
 function ACPClient:_send_request(method, params, callback)
+    local should_probe = self.state == "ready" and method ~= PROBE_METHOD
     local id = self:_next_id()
     local message = {
         jsonrpc = "2.0",
@@ -347,11 +428,28 @@ function ACPClient:_send_request(method, params, callback)
 
     Logger.debug_to_file("request: ", message)
 
-    self.transport:send(data)
+    if self.transport:send(data) == false then
+        self.callbacks[id] = nil
+
+        local err = self:__create_error(
+            self.ERROR_CODES.TRANSPORT_ERROR,
+            "Failed to send request: transport not writable"
+        )
+        vim.schedule(function()
+            pcall(callback, nil, err)
+        end)
+        return nil
+    end
+
+    if should_probe then
+        self:probe_liveness()
+    end
+    return id
 end
 
 --- @param method string
 --- @param params table|nil
+--- @return boolean sent
 function ACPClient:_send_notification(method, params)
     local message = {
         jsonrpc = "2.0",
@@ -363,7 +461,7 @@ function ACPClient:_send_notification(method, params)
 
     Logger.debug_to_file("notification: ", message, "\n\n")
 
-    self.transport:send(data)
+    return self.transport:send(data)
 end
 
 --- @protected
@@ -420,7 +518,7 @@ function ACPClient:_handle_message(message)
             self.callbacks[message.id] = nil
             callback(message.result, message.error)
         else
-            Logger.notify(
+            Logger.debug(
                 "No callback found for response id: "
                     .. tostring(message.id)
                     .. "\n\n"
@@ -761,6 +859,51 @@ function ACPClient:stop()
     self.transport:stop()
 end
 
+--- Force a fresh agent process in place: kill the current (possibly hung)
+--- child, then respawn and re-initialize. `stop()` drains every pending
+--- callback and moves the state to "disconnected", which `_connect()` requires.
+--- Sessions are not restored here; the caller re-establishes them once the
+--- client reaches "ready" again (via `when_ready`).
+function ACPClient:reconnect()
+    self.transport:stop()
+    self.reconnect_count = 0
+    self:_connect()
+end
+
+--- @param method string
+--- @param params table
+--- @param callback fun(result: table|nil, err: agentic.acp.ACPError|nil)
+function ACPClient:_send_handshake_request(method, params, callback)
+    local callbacks = self.callbacks
+    local timer
+    local id = self:_send_request(method, params, function(result, err)
+        if timer and not timer:is_closing() then
+            timer:close()
+        end
+        -- Disconnect replaces the callback table before queued failures run.
+        if self.callbacks == callbacks then
+            callback(result, err)
+        end
+    end)
+    if not id or not self.callbacks[id] then
+        return
+    end
+
+    timer = vim.defer_fn(function()
+        local pending = self.callbacks[id]
+        if pending then
+            self.callbacks[id] = nil
+            pending(
+                nil,
+                self:__create_error(
+                    self.ERROR_CODES.TIMEOUT_ERROR,
+                    "Timed out waiting for " .. method
+                )
+            )
+        end
+    end, self.provider_config.timeout or DEFAULT_HANDSHAKE_TIMEOUT_MS)
+end
+
 function ACPClient:_connect()
     if self.state ~= "disconnected" then
         return
@@ -785,49 +928,64 @@ function ACPClient:_connect()
         clientCapabilities = self.capabilities,
     }
 
-    self:_send_request("initialize", init_params, function(result, err)
-        if not result or err then
-            self:_set_state("error")
-            Logger.notify(
-                "Failed to initialize\n\n" .. vim.inspect(err),
-                vim.log.levels.ERROR
-            )
-            return
+    self:_send_handshake_request(
+        "initialize",
+        init_params,
+        function(result, err)
+            if not result or err then
+                self:_set_state("error")
+                Logger.notify(
+                    "Failed to initialize\n\n" .. vim.inspect(err),
+                    vim.log.levels.ERROR
+                )
+                return
+            end
+
+            --- @cast result agentic.acp.InitializeResponse
+            self.protocol_version = result.protocolVersion
+            self.agent_capabilities = result.agentCapabilities
+            self.agent_info = result.agentInfo
+
+            local auth_methods = result.authMethods
+            if type(auth_methods) ~= "table" or auth_methods == vim.NIL then
+                auth_methods = {}
+            end
+            self.auth_methods = auth_methods
+
+            local auth_method = self.provider_config.auth_method
+
+            -- FIXIT: auth_method should be validated against available methods from the agent message
+            -- Claude reports auth methods but it returns no-implemented error when trying to authenticate with any method
+            if auth_method then
+                Logger.debug("Authenticating with method ", auth_method)
+                self:_authenticate(auth_method)
+            else
+                Logger.debug("No authentication method found or specified")
+                self:_set_state("ready")
+                self._on_ready(self)
+            end
         end
-
-        --- @cast result agentic.acp.InitializeResponse
-        self.protocol_version = result.protocolVersion
-        self.agent_capabilities = result.agentCapabilities
-        self.agent_info = result.agentInfo
-
-        local auth_methods = result.authMethods
-        if type(auth_methods) ~= "table" or auth_methods == vim.NIL then
-            auth_methods = {}
-        end
-        self.auth_methods = auth_methods
-
-        local auth_method = self.provider_config.auth_method
-
-        -- FIXIT: auth_method should be validated against available methods from the agent message
-        -- Claude reports auth methods but it returns no-implemented error when trying to authenticate with any method
-        if auth_method then
-            Logger.debug("Authenticating with method ", auth_method)
-            self:_authenticate(auth_method)
-        else
-            Logger.debug("No authentication method found or specified")
-            self:_set_state("ready")
-            self._on_ready(self)
-        end
-    end)
+    )
 end
 
 --- TODO: Authentication is NOT implemented properly yet by the ACP providers, revisit this later
 ---
 --- @param method_id string
 function ACPClient:_authenticate(method_id)
-    self:_send_request("authenticate", {
+    self:_send_handshake_request("authenticate", {
         methodId = method_id,
-    }, function()
+    }, function(_, err)
+        if
+            err
+            and (
+                err.code == self.ERROR_CODES.TIMEOUT_ERROR
+                or err.code == self.ERROR_CODES.TRANSPORT_ERROR
+            )
+        then
+            self:_set_state("error")
+            Logger.notify(err.message, vim.log.levels.ERROR)
+            return
+        end
         self:_set_state("ready")
         self._on_ready(self)
     end)
@@ -1022,9 +1180,12 @@ function ACPClient:stop_generation(session_id)
         return
     end
 
-    self:_send_notification("session/cancel", {
+    local sent = self:_send_notification("session/cancel", {
         sessionId = session_id,
     })
+    if sent ~= false then
+        self:probe_liveness()
+    end
 end
 
 --- Destroys the session, unlike `stop_generation`.
