@@ -25,7 +25,8 @@ check is done:
       skills, or `scripts/` alone never runs it (a changed script runs
       `make rules`)
 - [ ] Changed docs: format them (markdown: one `prettier --write` call over all
-      changed `.md` files; vimdoc: `timeout 5 nvim --headless -c "helptags doc/" -c "qa!"`)
+      changed `.md` files; vimdoc: run the helptags command in skill
+      `agentic-vimdoc`)
 - [ ] The diff passed one review: the plan review loop, or skill
       `agentic-self-review` for work outside a plan
 - [ ] Every rule gap you met is fixed in this change, or listed in the `Rule gaps` list of your final report

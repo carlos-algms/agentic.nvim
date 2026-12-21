@@ -226,21 +226,30 @@ a fresh manager. Every other slash-prefixed line is sent verbatim to Provider.
 ## Hooks and reconnect
 
 **Hooks**: User-registerable callbacks under `Config.hooks` (see
-`config_default.lua`). Seven hooks. Six are notifications: they fire via
-`vim.schedule` + `pcall`, return value ignored, cannot change what is sent to
-the Provider: `on_create_session_response`, `on_prompt_submit`,
-`on_response_complete`, `on_session_update` (skipped during restore),
-`on_file_edit` (skipped during restore; kinds edit, create, write, delete,
-move), `on_request_permission`. The seventh, `before_first_prompt`, is the only
-value-returning hook: runs synchronously while the first prompt is built via
-`Hooks.invoke_sync`; its string appends after environment info; a slow hook
-delays that prompt; a raise or non-string return is reported and the prompt goes
-out unchanged. Every payload carries the Session key.
+`config_default.lua`). Seven hooks. Every payload carries the Session key.
+Six notifications fire via `vim.schedule` + `pcall`; return value ignored;
+cannot change what is sent to the Provider:
+
+- `on_create_session_response`: fires after `session/new` returns
+- `on_prompt_submit`: fires when the user submits a prompt
+- `on_response_complete`: fires when the agent finishes a turn
+- `on_session_update`: fires for live non-tool-call `session/update`
+  notifications; skipped during restore
+- `on_file_edit`: fires when a file-mutating Tool Call completes (kinds `edit`,
+  `create`, `write`, `delete`, `move`); skipped during restore
+- `on_request_permission`: fires for each pending Permission Request
+
+`before_first_prompt` is the only value-returning hook. It runs synchronously
+while the first prompt is built via `Hooks.invoke_sync`; its string appends
+after environment info. A slow hook delays that prompt; a raise or non-string
+return is reported and the prompt goes out unchanged.
 
 **Reconnect**: Per-`ACPProviderConfig.reconnect` flag. Default false. Max 3
 attempts at 2s backoff. Fires on provider process exit. No provider enables it
 by default.
 
-**Functional / integration test**: One category. Use either `tests/functional/`
-or `tests/integration/` when a test spans more than one module or needs real
-Neovim state across them; no formal distinction.
+## Testing
+
+**Integration test**: Spans more than one module or needs real Neovim state
+across them; lives in `tests/integration/`. Unit tests sit next to their module
+as `*.test.lua`.

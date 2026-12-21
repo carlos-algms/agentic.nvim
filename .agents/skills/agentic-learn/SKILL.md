@@ -50,10 +50,9 @@ followed).
    a bug; then fix the bug with TDD and keep the rule.
 3. `missing`: write the rule where the loading table sends that file. For a
    runtime rule, follow skill `agentic-docs-authoring`: add a test under a
-   `describe()` block that states the invariant and why it exists, and do not
-   cite the test in docs. Add a banned token to the `BANNED` list in
-   `scripts/check-rules.sh` unless Selene or LuaLS already fails `make validate`
-   on it.
+   `describe()` block named after the invariant it protects, and do not cite
+   the test in docs. For a banned token, follow the `BANNED` list procedure in
+   the same skill.
 4. `broken`: the rule exists and was not read or followed. Move it closer to the
    code, add it to the loading table, or make it mechanical. Rewording alone
    rarely helps.

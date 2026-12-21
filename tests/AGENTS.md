@@ -14,8 +14,9 @@ Tests run on mini.test with Busted emulation (`describe`, `it`, `before_each`,
 source before calling it: `tests/helpers/assert.lua`, `tests/helpers/spy.lua`,
 `tests/helpers/child.lua`. Do not duplicate helper APIs in docs.
 
-Group related tests under `describe()` blocks that state the invariant and why
-it exists. The test file is the source of truth; docs must not cite test names.
+Group related tests under `describe()` blocks named after the invariant they
+protect. Rename or split a group you touch when its name no longer covers its
+tests. The test file is the source of truth; docs must not cite test names.
 
 ## TDD is mandatory
 
@@ -28,36 +29,24 @@ again.
 
 ## A test must be able to fail
 
-A test that passes for both fixed and broken code proves nothing. For each new or
-changed assertion, name the value that would make it fail. After green, revert
-the fix, confirm red, then restore the fix.
-
-Assert the observable effect, not the deepest internal you can reach. A guard
-test must show WHICH guard fired. Full rules: skill `agentic-testing`,
-reference `references/normal-tests.md`.
+Every new or changed assertion must fail without the fix. Revert the fix, confirm
+red, restore it. Full rules and traps: skill `agentic-testing`, reference
+`references/normal-tests.md`.
 
 ## Async tests
 
 Never assert inside a `vim.schedule`, `vim.defer_fn`, timer, or coroutine
-callback: the failure is lost. Store the value and assert in the `it()` body.
-Make deferred work run before the assertion with an inline `vim.schedule` stub
-or a child Neovim. Full rules and traps: skill `agentic-testing`, references
-`references/async-tests.md` and `references/child-nvim.md`.
+callback; store the value and assert in the `it()` body. Full rules and traps:
+skill `agentic-testing`, references `references/async-tests.md` and
+`references/child-nvim.md`.
 
 ## Cleanup and isolation
 
-- Revert every stub and spy before assertions or in `after_each`
-- Never discard a `pcall` result in a test
-- Teardown compares handle sets, not counts; clean up all created buffers,
-  windows, tabpages, autocommands, globals, stubs, and spies
-- Stub `agentic.acp.acp_transport` or anything else that opens a subprocess or
-  network call in ACP and transport tests; use
-  `tests/mocks/acp_transport_mock.lua`
-- Tests share one Neovim process unless one uses `tests.helpers.child`
-- CI is Linux-only. Do not add Windows guards. `/bin/sh`, `kill -0`, and POSIX
-  process-group behavior are intentional
-
-Full rules: skill `agentic-testing`, reference `references/normal-tests.md`.
+Revert every stub and spy in `after_each`, assert every `pcall` result, and
+clean up every created handle. Stub subprocess or network calls in ACP and
+transport tests. Tests share one Neovim process unless they use
+`tests.helpers.child`. CI is Linux-only. Full rules: skill `agentic-testing`,
+reference `references/normal-tests.md`.
 
 ## Commands
 

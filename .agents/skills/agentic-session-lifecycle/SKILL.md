@@ -8,8 +8,10 @@ description: >
 
 # Session resolution
 
-Use `SessionRegistry` entry points. Only `resolve_or_create` creates. Pick in
-this order:
+Use `SessionRegistry` entry points. Among the four below, only
+`resolve_or_create` creates. Other creation paths:
+`create_with_current_session_guard` (`Agentic.new_session`), `replace`
+(replacement target), and reconnect replacement. Pick in this order:
 
 1. You hold a known session key: `get(session_key)`. Returns the exact
    registered session or `nil`; never creates and changes neither placement nor
@@ -46,3 +48,8 @@ escaping the callback to abort the caller.
 - `SessionRegistry.show_session` checks for a failed startup before changing
   windows. A creation-response hook can navigate while deferred failure cleanup
   still holds the failed chat in the registry.
+- `Agentic.new_session` uses `create_with_current_session_guard`: resolves the
+  current tab's session, asks keep/destroy, then calls `SessionRegistry.create`.
+- `SessionRegistry.replace` creates a target through `SessionRegistry.create`
+  for restore, provider switch, and slash `/new`. Reconnect replacement calls
+  `SessionRegistry.create` directly.

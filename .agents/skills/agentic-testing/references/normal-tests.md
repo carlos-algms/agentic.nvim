@@ -4,14 +4,11 @@ Read before writing or changing tests.
 
 ## A test must be able to fail
 
-A test that passes for both fixed and broken code proves nothing.
-
 For each new or changed assertion, name the value that would make it fail. If no
 reachable value fails it, the assertion is decoration.
 
-Green is not done. After the test passes, revert the fix, run the test, and see
-it fail. Restore the fix. Rewrite any test that stays green with the fix
-reverted.
+After the test passes, revert the fix, run the test, and see it fail. Restore
+the fix. Rewrite any test that stays green with the fix reverted.
 
 Assert the observable effect, not the deepest internal you can reach. If the
 correct and broken branches write the same private field, an assertion on that

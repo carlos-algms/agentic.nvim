@@ -3,8 +3,8 @@ name: agentic-ui-message-writer
 description: >
   Rules for chat-buffer content and tool-call rendering. Use before editing
   MessageWriter, PermissionManager, tool-call block rendering, sender headers,
-  thinking blocks, auto-scroll, folds, status rows, permission buttons, or chat-
-  buffer tool-call tests.
+  thinking blocks, auto-scroll, folds, status rows, status animation,
+  permission buttons, or chat-buffer tool-call tests.
 ---
 
 # Agentic UI Message Writer
@@ -79,8 +79,8 @@ Use only the normal write path outside these cases.
 - `write_restoring_message` calls `write_message()`, not
   `write_message_chunk()`. Each replayed `user_message_chunk` becomes its own
   message; do not reassemble chunks.
-- Adding a bulk-write path requires a new row here and a test in a descriptive
-  `describe()` block.
+- Adding a bulk-write path requires a new row here and a test in a
+  `describe()` block named after the invariant it protects.
 
 ## Sender classification
 
@@ -96,6 +96,8 @@ plan                   -> no header
 ```
 
 Deduplicate consecutive same-sender writes.
+
+`agent_thought_chunk` has no dedicated test; add one before changing it.
 
 Thinking blocks reuse one extmark in `NS_THINKING`. Any non-thought write must
 clear thinking state first or the next thought extends the wrong extmark.

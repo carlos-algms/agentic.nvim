@@ -393,30 +393,37 @@ describe("agentic.ui.MessageWriter", function()
 
                 assert.truthy(status_row_text("row-n-pending"):find("pending"))
             end)
-
-            it(
-                "defaults missing initial tool call fields before render",
-                function()
-                    writer:write_tool_call_block({
-                        tool_call_id = "row-n-missing-fields",
-                    })
-
-                    local tracker =
-                        writer.tool_call_blocks["row-n-missing-fields"]
-                    assert.is_not_nil(tracker)
-                    --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
-                    assert.equal("other", tracker.kind)
-                    assert.equal("Pending", tracker.argument)
-                    assert.equal("pending", tracker.status)
-                    assert.truthy(
-                        get_all_content():find("other(Pending)", 1, true)
-                    )
-                    assert.truthy(
-                        status_row_text("row-n-missing-fields"):find("pending")
-                    )
-                end
-            )
         end)
+
+        describe(
+            "defaults missing initial tool call fields before render",
+            function()
+                it(
+                    "defaults missing initial tool call fields before render",
+                    function()
+                        writer:write_tool_call_block({
+                            tool_call_id = "row-n-missing-fields",
+                        })
+
+                        local tracker =
+                            writer.tool_call_blocks["row-n-missing-fields"]
+                        assert.is_not_nil(tracker)
+                        --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
+                        assert.equal("other", tracker.kind)
+                        assert.equal("Pending", tracker.argument)
+                        assert.equal("pending", tracker.status)
+                        assert.truthy(
+                            get_all_content():find("other(Pending)", 1, true)
+                        )
+                        assert.truthy(
+                            status_row_text("row-n-missing-fields"):find(
+                                "pending"
+                            )
+                        )
+                    end
+                )
+            end
+        )
 
         --- @param tool_call_id string
         --- @return string[]

@@ -1,8 +1,5 @@
 # LuaCATS annotations
 
-Space after `---` for descriptions and annotations. Do NOT write param/return
-descriptions unless requested. Group related annotations together.
-
 ## Return format
 
 `@return {type} return_name description` (type first, then name).

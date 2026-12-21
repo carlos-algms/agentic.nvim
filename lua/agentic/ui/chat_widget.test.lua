@@ -2250,7 +2250,7 @@ end)
 -- Child process: WinClosed defers `hide` through `vim.schedule`; flushing
 -- in-process pumps mini.test's own queue.
 describe(
-    "agentic.ui.ChatWidget keeps a widget-only tab alive after WinClosed (child)",
+    "agentic.ui.ChatWidget keeps widget tab and windows live after window teardown (child)",
     function()
         local child = Child.new()
 

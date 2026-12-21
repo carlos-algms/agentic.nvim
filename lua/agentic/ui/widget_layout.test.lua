@@ -334,7 +334,7 @@ describe("WidgetLayout", function()
         )
 
         describe(
-            "replaces cached windows from another or dead tabpage",
+            "discards cached windows from another or dead tabpage",
             function()
                 it(
                     "creates a fresh chat window when the cached one is in another tab",

@@ -485,9 +485,9 @@ end)()
 
             -- The REAL content-callback path, not `widget:show`: `FileList`'s
             -- `on_change` calls `ChatWidget:rerender`, and `show` here would exercise
-            -- the call `lua/agentic/ui/AGENTS.md` forbids in a content callback. A
-            -- session visible in another tab must re-render there, not rebuild itself
-            -- in the tab the user sits in.
+            -- the call skill `agentic-ui-widget-lifecycle` forbids in a content
+            -- callback. A session visible in another tab must re-render there, not
+            -- rebuild itself in the tab the user sits in.
             child.lua([[
             require("agentic.session_registry").sessions[1].file_list:add(
                 vim.fn.fnamemodify("README.md", ":p")
@@ -503,31 +503,6 @@ end)()
             assert.equal(tab1, session_tab(1))
             assert.equal(tab2, child.api.nvim_get_current_tabpage())
         end)
-
-        it(
-            "moves the widget on add_file when new_session_per_tab is disabled",
-            function()
-                child.lua([[ require("agentic").open() ]])
-                child.flush()
-
-                local tab1 = child.api.nvim_get_current_tabpage()
-
-                child.cmd("tabnew")
-                local tab2 = child.api.nvim_get_current_tabpage()
-
-                -- Every command that opens the widget must go through the eviction choke
-                -- point. Showing directly leaves the old tab's windows behind, untracked
-                -- in `win_nrs` and impossible to close.
-                child.lua([[
-            require("agentic.config").settings.new_session_per_tab = false
-            require("agentic").add_file()
-        ]])
-                child.flush()
-
-                assert.same({}, widget_filetypes(tab1))
-                assert.equal(tab2, session_tab(1))
-            end
-        )
 
         it(
             "keeps a hidden session hidden when its file list changes",
@@ -575,7 +550,7 @@ end)()
         )
     end)
 
-    describe("keeps source sessions alive and inherits their width", function()
+    describe("keeps source sessions alive when a new session opens", function()
         it(
             "keeps the previous session alive when a new one is created",
             function()
@@ -630,7 +605,9 @@ end)()
             end)()
         ]]))
         end)
+    end)
 
+    describe("destroys the source only when selected", function()
         it("slash-new destroys the source only when selected", function()
             stub_new_sessions()
             child.lua([[ require("agentic").open() ]])
@@ -652,7 +629,9 @@ end)()
                 and not vim.api.nvim_buf_is_valid(_G.old_chat)
         ]]))
         end)
+    end)
 
+    describe("keeps a session registered after its tab closes", function()
         it("keeps a session registered after its tab is closed", function()
             child.cmd("tabnew")
             child.lua([[ require("agentic").open() ]])
@@ -664,7 +643,9 @@ end)()
             assert.equal(1, session_count())
             assert.equal(-1, session_tab(1))
         end)
+    end)
 
+    describe("inherits the width of the previous session", function()
         it("slash-new inherits the resized width of its source", function()
             stub_new_sessions()
             child.lua([[ require("agentic").open() ]])
@@ -760,6 +741,31 @@ end)()
             assert.equal(tab1, session_tab(1))
             assert.equal(tab2, session_tab(2))
         end)
+
+        it(
+            "moves the widget on add_file when new_session_per_tab is disabled",
+            function()
+                child.lua([[ require("agentic").open() ]])
+                child.flush()
+
+                local tab1 = child.api.nvim_get_current_tabpage()
+
+                child.cmd("tabnew")
+                local tab2 = child.api.nvim_get_current_tabpage()
+
+                -- Every command that opens the widget must go through the eviction choke
+                -- point. Showing directly leaves the old tab's windows behind, untracked
+                -- in `win_nrs` and impossible to close.
+                child.lua([[
+            require("agentic.config").settings.new_session_per_tab = false
+            require("agentic").add_file()
+        ]])
+                child.flush()
+
+                assert.same({}, widget_filetypes(tab1))
+                assert.equal(tab2, session_tab(1))
+            end
+        )
     end)
 
     describe("cycles and selects sessions", function()

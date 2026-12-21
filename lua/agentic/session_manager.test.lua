@@ -1035,7 +1035,7 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("keeps replayed user chunks as separate messages", function()
+    describe("routes user chunks only while restoring a session", function()
         --- @type TestSpy
         local write_message_spy
 

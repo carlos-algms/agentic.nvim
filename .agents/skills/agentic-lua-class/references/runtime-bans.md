@@ -81,3 +81,6 @@ Reasons for the one-line bans in root `AGENTS.md`. Keep both lists in sync.
   buffer options and `vim.wo[winid][0].opt` for window options. Reserve the
   `nvim_*_option_value` API for dynamic option names or non-default scopes (for
   example `scope = "global"`).
+- **FORBIDDEN: unbounded `nvim --headless`** -> prefix shell commands with
+  `timeout`, or use the `timeout` option of `vim.system`. A failing `-c`
+  command never reaches `qa!`, and the process hangs.

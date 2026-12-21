@@ -35,7 +35,7 @@ the status word (`pending`, `in_progress`, `completed`, `failed`). Long
 labels can wrap within their own row; no button ever shares a visual row
 with another button or the status word.
 
-Layout: See `ui/AGENTS.md` "Tool-call block layout". The buttons-row addendum:
+Layout: See skill `agentic-ui-message-writer`, section "Tool-call layout". The buttons-row addendum:
 rows `M+1..M+K` are real text, outside the fold; buttons sit on odd offsets,
 spacers on even offsets.
 

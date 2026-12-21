@@ -34,8 +34,7 @@ Never stage or commit these. If you staged one, unstage it:
 
 1. Open every PR as draft. Iteration pushes on a non-draft PR each trigger a
    review and hit the rate limit
-2. Never stage `docs/plans/`, `docs/superpowers/`, or `rules-report.md`
-3. Flip to "ready for review" only when the user asks
+2. Flip to "ready for review" only when the user asks
 
 ## A review round is one batch
 

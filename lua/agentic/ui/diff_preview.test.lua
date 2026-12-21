@@ -271,194 +271,6 @@ describe("diff_preview", function()
                     DiffPreview.clear_diff(test_path, true, state_b)
                 end
             )
-        end)
-
-        describe("enforces a single inline owner per existing file", function()
-            it(
-                "skips a second inline owner for an existing-file buffer",
-                function()
-                    local test_path = "/tmp/test_existing_inline_owner.lua"
-                    --- @type agentic.ui.DiffState
-                    local state_a = {}
-                    --- @type agentic.ui.DiffState
-                    local state_b = {}
-                    local bufnr =
-                        show_existing_diff(test_path, state_a, "local x = 2")
-
-                    DiffPreview.show_diff({
-                        file_path = test_path,
-                        diff = {
-                            old = { "local x = 1" },
-                            new = { "local x = 3" },
-                        },
-                        state = state_b,
-                        get_winid = get_winid_spy --[[@as function]],
-                    })
-
-                    assert.equal(
-                        tostring(state_a),
-                        vim.b[bufnr]._agentic_inline_diff_owner
-                    )
-                    assert.is_nil(state_b.preview_bufnr)
-                    assert.is_nil(state_b.preview_winid)
-                end
-            )
-
-            it(
-                "preserves the first inline owner's resources after rejection",
-                function()
-                    local test_path = "/tmp/test_existing_inline_resources.lua"
-                    --- @type agentic.ui.DiffState
-                    local state_a = {}
-                    --- @type agentic.ui.DiffState
-                    local state_b = {}
-                    local bufnr =
-                        show_existing_diff(test_path, state_a, "local x = 2")
-                    local marks_before = vim.api.nvim_buf_get_extmarks(
-                        bufnr,
-                        -1,
-                        0,
-                        -1,
-                        { details = true }
-                    )
-                    local winid = state_a.preview_winid
-
-                    DiffPreview.clear_diff(bufnr, false, state_b)
-
-                    assert.equal(
-                        tostring(state_a),
-                        vim.b[bufnr]._agentic_inline_diff_owner
-                    )
-                    assert.equal(bufnr, state_a.preview_bufnr)
-
-                    DiffPreview.show_diff({
-                        file_path = test_path,
-                        diff = {
-                            old = { "local x = 1" },
-                            new = { "local x = 3" },
-                        },
-                        state = state_b,
-                        get_winid = get_winid_spy --[[@as function]],
-                    })
-
-                    assert.same(
-                        marks_before,
-                        vim.api.nvim_buf_get_extmarks(
-                            bufnr,
-                            -1,
-                            0,
-                            -1,
-                            { details = true }
-                        )
-                    )
-                    assert.is_false(vim.bo[bufnr].modifiable)
-                    assert.is_true(
-                        has_buffer_keymap(
-                            bufnr,
-                            Config.keymaps.diff_preview.next_hunk
-                        )
-                    )
-                    assert.equal(bufnr, state_a.preview_bufnr)
-                    assert.equal(winid, state_a.preview_winid)
-
-                    DiffPreview.clear_diff(bufnr, false, state_a)
-
-                    assert.is_nil(vim.b[bufnr]._agentic_inline_diff_owner)
-                    assert.is_true(vim.bo[bufnr].modifiable)
-
-                    DiffPreview.show_diff({
-                        file_path = test_path,
-                        diff = {
-                            old = { "local x = 1" },
-                            new = { "local x = 3" },
-                        },
-                        state = state_b,
-                        get_winid = get_winid_spy --[[@as function]],
-                    })
-
-                    assert.equal(
-                        tostring(state_b),
-                        vim.b[bufnr]._agentic_inline_diff_owner
-                    )
-                    assert.equal(bufnr, state_b.preview_bufnr)
-                end
-            )
-
-            it(
-                "refreshes an existing-file inline diff for the same owner",
-                function()
-                    local test_path = "/tmp/test_existing_inline_refresh.lua"
-                    --- @type agentic.ui.DiffState
-                    local state = {}
-                    local bufnr =
-                        show_existing_diff(test_path, state, "local x = 2")
-
-                    DiffPreview.show_diff({
-                        file_path = test_path,
-                        diff = {
-                            old = { "local x = 1" },
-                            new = { "local x = 3" },
-                        },
-                        state = state,
-                        get_winid = get_winid_spy --[[@as function]],
-                    })
-
-                    local marks = vim.api.nvim_buf_get_extmarks(
-                        bufnr,
-                        -1,
-                        0,
-                        -1,
-                        { details = true }
-                    )
-                    local refreshed = false
-                    for _, mark in ipairs(marks) do
-                        local virt_lines = mark[4].virt_lines
-                        if virt_lines and virt_lines[1] then
-                            local segments = {}
-                            for _, segment in ipairs(virt_lines[1]) do
-                                segments[#segments + 1] = segment[1]
-                            end
-                            refreshed = table.concat(segments) == "local x = 3"
-                        end
-                    end
-                    assert.equal(
-                        tostring(state),
-                        vim.b[bufnr]._agentic_inline_diff_owner
-                    )
-                    assert.equal(bufnr, state.preview_bufnr)
-                    assert.is_true(refreshed)
-                end
-            )
-
-            it(
-                "does NOT create suggestion buffer when file exists"
-                    .. " (Write tool overwrite)",
-                function()
-                    fs_stat_stub:returns({ type = "file" })
-
-                    read_stub:invokes(function()
-                        return { "old content" }, nil
-                    end)
-
-                    local test_path = "/tmp/test_existing_overwrite.lua"
-
-                    DiffPreview.show_diff({
-                        file_path = test_path,
-                        diff = {
-                            old = {},
-                            new = { "new content" },
-                        },
-                        get_winid = get_winid_spy --[[@as function]],
-                    })
-
-                    -- Buffer may exist via the normal diff path, but not as a
-                    -- suggestion buffer
-                    local bufnr = vim.fn.bufnr(test_path)
-                    if bufnr ~= -1 then
-                        assert.is_nil(vim.b[bufnr]._agentic_suggestion_for)
-                    end
-                end
-            )
 
             it(
                 "sets filetype on suggestion buffer for extensionless"
@@ -488,7 +300,209 @@ describe("diff_preview", function()
                     assert.equal("make", ft)
                 end
             )
+        end)
 
+        describe(
+            "keeps existing-file previews on the real file buffer",
+            function()
+                it(
+                    "skips a second inline owner for an existing-file buffer",
+                    function()
+                        local test_path = "/tmp/test_existing_inline_owner.lua"
+                        --- @type agentic.ui.DiffState
+                        local state_a = {}
+                        --- @type agentic.ui.DiffState
+                        local state_b = {}
+                        local bufnr = show_existing_diff(
+                            test_path,
+                            state_a,
+                            "local x = 2"
+                        )
+
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = {
+                                old = { "local x = 1" },
+                                new = { "local x = 3" },
+                            },
+                            state = state_b,
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        assert.equal(
+                            tostring(state_a),
+                            vim.b[bufnr]._agentic_inline_diff_owner
+                        )
+                        assert.is_nil(state_b.preview_bufnr)
+                        assert.is_nil(state_b.preview_winid)
+                    end
+                )
+
+                it(
+                    "preserves the first inline owner's resources after rejection",
+                    function()
+                        local test_path =
+                            "/tmp/test_existing_inline_resources.lua"
+                        --- @type agentic.ui.DiffState
+                        local state_a = {}
+                        --- @type agentic.ui.DiffState
+                        local state_b = {}
+                        local bufnr = show_existing_diff(
+                            test_path,
+                            state_a,
+                            "local x = 2"
+                        )
+                        local marks_before = vim.api.nvim_buf_get_extmarks(
+                            bufnr,
+                            -1,
+                            0,
+                            -1,
+                            { details = true }
+                        )
+                        local winid = state_a.preview_winid
+
+                        DiffPreview.clear_diff(bufnr, false, state_b)
+
+                        assert.equal(
+                            tostring(state_a),
+                            vim.b[bufnr]._agentic_inline_diff_owner
+                        )
+                        assert.equal(bufnr, state_a.preview_bufnr)
+
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = {
+                                old = { "local x = 1" },
+                                new = { "local x = 3" },
+                            },
+                            state = state_b,
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        assert.same(
+                            marks_before,
+                            vim.api.nvim_buf_get_extmarks(
+                                bufnr,
+                                -1,
+                                0,
+                                -1,
+                                { details = true }
+                            )
+                        )
+                        assert.is_false(vim.bo[bufnr].modifiable)
+                        assert.is_true(
+                            has_buffer_keymap(
+                                bufnr,
+                                Config.keymaps.diff_preview.next_hunk
+                            )
+                        )
+                        assert.equal(bufnr, state_a.preview_bufnr)
+                        assert.equal(winid, state_a.preview_winid)
+
+                        DiffPreview.clear_diff(bufnr, false, state_a)
+
+                        assert.is_nil(vim.b[bufnr]._agentic_inline_diff_owner)
+                        assert.is_true(vim.bo[bufnr].modifiable)
+
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = {
+                                old = { "local x = 1" },
+                                new = { "local x = 3" },
+                            },
+                            state = state_b,
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        assert.equal(
+                            tostring(state_b),
+                            vim.b[bufnr]._agentic_inline_diff_owner
+                        )
+                        assert.equal(bufnr, state_b.preview_bufnr)
+                    end
+                )
+
+                it(
+                    "refreshes an existing-file inline diff for the same owner",
+                    function()
+                        local test_path =
+                            "/tmp/test_existing_inline_refresh.lua"
+                        --- @type agentic.ui.DiffState
+                        local state = {}
+                        local bufnr =
+                            show_existing_diff(test_path, state, "local x = 2")
+
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = {
+                                old = { "local x = 1" },
+                                new = { "local x = 3" },
+                            },
+                            state = state,
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        local marks = vim.api.nvim_buf_get_extmarks(
+                            bufnr,
+                            -1,
+                            0,
+                            -1,
+                            { details = true }
+                        )
+                        local refreshed = false
+                        for _, mark in ipairs(marks) do
+                            local virt_lines = mark[4].virt_lines
+                            if virt_lines and virt_lines[1] then
+                                local segments = {}
+                                for _, segment in ipairs(virt_lines[1]) do
+                                    segments[#segments + 1] = segment[1]
+                                end
+                                refreshed = table.concat(segments)
+                                    == "local x = 3"
+                            end
+                        end
+                        assert.equal(
+                            tostring(state),
+                            vim.b[bufnr]._agentic_inline_diff_owner
+                        )
+                        assert.equal(bufnr, state.preview_bufnr)
+                        assert.is_true(refreshed)
+                    end
+                )
+
+                it(
+                    "does NOT create suggestion buffer when file exists"
+                        .. " (Write tool overwrite)",
+                    function()
+                        fs_stat_stub:returns({ type = "file" })
+
+                        read_stub:invokes(function()
+                            return { "old content" }, nil
+                        end)
+
+                        local test_path = "/tmp/test_existing_overwrite.lua"
+
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = {
+                                old = {},
+                                new = { "new content" },
+                            },
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        -- Buffer may exist via the normal diff path, but not as a
+                        -- suggestion buffer
+                        local bufnr = vim.fn.bufnr(test_path)
+                        if bufnr ~= -1 then
+                            assert.is_nil(vim.b[bufnr]._agentic_suggestion_for)
+                        end
+                    end
+                )
+            end
+        )
+
+        describe("handles missing new-file content or state safely", function()
             it(
                 "silently skips diff when both old and new are empty (new file Write tool)",
                 function()

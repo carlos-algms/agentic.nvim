@@ -9,13 +9,14 @@ description: >
 
 Repo-specific Neovim API facts: read `references/neovim-api-facts.md`.
 
+Read the doc of every Neovim option you pass before using it.
+
 Do not run `nvim --headless` or any `nvim` command to read help docs. Running
 `nvim` can hang, race with the development environment, or interfere with it.
 Read the files directly.
 
-Exception: regenerate helptags after a vimdoc edit with
-`timeout 5 nvim --headless -c "helptags doc/" -c "quit"` per skill
-`agentic-vimdoc`. That writes tags; it does not read docs.
+Exception: regenerate helptags after a vimdoc edit per skill `agentic-vimdoc`.
+That writes tags; it does not read docs.
 
 ## Lookup
 

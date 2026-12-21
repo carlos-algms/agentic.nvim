@@ -15,8 +15,8 @@ to detail.
 For every bug fix or behavioral change:
 
 1. Bootstrap missing symbols so the test loads.
-2. Write the failing assertion inside a `describe()` block that states the
-   invariant and why it exists.
+2. Write the failing assertion inside a `describe()` block named after the
+   invariant it protects.
 3. Run `make test-file FILE=<path>` and confirm a behavior failure: a wrong
    value, state, or output. A missing module, nil method, syntax error, or import
    error is setup; fix it and rerun.

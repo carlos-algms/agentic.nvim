@@ -195,7 +195,7 @@ describe("agentic.ui.ConfigOptionsModal", function()
         end)
     end)
 
-    describe("wraps content within the modal width", function()
+    describe("wraps content and keeps window height in sync", function()
         it("wraps a description wider than the modal", function()
             local description = string.rep("wide ", 39) .. "wide"
             config_options.options[1].description = description

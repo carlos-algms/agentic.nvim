@@ -4,7 +4,8 @@ description: >
   Rules for ChatWidget window lifecycle. Use before editing ChatWidget
   show/hide/destroy, WidgetLayout, WidgetRegistry, WindowDecoration,
   BufferGuard, SessionRegistry.show_session, the hidden chat float, fallback
-  windows, or any programmatic window close.
+  windows, Fold.setup_window, ConfigOptionsModal, DiffSplitView, DiffPreview, or
+  any programmatic window close.
 ---
 
 # ChatWidget lifecycle

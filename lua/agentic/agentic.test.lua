@@ -139,7 +139,43 @@ describe("agentic command behavior", function()
         end)
     end)
 
-    describe("switches provider without losing the active session", function()
+    after_each(function()
+        Config.provider = original_provider
+        for _, stub in ipairs(transient_stubs) do
+            stub:revert()
+        end
+        logger_notify_stub:revert()
+        schedule_stub:revert()
+        health_check_stub:revert()
+        if get_instance_stub then
+            get_instance_stub:revert()
+            get_instance_stub = nil
+        end
+
+        -- Collect keys first: `destroy` mutates the table `pairs()` walks
+        local keys = {}
+        for key in pairs(SessionRegistry.sessions) do
+            table.insert(keys, key)
+        end
+        for _, key in ipairs(keys) do
+            SessionRegistry.destroy(key)
+        end
+        SessionRegistry._next_id = 0
+        SessionRegistry._most_recent = nil
+        SessionRegistry._previous_most_recent = nil
+
+        if vim.api.nvim_tabpage_is_valid(initial_tab_id) then
+            vim.t[initial_tab_id].agentic_last_session_key = nil
+            vim.api.nvim_set_current_tabpage(initial_tab_id)
+        end
+        for _, tp in ipairs(vim.api.nvim_list_tabpages()) do
+            if not initial_tabs[tp] and vim.api.nvim_tabpage_is_valid(tp) then
+                vim.cmd("tabclose " .. vim.api.nvim_tabpage_get_number(tp))
+            end
+        end
+    end)
+
+    describe("creates sessions through Agentic.open and new_session", function()
         it(
             "open creates one manager and one ACP session with no current session",
             function()
@@ -197,52 +233,18 @@ describe("agentic command behavior", function()
             assert.equal(0, create_session_calls)
             assert.spy(show_warning_stub).was.called(1)
         end)
+    end)
 
-        after_each(function()
-            Config.provider = original_provider
-            for _, stub in ipairs(transient_stubs) do
-                stub:revert()
-            end
-            logger_notify_stub:revert()
-            schedule_stub:revert()
-            health_check_stub:revert()
-            if get_instance_stub then
-                get_instance_stub:revert()
-                get_instance_stub = nil
-            end
-
-            -- Collect keys first: `destroy` mutates the table `pairs()` walks
-            local keys = {}
-            for key in pairs(SessionRegistry.sessions) do
-                table.insert(keys, key)
-            end
-            for _, key in ipairs(keys) do
-                SessionRegistry.destroy(key)
-            end
-            SessionRegistry._next_id = 0
-            SessionRegistry._most_recent = nil
-            SessionRegistry._previous_most_recent = nil
-
-            if vim.api.nvim_tabpage_is_valid(initial_tab_id) then
-                vim.t[initial_tab_id].agentic_last_session_key = nil
-                vim.api.nvim_set_current_tabpage(initial_tab_id)
-            end
-            for _, tp in ipairs(vim.api.nvim_list_tabpages()) do
-                if
-                    not initial_tabs[tp] and vim.api.nvim_tabpage_is_valid(tp)
-                then
-                    vim.cmd("tabclose " .. vim.api.nvim_tabpage_get_number(tp))
-                end
-            end
-        end)
-
+    describe("registers sessions created directly in the registry", function()
         it("can create a session with mocked agent", function()
             local session = create_session()
 
             assert.is_not_nil(session)
             assert.equal(session, SessionRegistry.sessions[session.session_key])
         end)
+    end)
 
+    describe("switches provider without losing the active session", function()
         it(
             "creates only the requested provider when the registry is empty",
             function()

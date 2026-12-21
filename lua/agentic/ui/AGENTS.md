@@ -7,9 +7,10 @@ Ownership: `SessionManager`'s `@class` fields list what each session owns.
 `WidgetLayout`, `BufferGuard`, and `WindowDecoration` are modules that
 `ChatWidget` calls, not objects it holds.
 
-Show/hide/destroy and fallback windows: skill `agentic-ui-widget-lifecycle`.
-Chat-buffer content, tool-call blocks, permissions: skill
-`agentic-ui-message-writer`.
+Window lifecycle, layout, fold, decoration, config-options, and diff-preview
+traps: skill `agentic-ui-widget-lifecycle`.
+Chat-buffer content, tool-call blocks, permissions, status rows, and
+status-animation traps: skill `agentic-ui-message-writer`.
 
 `MessageWriter` (one per chat buffer) owns chat-buffer content. Its parts:
 
@@ -25,6 +26,3 @@ Chat-buffer content, tool-call blocks, permissions: skill
 
 - Redirect foreign buffers in widget windows via `BufferGuard` to a non-widget
   window in the same tabpage.
-
-Layout, fold, and decoration traps: skill `agentic-ui-widget-lifecycle`.
-Chat content and permission traps: skill `agentic-ui-message-writer`.

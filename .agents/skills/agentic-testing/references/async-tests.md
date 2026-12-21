@@ -26,9 +26,10 @@ harness, which must exercise the real `vim.schedule`.
 
 Two checks enforce this. At runtime, every `MiniTest.expect` call and every
 `tests.helpers.assert` call fails the run when run inside a callback queued by
-`vim.schedule` or `vim.defer_fn`, or queued by such a callback. Statically,
-`make rules` flags `assert.`, `assert(` and `expect.` inside a
-`vim.schedule(function` or `vim.defer_fn(function` block.
+`vim.schedule` or `vim.defer_fn`, or queued by such a callback
+(`tests/helpers/deferred_guard.lua`). Statically, `make rules` flags `assert.`,
+`assert(` and `expect.` inside a `vim.schedule(function` or
+`vim.defer_fn(function` block.
 
 Neither check catches: bare Lua `assert(...)` in a callback the static scan
 misses, a `vim.uv` timer callback, or a `vim.defer_fn` callback that fires after

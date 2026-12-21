@@ -16,8 +16,8 @@ if you do not. Add an example only when the trap is not obvious.
 - Write imperatively: action, then a terse reason why the rule exists.
 - Drop storytelling, history, and narration. Keep only what changes behavior.
 - Cite module and symbol, never line numbers.
-- Do not cite test files, test names, or test cases in docs. Tests state their
-  own purpose in `describe()` blocks; the test file is the source of truth.
+- Do not cite test files, test names, or test cases in docs. `describe()`
+  blocks name the invariant they protect; the test file is the source of truth.
 
 ## Where a rule goes
 
@@ -61,8 +61,8 @@ change.
 ## A runtime rule needs a test
 
 A new "FORBIDDEN" or "MUST" rule about runtime behavior needs a test that fails
-without the rule. Group that test under a `describe()` block that states the
-invariant and why it exists. Do not cite the test in the rule. Pure-style rules
+without the rule. Group that test under a `describe()` block named after the
+invariant it protects. Do not cite the test in the rule. Pure-style rules
 (formatting, naming, docs) are exempt. A pure fact with no possible test (for
 example "this API returns a table") is allowed when written as a fact, not a
 rule.
@@ -93,12 +93,6 @@ Changelog rows contain only the date and change summary.
 Glossary only, no implementation. Keep only ambiguous and domain-specific terms,
 and dedupe overlapping entries. Add overloaded terms as they come up. Not a
 spec, scratchpad, or design doc.
-
-## User-facing docs
-
-`doc/agentic.txt`, `README.md`, and help tags are for users. Describe behavior,
-configuration, keymaps, and public APIs. Do not add implementation details,
-internal module names, or agent workflow rules.
 
 ## After editing
 

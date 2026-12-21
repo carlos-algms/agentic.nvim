@@ -130,6 +130,4 @@ Counter.__index = Counter
 ## LuaCATS annotation syntax
 
 Space after `---` for descriptions and annotations. Do NOT write param/return
-descriptions unless requested. Group related annotations together. Return
-format, optional-type rules, typed variables, and typed-array appends: read
-`references/luacats.md`.
+descriptions unless requested. Group related annotations together.
