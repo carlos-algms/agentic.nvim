@@ -370,6 +370,25 @@ describe("agentic.ui.DiffCoordinator", function()
             assert.spy(clear_diff_stub).was.called(0)
         end)
 
+        it("does not clear a successor preview", function()
+            local c = make_coordinator({
+                t1 = edit_block(),
+                t2 = edit_block(),
+            })
+            show_diff_stub:invokes(function(opts)
+                opts.state.preview_tool_call_id = opts.tool_call_id
+                return true
+            end)
+            c:show("t1")
+            c:show("t2")
+
+            c:clear("t1", false)
+            assert.spy(clear_diff_stub).was.called(0)
+
+            c:clear("t2", false)
+            assert.spy(clear_diff_stub).was.called(1)
+        end)
+
         it(
             "keeps the displayed path for completion cleanup until forgot",
             function()

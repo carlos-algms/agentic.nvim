@@ -464,14 +464,16 @@ function SessionManager:_on_tool_call_update(
         and self.permission_manager.pending
         and self.permission_manager.pending[tool_call_update.tool_call_id]
             ~= nil
+    if duplicate_permission then
+        return
+    end
     if
         not self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
     then
         self:_on_tool_call(tool_call_update, replaying)
     else
         self.message_writer:update_tool_call_block(tool_call_update, {
-            refresh_diff_scope = from_permission_request == true
-                and not duplicate_permission,
+            refresh_diff_scope = from_permission_request == true,
         })
 
         local merged =
@@ -525,12 +527,14 @@ function SessionManager:_on_tool_call_update(
             if is_completed then
                 DiffPreview.cleanup_suggestion_buffer(
                     cleanup_path,
-                    self.diff_coordinator.diff_state
+                    self.diff_coordinator.diff_state,
+                    tool_call_update.tool_call_id
                 )
             else
                 DiffPreview.discard_suggestion_buffer(
                     cleanup_path,
-                    self.diff_coordinator.diff_state
+                    self.diff_coordinator.diff_state,
+                    tool_call_update.tool_call_id
                 )
             end
         end

@@ -46,21 +46,26 @@ Chat-buffer content, tool-call blocks, permissions: skill
 - **Lifecycle.** Track the path each tool call displayed and clear it even
   after rendered diffs are emptied. Clear and terminal cleanup use only that
   recorded path, never a tracker fallback. Completion cleans and failure
-  discards only a suggestion whose path that call displayed. A pending
-  duplicate permission request is cancelled without showing a preview or
-  refreshing rendered chat diffs. Preview ownership is per session state: a
+  discards only a suggestion whose path that call displayed and that still
+  belongs to that tool call. Clear skips when another tool call owns the active
+  preview. A pending duplicate permission request is ignored before block,
+  history, or latest-metadata updates and cancelled without showing a preview
+  or refreshing rendered chat diffs. Preview ownership is per session state: a
   second session never overwrites another session's inline preview or
   suggestion buffer. Tests:
   `lua/agentic/ui/diff_coordinator.test.lua::"keeps the displayed path for completion cleanup until forgot"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"does not clear when this tool call displayed nothing"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not clear a successor preview"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"clears the displayed path after rendered diffs are emptied"`,
   `lua/agentic/session_manager.test.lua::"cleans the displayed suggestion path after retargeting"`,
   `lua/agentic/session_manager.test.lua::"does not clean a suggestion for a completion with no display"`,
   `lua/agentic/session_manager.test.lua::"does not clear the original preview for a duplicate request"`,
-  `lua/agentic/session_manager.test.lua::"keeps rendered diffs frozen for a duplicate permission update"`,
+  `lua/agentic/session_manager.test.lua::"ignores duplicate permission updates for a pending tool call"`,
+  `lua/agentic/session_manager.test.lua::"does not send cancelled duplicate paths to on_file_edit"`,
   `lua/agentic/session_manager.test.lua::"does not discard a suggestion for a failed call with no display"`,
   `lua/agentic/ui/diff_preview.test.lua::"skips a second inline owner for an existing-file buffer"`,
   `lua/agentic/ui/diff_preview.test.lua::"cleans only the owning session's same-path suggestion"`,
+  `lua/agentic/ui/diff_preview.test.lua::"keeps a successor suggestion after an earlier call cleans up"`,
   `lua/agentic/ui/diff_preview.test.lua::"discards a suggestion buffer without promoting it"`,
   and
   `lua/agentic/session_manager.test.lua::"discards the suggestion buffer on failure"`.
@@ -74,7 +79,8 @@ Chat-buffer content, tool-call blocks, permissions: skill
   refresh leaves the previous suggestion intact. New-file suggestions compose
   against their buffer; an empty composed suggestion stays read-only. Rejection
   cleanup deletes only suggestion buffers with no disk file, never real loaded
-  buffers. Tests:
+  buffers. A failed inline append warns that the retained preview is partial.
+  Tests:
   `lua/agentic/ui/diff_coordinator.test.lua::"skips empty diff entries"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"keeps an empty replacement deletion preview in inline layout"`,
   `lua/agentic/ui/diff_coordinator.test.lua::"keeps an empty replacement deletion preview in split layout"`,
@@ -87,6 +93,7 @@ Chat-buffer content, tool-call blocks, permissions: skill
   `lua/agentic/ui/diff_preview.test.lua::"composes same-call diffs on a new-file suggestion"`,
   `lua/agentic/ui/diff_preview.test.lua::"renders an empty composed suggestion as read-only"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps an unsaved loaded buffer when rejecting a deletion preview"`,
+  `lua/agentic/ui/diff_preview.test.lua::"warns and keeps a partial inline preview when an append fails"`,
   `lua/agentic/ui/diff_preview.test.lua::"keeps the existing split when an appended diff fails to match"`,
   `lua/agentic/ui/diff_split_view.test.lua::"preserves a meaningful trailing blank line"`,
   and

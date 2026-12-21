@@ -433,6 +433,11 @@ function M.show_diff(opts)
             )
         end
         if not modified then
+            Logger.notify(
+                "Diff preview is partial: could not match diff in "
+                    .. opts.file_path,
+                vim.log.levels.WARN
+            )
             return false
         end
         local original = preview_bufnr ~= nil
@@ -864,6 +869,7 @@ function M._show_new_file_diff(opts, new_lines)
     -- Set buffer properties
     vim.bo[bufnr].buflisted = false
     vim.b[bufnr]._agentic_suggestion_for = opts.file_path
+    vim.b[bufnr]._agentic_suggestion_tool_call_id = opts.tool_call_id
     vim.b[bufnr]._agentic_inline_diff_owner = owner_for(opts.state)
 
     -- Set filetype from real path
@@ -907,13 +913,21 @@ end
 --- Used when a file-mutating tool call fails.
 --- @param file_path string|nil
 --- @param state agentic.ui.DiffState|nil
-function M.discard_suggestion_buffer(file_path, state)
+--- @param tool_call_id string|nil Tool call that must own the suggestion
+function M.discard_suggestion_buffer(file_path, state, tool_call_id)
     if not file_path then
         return
     end
 
     local suggestion_bufnr = find_suggestion_buffer(file_path, state)
     if suggestion_bufnr == -1 then
+        return
+    end
+    if
+        tool_call_id ~= nil
+        and vim.b[suggestion_bufnr]._agentic_suggestion_tool_call_id
+            ~= tool_call_id
+    then
         return
     end
 
@@ -928,13 +942,21 @@ end
 --- Called when a file-mutating tool call completes.
 --- @param file_path string|nil
 --- @param state agentic.ui.DiffState|nil
-function M.cleanup_suggestion_buffer(file_path, state)
+--- @param tool_call_id string|nil Tool call that must own the suggestion
+function M.cleanup_suggestion_buffer(file_path, state, tool_call_id)
     if not file_path then
         return
     end
 
     local suggestion_bufnr = find_suggestion_buffer(file_path, state)
     if suggestion_bufnr == -1 then
+        return
+    end
+    if
+        tool_call_id ~= nil
+        and vim.b[suggestion_bufnr]._agentic_suggestion_tool_call_id
+            ~= tool_call_id
+    then
         return
     end
 

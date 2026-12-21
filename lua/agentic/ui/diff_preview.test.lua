@@ -716,6 +716,49 @@ describe("diff_preview", function()
         )
 
         it(
+            "warns and keeps a partial inline preview when an append fails",
+            function()
+                fs_stat_stub:returns({ type = "file" })
+                read_stub:invokes(function()
+                    return { "a", "tail" }, nil
+                end)
+                local test_path = "/tmp/test_inline_partial_append.lua"
+                local state = {}
+                local bufnr = vim.fn.bufadd(test_path)
+                vim.fn.bufload(bufnr)
+                vim.bo[bufnr].modifiable = true
+                vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "a", "tail" })
+                local winid = vim.api.nvim_get_current_win()
+                vim.api.nvim_win_set_buf(winid, bufnr)
+                local function show(diff, append)
+                    return DiffPreview.show_diff({
+                        file_path = test_path,
+                        diff = diff,
+                        state = state,
+                        append = append,
+                        tool_call_id = "t1",
+                        get_winid = function(target)
+                            vim.api.nvim_win_set_buf(winid, target)
+                            return winid
+                        end,
+                    })
+                end
+
+                show({ old = { "a" }, new = { "b" } }, false)
+                local shown = show({
+                    old = { "missing" },
+                    new = { "c" },
+                }, true)
+
+                assert.is_false(shown)
+                assert.equal(bufnr, state.preview_bufnr)
+                assert.spy(notify_spy).was.called(1)
+                local message = tostring(notify_spy.calls[1][1])
+                assert.is_true(message:find("partial", 1, true) ~= nil)
+            end
+        )
+
+        it(
             "schedules navigation once when appending same-file diffs",
             function()
                 local state = {}
@@ -1960,6 +2003,37 @@ describe("diff_preview owner isolation", function()
         assert.is_nil(state.preview_bufnr)
         assert.equal(-1, vim.fn.bufnr(FileSystem.to_absolute_path(path)))
     end)
+
+    it(
+        "keeps a successor suggestion after an earlier call cleans up",
+        function()
+            local path = vim.fn.tempname() .. ".lua"
+            --- @type agentic.ui.DiffState
+            local state = {}
+            show_new(path, state, "old", nil, "tc-old")
+            local bufnr = state.preview_bufnr
+            assert.is_not_nil(bufnr)
+            ---@cast bufnr integer
+            show_new(path, state, "new", nil, "tc-new")
+            assert.equal(bufnr, state.preview_bufnr)
+
+            DiffPreview.cleanup_suggestion_buffer(path, state, "tc-old")
+            assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
+            assert.equal(bufnr, state.preview_bufnr)
+            assert.same(
+                { "new" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            )
+
+            DiffPreview.discard_suggestion_buffer(path, state, "tc-old")
+            assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
+            assert.equal(bufnr, state.preview_bufnr)
+
+            DiffPreview.cleanup_suggestion_buffer(path, state, "tc-new")
+            assert.is_false(vim.api.nvim_buf_is_valid(bufnr))
+            assert.is_nil(state.preview_bufnr)
+        end
+    )
 
     it(
         "nil-state clear leaves a state-owned inline preview unchanged",

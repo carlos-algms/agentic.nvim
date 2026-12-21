@@ -1232,6 +1232,7 @@ describe("agentic.SessionManager", function()
                 session.diff_coordinator.diff_state,
                 cleanup_suggestion_buffer_stub.calls[1][2]
             )
+            assert.equal("tc-1", cleanup_suggestion_buffer_stub.calls[1][3])
         end)
 
         it(
@@ -1278,6 +1279,7 @@ describe("agentic.SessionManager", function()
                 "/tmp/failed.lua",
                 discard_suggestion_buffer_stub.calls[1][1]
             )
+            assert.equal("tc-1", discard_suggestion_buffer_stub.calls[1][3])
             assert.spy(cleanup_suggestion_buffer_stub).was.called(0)
         end)
 
@@ -1339,33 +1341,25 @@ describe("agentic.SessionManager", function()
         end)
 
         it(
-            "keeps rendered diffs frozen for a duplicate permission update",
+            "ignores duplicate permission updates for a pending tool call",
             function()
-                local session = make_session({
-                    ["tc-1"] = {
-                        kind = "edit",
-                        status = "in_progress",
-                        file_path = "/tmp/a.lua",
-                        diffs = {
-                            {
-                                path = "/tmp/a.lua",
-                                old = { "a" },
-                                new = { "b" },
-                            },
-                        },
-                    },
-                })
+                local tracker = {
+                    kind = "edit",
+                    status = "in_progress",
+                    file_path = "/tmp/a.lua",
+                }
+                local session = make_session({ ["tc-1"] = tracker })
                 session.permission_manager.pending = {
                     ["tc-1"] = {},
                 }
-                --- @type { refresh_diff_scope?: boolean }
-                local captured_opts = {}
-                session.message_writer.update_tool_call_block = function(
-                    _self,
-                    _update,
-                    opts
-                )
-                    captured_opts = opts or {}
+                local update_calls = 0
+                session.message_writer.update_tool_call_block = function()
+                    update_calls = update_calls + 1
+                    tracker.latest_paths = { "/tmp/cancelled.lua" }
+                end
+                local history_calls = 0
+                session.chat_history.update_tool_call = function()
+                    history_calls = history_calls + 1
                 end
 
                 SessionManager._on_tool_call_update(session, {
@@ -1373,16 +1367,69 @@ describe("agentic.SessionManager", function()
                     status = "in_progress",
                     diffs = {
                         {
-                            path = "/tmp/a.lua",
+                            path = "/tmp/cancelled.lua",
                             old = { "a" },
                             new = { "c" },
                         },
                     },
+                    file_paths = { "/tmp/cancelled.lua" },
                 }, false, true)
 
-                assert.is_false(captured_opts.refresh_diff_scope)
+                assert.equal(0, update_calls)
+                assert.equal(0, history_calls)
+                assert.is_nil(tracker.latest_paths)
+                assert.is_nil(tracker.diffs)
+
+                SessionManager._on_tool_call_update(session, {
+                    tool_call_id = "tc-1",
+                    status = "in_progress",
+                }, false)
+
+                assert.equal(1, update_calls)
+                assert.equal(1, history_calls)
             end
         )
+
+        it("does not send cancelled duplicate paths to on_file_edit", function()
+            local hook_spy = spy.new(function() end)
+            Config.hooks = Config.hooks or {}
+            Config.hooks.on_file_edit = function(data)
+                hook_spy(data)
+            end
+            local tracker = {
+                tool_call_id = "tc-1",
+                kind = "edit",
+                status = "in_progress",
+                file_path = "/tmp/original.lua",
+                latest_paths = { "/tmp/original.lua" },
+            }
+            local session = make_session({ ["tc-1"] = tracker })
+            session.permission_manager.pending = {
+                ["tc-1"] = {},
+            }
+            session.message_writer.update_tool_call_block = function(
+                _self,
+                update
+            )
+                if update.file_paths then
+                    tracker.latest_paths = update.file_paths
+                end
+            end
+
+            SessionManager._on_tool_call_update(session, {
+                tool_call_id = "tc-1",
+                status = "in_progress",
+                file_path = "/tmp/cancelled.lua",
+                file_paths = { "/tmp/cancelled-extra.lua" },
+            }, false, true)
+            SessionManager._on_tool_call_update(session, {
+                tool_call_id = "tc-1",
+                status = "completed",
+            })
+
+            assert.spy(hook_spy).was.called(1)
+            assert.equal("/tmp/original.lua", hook_spy.calls[1][1].filepath)
+        end)
 
         it(
             "marks first permission updates for rendered scope refresh",
@@ -2713,7 +2760,9 @@ describe("agentic.SessionManager", function()
                 tool_call_id = "tc-1",
                 status = "completed",
             })
-            vim.api.nvim_buf_delete(buffer, { force = true })
+            vim.api.nvim_buf_delete(buffer, { force = true, unload = true })
+            assert.is_true(vim.api.nvim_buf_is_valid(buffer))
+            assert.is_false(vim.api.nvim_buf_is_loaded(buffer))
             for _, fn in ipairs(queued) do
                 fn()
             end
