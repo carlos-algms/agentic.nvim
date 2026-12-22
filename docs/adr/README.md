@@ -9,14 +9,16 @@ findings that ruled them out.
 
 ## When to read
 
-- A rule in an `AGENTS.md` is unclear, contested, or looks arbitrary.
+- A rule in an `AGENTS.md`, skill, or reference is unclear, contested, or looks
+  arbitrary.
 - You are about to propose rewriting a subsystem an ADR covers.
 - A reviewer asks "why didn't we do X?".
 
 ## When NOT to read
 
-- You just need to follow the current rules. `AGENTS.md` files are the source of
-  truth for current direction.
+- You just need to follow the current rules. Root `AGENTS.md` routes every file
+  and action through its loading table to `AGENTS.md` files, skills, and
+  references; those routed docs are the source of truth for current direction.
 - You are exploring the codebase. Read the code first.
 
 ## How to use

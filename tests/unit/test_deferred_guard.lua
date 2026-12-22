@@ -32,11 +32,11 @@ describe("tests.helpers.deferred_guard", function()
             assert.is_false(ok)
             assert.truthy(tostring(err):find("deferred callback", 1, true))
         end)
+    end)
 
-        it("allows a check in the test body", function()
-            local ok = pcall(DeferredGuard.check)
-            assert.is_true(ok)
-        end)
+    it("allows a check in the test body", function()
+        local ok = pcall(DeferredGuard.check)
+        assert.is_true(ok)
     end)
 
     describe(

@@ -303,137 +303,146 @@ describe("agentic.SessionRegistry", function()
         end
     )
 
-    describe("create", function()
-        it("assigns incrementing session keys", function()
-            local first = SessionRegistry.create()
-            local second = SessionRegistry.create()
+    describe(
+        "creating sessions assigns keys and preserves provider state",
+        function()
+            it("assigns incrementing session keys", function()
+                local first = SessionRegistry.create()
+                local second = SessionRegistry.create()
 
-            assert.equal(1, first.session_key)
-            assert.equal(2, second.session_key)
-            assert.equal(first, SessionRegistry.sessions[1])
-            assert.equal(second, SessionRegistry.sessions[2])
-        end)
+                assert.equal(1, first.session_key)
+                assert.equal(2, second.session_key)
+                assert.equal(first, SessionRegistry.sessions[1])
+                assert.equal(second, SessionRegistry.sessions[2])
+            end)
 
-        it("is additive: both sessions remain listed", function()
-            SessionRegistry.create()
-            SessionRegistry.create()
+            it("is additive: both sessions remain listed", function()
+                SessionRegistry.create()
+                SessionRegistry.create()
 
-            local sessions = SessionRegistry.list()
+                local sessions = SessionRegistry.list()
 
-            assert.equal(2, #sessions)
-            assert.same({ 1, 2 }, {
-                sessions[1].session_key,
-                sessions[2].session_key,
-            })
-        end)
+                assert.equal(2, #sessions)
+                assert.same({ 1, 2 }, {
+                    sessions[1].session_key,
+                    sessions[2].session_key,
+                })
+            end)
 
-        it(
-            "returns nil and stores nothing when provider not configured",
-            function()
-                agent_instance_mock.get_instance = function()
-                    return nil
+            it(
+                "returns nil and stores nothing when provider not configured",
+                function()
+                    agent_instance_mock.get_instance = function()
+                        return nil
+                    end
+
+                    assert.is_nil(SessionRegistry.create())
+                    assert.equal(0, #SessionRegistry.list())
                 end
+            )
 
-                assert.is_nil(SessionRegistry.create())
-                assert.equal(0, #SessionRegistry.list())
-            end
-        )
+            it(
+                "returns nil and stores nothing when SessionManager:new returns nil",
+                function()
+                    session_manager_mock.new = function()
+                        return nil
+                    end
 
-        it(
-            "returns nil and stores nothing when SessionManager:new returns nil",
-            function()
-                session_manager_mock.new = function()
-                    return nil
+                    assert.is_nil(SessionRegistry.create())
+                    assert.equal(0, #SessionRegistry.list())
                 end
+            )
 
-                assert.is_nil(SessionRegistry.create())
-                assert.equal(0, #SessionRegistry.list())
-            end
-        )
+            it(
+                "passes the requested provider without changing the global",
+                function()
+                    local provider_during_new
 
-        it(
-            "passes the requested provider without changing the global",
-            function()
+                    session_manager_mock.new = function(
+                        _self,
+                        _agent,
+                        provider_name
+                    )
+                        provider_during_new = provider_name
+                        return create_mock_session()
+                    end
+
+                    SessionRegistry.create("gemini-acp")
+
+                    assert.equal("gemini-acp", provider_during_new)
+                    assert.equal("claude-acp", config_mock.provider)
+                end
+            )
+
+            it(
+                "resolves the requested provider through AgentInstance",
+                function()
+                    local resolved_provider
+                    agent_instance_mock.get_instance = function(provider_name)
+                        resolved_provider = provider_name
+                        return nil
+                    end
+
+                    local session = SessionRegistry.create("gemini-acp")
+
+                    assert.is_nil(session)
+                    assert.equal("gemini-acp", resolved_provider)
+                    assert.equal("claude-acp", config_mock.provider)
+                    assert.equal(0, #SessionRegistry.list())
+                end
+            )
+
+            it("leaves the global provider alone with no argument", function()
                 local provider_during_new
 
-                session_manager_mock.new = function(
-                    _self,
-                    _agent,
-                    provider_name
-                )
-                    provider_during_new = provider_name
+                session_manager_mock.new = function()
+                    provider_during_new = config_mock.provider
                     return create_mock_session()
                 end
 
-                SessionRegistry.create("gemini-acp")
+                SessionRegistry.create()
 
-                assert.equal("gemini-acp", provider_during_new)
+                assert.equal("claude-acp", provider_during_new)
                 assert.equal("claude-acp", config_mock.provider)
-            end
-        )
+            end)
 
-        it("resolves the requested provider through AgentInstance", function()
-            local resolved_provider
-            agent_instance_mock.get_instance = function(provider_name)
-                resolved_provider = provider_name
-                return nil
-            end
+            -- `AgentInstance.get_instance` raises for an unconfigured provider; an
+            -- unprotected borrow would abandon the global on the requested provider.
+            it("restores the global provider when new raises", function()
+                session_manager_mock.new = function()
+                    error("no provider configuration")
+                end
 
-            local session = SessionRegistry.create("gemini-acp")
+                assert.is_nil(SessionRegistry.create("gemini-acp"))
+                assert.equal("claude-acp", config_mock.provider)
+            end)
 
-            assert.is_nil(session)
-            assert.equal("gemini-acp", resolved_provider)
-            assert.equal("claude-acp", config_mock.provider)
-            assert.equal(0, #SessionRegistry.list())
-        end)
+            it(
+                "assigns the key only after SessionManager:new returns",
+                function()
+                    local previous = create_mock_session()
+                    SessionRegistry.sessions[99] = previous
+                    SessionRegistry._most_recent = previous
 
-        it("leaves the global provider alone with no argument", function()
-            local provider_during_new
+                    local key_during_new = "unset"
+                    local most_recent_during_new = nil
 
-            session_manager_mock.new = function()
-                provider_during_new = config_mock.provider
-                return create_mock_session()
-            end
+                    session_manager_mock.new = function()
+                        local created = create_mock_session()
+                        key_during_new = created.session_key
+                        most_recent_during_new = SessionRegistry._most_recent
+                        return created
+                    end
 
-            SessionRegistry.create()
+                    local session = SessionRegistry.create()
 
-            assert.equal("claude-acp", provider_during_new)
-            assert.equal("claude-acp", config_mock.provider)
-        end)
-
-        -- `AgentInstance.get_instance` raises for an unconfigured provider; an
-        -- unprotected borrow would abandon the global on the requested provider.
-        it("restores the global provider when new raises", function()
-            session_manager_mock.new = function()
-                error("no provider configuration")
-            end
-
-            assert.is_nil(SessionRegistry.create("gemini-acp"))
-            assert.equal("claude-acp", config_mock.provider)
-        end)
-
-        it("assigns the key only after SessionManager:new returns", function()
-            local previous = create_mock_session()
-            SessionRegistry.sessions[99] = previous
-            SessionRegistry._most_recent = previous
-
-            local key_during_new = "unset"
-            local most_recent_during_new = nil
-
-            session_manager_mock.new = function()
-                local created = create_mock_session()
-                key_during_new = created.session_key
-                most_recent_during_new = SessionRegistry._most_recent
-                return created
-            end
-
-            local session = SessionRegistry.create()
-
-            assert.is_nil(key_during_new)
-            assert.equal(previous, most_recent_during_new)
-            assert.equal(1, session.session_key)
-        end)
-    end)
+                    assert.is_nil(key_during_new)
+                    assert.equal(previous, most_recent_during_new)
+                    assert.equal(1, session.session_key)
+                end
+            )
+        end
+    )
 
     describe("resolve_or_create", function()
         it(
@@ -651,66 +660,167 @@ describe("agentic.SessionRegistry", function()
         end)
     end)
 
-    describe("create_with_current_session_guard", function()
-        before_each(function()
-            ui_select_stub = spy.stub(vim.ui, "select")
-        end)
+    describe(
+        "new session prompts keep or destroy the current session",
+        function()
+            before_each(function()
+                ui_select_stub = spy.stub(vim.ui, "select")
+            end)
 
-        --- @return TestStub stub
-        local function get_select_stub()
-            return ui_select_stub --[[@as TestStub]]
-        end
+            --- @return TestStub stub
+            local function get_select_stub()
+                return ui_select_stub --[[@as TestStub]]
+            end
 
-        it("creates directly when no current session exists", function()
-            local select_stub = get_select_stub()
+            it("creates directly when no current session exists", function()
+                local select_stub = get_select_stub()
 
-            SessionRegistry.create_with_current_session_guard(function() end)
+                SessionRegistry.create_with_current_session_guard(
+                    function() end
+                )
 
-            assert.spy(select_stub).was.called(0)
-            assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
-        end)
+                assert.spy(select_stub).was.called(0)
+                assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
+            end)
 
-        it("offers to keep or destroy the current session", function()
-            local current = SessionRegistry.resolve_or_create()
-            local select_stub = get_select_stub()
-
-            SessionRegistry.create_with_current_session_guard(function() end)
-
-            assert.spy(select_stub).was.called(1)
-            assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
-
-            local items = select_stub.calls[1][1]
-            assert.same({
-                "Keep current session in the background",
-                "Destroy current session",
-            }, items)
-
-            local on_choice = select_stub.calls[1][3]
-            on_choice(nil)
-
-            assert.equal(current, SessionRegistry.current())
-            assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
-        end)
-
-        it("keeps the current session when creating another", function()
-            local current = SessionRegistry.resolve_or_create()
-            local select_stub = get_select_stub()
-
-            SessionRegistry.create_with_current_session_guard(function() end)
-
-            assert.spy(select_stub).was.called(1)
-            local items = select_stub.calls[1][1]
-            local on_choice = select_stub.calls[1][3]
-            on_choice(items[1])
-
-            assert.equal(current, SessionRegistry.sessions[current.session_key])
-            assert.equal(2, vim.tbl_count(SessionRegistry.sessions))
-        end)
-
-        it(
-            "destroys the current session only after the target is ready",
-            function()
+            it("offers to keep or destroy the current session", function()
                 local current = SessionRegistry.resolve_or_create()
+                local select_stub = get_select_stub()
+
+                SessionRegistry.create_with_current_session_guard(
+                    function() end
+                )
+
+                assert.spy(select_stub).was.called(1)
+                assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
+
+                local items = select_stub.calls[1][1]
+                assert.same({
+                    "Keep current session in the background",
+                    "Destroy current session",
+                }, items)
+
+                local on_choice = select_stub.calls[1][3]
+                on_choice(nil)
+
+                assert.equal(current, SessionRegistry.current())
+                assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
+            end)
+
+            it("keeps the current session when creating another", function()
+                local current = SessionRegistry.resolve_or_create()
+                local select_stub = get_select_stub()
+
+                SessionRegistry.create_with_current_session_guard(
+                    function() end
+                )
+
+                assert.spy(select_stub).was.called(1)
+                local items = select_stub.calls[1][1]
+                local on_choice = select_stub.calls[1][3]
+                on_choice(items[1])
+
+                assert.equal(
+                    current,
+                    SessionRegistry.sessions[current.session_key]
+                )
+                assert.equal(2, vim.tbl_count(SessionRegistry.sessions))
+            end)
+
+            it(
+                "destroys the current session only after the target is ready",
+                function()
+                    local current = SessionRegistry.resolve_or_create()
+                    local select_stub = get_select_stub()
+                    local target
+
+                    SessionRegistry.create_with_current_session_guard(
+                        function(session)
+                            target = session
+                        end
+                    )
+
+                    assert.spy(select_stub).was.called(1)
+                    local items = select_stub.calls[1][1]
+                    local on_choice = select_stub.calls[1][3]
+                    on_choice(items[2])
+
+                    assert.equal(
+                        current,
+                        SessionRegistry.get(current.session_key)
+                    )
+                    assert.equal(2, vim.tbl_count(SessionRegistry.sessions))
+
+                    for _, callback in ipairs(target._ready_callbacks) do
+                        callback(target)
+                    end
+
+                    assert.is_nil(SessionRegistry.get(current.session_key))
+                    assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
+                end
+            )
+
+            -- Committing before the prompt left the provider switched with no session
+            -- created, so the NEXT `new_session` silently used the wrong one.
+            it(
+                "does not commit the provider when the prompt is cancelled",
+                function()
+                    SessionRegistry.resolve_or_create()
+                    local select_stub = get_select_stub()
+
+                    SessionRegistry.create_with_current_session_guard(
+                        function() end,
+                        "gemini-acp"
+                    )
+
+                    local on_choice = select_stub.calls[1][3]
+                    on_choice(nil)
+
+                    assert.equal("claude-acp", config_mock.provider)
+                    assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
+                end
+            )
+
+            it(
+                "keeps the configured provider once creation proceeds",
+                function()
+                    SessionRegistry.resolve_or_create()
+                    local select_stub = get_select_stub()
+
+                    SessionRegistry.create_with_current_session_guard(
+                        function() end,
+                        "gemini-acp"
+                    )
+
+                    assert.equal("claude-acp", config_mock.provider)
+
+                    local items = select_stub.calls[1][1]
+                    local on_choice = select_stub.calls[1][3]
+                    on_choice(items[1])
+
+                    assert.equal("claude-acp", config_mock.provider)
+                    assert.equal(2, vim.tbl_count(SessionRegistry.sessions))
+                end
+            )
+
+            it(
+                "keeps the configured provider when there is nothing to guard",
+                function()
+                    SessionRegistry.create_with_current_session_guard(
+                        function() end,
+                        "gemini-acp"
+                    )
+
+                    assert.equal("claude-acp", config_mock.provider)
+                    assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
+                end
+            )
+
+            -- `current` is captured BEFORE the async `vim.ui.select`, so switching
+            -- sessions while the prompt is open leaves the closure holding a key the
+            -- user is no longer looking at. "Destroy current" destroys THAT one.
+            it("destroys the key captured before the prompt opened", function()
+                local captured = SessionRegistry.resolve_or_create()
                 local select_stub = get_select_stub()
                 local target
 
@@ -720,157 +830,79 @@ describe("agentic.SessionRegistry", function()
                     end
                 )
 
-                assert.spy(select_stub).was.called(1)
-                local items = select_stub.calls[1][1]
-                local on_choice = select_stub.calls[1][3]
-                on_choice(items[2])
-
-                assert.equal(current, SessionRegistry.get(current.session_key))
-                assert.equal(2, vim.tbl_count(SessionRegistry.sessions))
-
-                for _, callback in ipairs(target._ready_callbacks) do
-                    callback(target)
-                end
-
-                assert.is_nil(SessionRegistry.get(current.session_key))
-                assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
-            end
-        )
-
-        -- Committing before the prompt left the provider switched with no session
-        -- created, so the NEXT `new_session` silently used the wrong one.
-        it(
-            "does not commit the provider when the prompt is cancelled",
-            function()
-                SessionRegistry.resolve_or_create()
-                local select_stub = get_select_stub()
-
-                SessionRegistry.create_with_current_session_guard(
-                    function() end,
-                    "gemini-acp"
-                )
-
-                local on_choice = select_stub.calls[1][3]
-                on_choice(nil)
-
-                assert.equal("claude-acp", config_mock.provider)
-                assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
-            end
-        )
-
-        it("keeps the configured provider once creation proceeds", function()
-            SessionRegistry.resolve_or_create()
-            local select_stub = get_select_stub()
-
-            SessionRegistry.create_with_current_session_guard(
-                function() end,
-                "gemini-acp"
-            )
-
-            assert.equal("claude-acp", config_mock.provider)
-
-            local items = select_stub.calls[1][1]
-            local on_choice = select_stub.calls[1][3]
-            on_choice(items[1])
-
-            assert.equal("claude-acp", config_mock.provider)
-            assert.equal(2, vim.tbl_count(SessionRegistry.sessions))
-        end)
-
-        it(
-            "keeps the configured provider when there is nothing to guard",
-            function()
-                SessionRegistry.create_with_current_session_guard(
-                    function() end,
-                    "gemini-acp"
-                )
-
-                assert.equal("claude-acp", config_mock.provider)
-                assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
-            end
-        )
-
-        -- `current` is captured BEFORE the async `vim.ui.select`, so switching
-        -- sessions while the prompt is open leaves the closure holding a key the
-        -- user is no longer looking at. "Destroy current" destroys THAT one.
-        it("destroys the key captured before the prompt opened", function()
-            local captured = SessionRegistry.resolve_or_create()
-            local select_stub = get_select_stub()
-            local target
-
-            SessionRegistry.create_with_current_session_guard(function(session)
-                target = session
-            end)
-
-            local switched_to = SessionRegistry.create()
-            SessionRegistry.set_most_recent(switched_to.session_key)
-            assert.equal(switched_to, SessionRegistry.current())
-
-            local items = select_stub.calls[1][1]
-            local on_choice = select_stub.calls[1][3]
-            on_choice(items[2])
-
-            assert.equal(captured, SessionRegistry.get(captured.session_key))
-            for _, callback in ipairs(target._ready_callbacks) do
-                callback(target)
-            end
-
-            assert.is_nil(SessionRegistry.sessions[captured.session_key])
-            assert.equal(
-                switched_to,
-                SessionRegistry.sessions[switched_to.session_key]
-            )
-        end)
-
-        it(
-            "keeps the current session when replacement creation fails",
-            function()
-                local current = SessionRegistry.resolve_or_create()
-                create_session_stub = spy.stub(SessionRegistry, "create")
-                create_session_stub:returns(nil)
-                local select_stub = get_select_stub()
-
-                SessionRegistry.create_with_current_session_guard(
-                    function() end
-                )
+                local switched_to = SessionRegistry.create()
+                SessionRegistry.set_most_recent(switched_to.session_key)
+                assert.equal(switched_to, SessionRegistry.current())
 
                 local items = select_stub.calls[1][1]
                 local on_choice = select_stub.calls[1][3]
                 on_choice(items[2])
 
                 assert.equal(
-                    current,
-                    SessionRegistry.sessions[current.session_key]
+                    captured,
+                    SessionRegistry.get(captured.session_key)
                 )
-                assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
-            end
-        )
+                for _, callback in ipairs(target._ready_callbacks) do
+                    callback(target)
+                end
 
-        it(
-            "does not commit the requested provider when creation fails",
-            function()
-                SessionRegistry.resolve_or_create()
-                create_session_stub = spy.stub(SessionRegistry, "create")
-                create_session_stub:returns(nil)
-                local select_stub = get_select_stub()
-
-                SessionRegistry.create_with_current_session_guard(
-                    function() end,
-                    "gemini-acp"
+                assert.is_nil(SessionRegistry.sessions[captured.session_key])
+                assert.equal(
+                    switched_to,
+                    SessionRegistry.sessions[switched_to.session_key]
                 )
+            end)
 
-                local items = select_stub.calls[1][1]
-                local on_choice = select_stub.calls[1][3]
-                on_choice(items[1])
+            it(
+                "keeps the current session when replacement creation fails",
+                function()
+                    local current = SessionRegistry.resolve_or_create()
+                    create_session_stub = spy.stub(SessionRegistry, "create")
+                    create_session_stub:returns(nil)
+                    local select_stub = get_select_stub()
 
-                assert
-                    .spy(create_session_stub).was
-                    .called_with("gemini-acp", { kind = "new" })
-                assert.equal("claude-acp", config_mock.provider)
-                assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
-            end
-        )
-    end)
+                    SessionRegistry.create_with_current_session_guard(
+                        function() end
+                    )
+
+                    local items = select_stub.calls[1][1]
+                    local on_choice = select_stub.calls[1][3]
+                    on_choice(items[2])
+
+                    assert.equal(
+                        current,
+                        SessionRegistry.sessions[current.session_key]
+                    )
+                    assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
+                end
+            )
+
+            it(
+                "does not commit the requested provider when creation fails",
+                function()
+                    SessionRegistry.resolve_or_create()
+                    create_session_stub = spy.stub(SessionRegistry, "create")
+                    create_session_stub:returns(nil)
+                    local select_stub = get_select_stub()
+
+                    SessionRegistry.create_with_current_session_guard(
+                        function() end,
+                        "gemini-acp"
+                    )
+
+                    local items = select_stub.calls[1][1]
+                    local on_choice = select_stub.calls[1][3]
+                    on_choice(items[1])
+
+                    assert
+                        .spy(create_session_stub).was
+                        .called_with("gemini-acp", { kind = "new" })
+                    assert.equal("claude-acp", config_mock.provider)
+                    assert.equal(1, vim.tbl_count(SessionRegistry.sessions))
+                end
+            )
+        end
+    )
 
     describe("destroy", function()
         it("removes the key and destroys the session once", function()
@@ -1410,46 +1442,49 @@ describe("agentic.SessionRegistry", function()
             assert.is_nil(result)
         end)
 
-        describe("hide_unhealthy_providers", function()
-            before_each(function()
-                acp_health_mock.get_default_provider_names = function()
-                    return { "claude-acp", "gemini-acp" }
-                end
-                acp_health_mock.is_command_available = function(cmd)
-                    return cmd == "claude-code-acp"
-                end
-            end)
+        describe(
+            "provider selection hides unhealthy providers only when configured",
+            function()
+                before_each(function()
+                    acp_health_mock.get_default_provider_names = function()
+                        return { "claude-acp", "gemini-acp" }
+                    end
+                    acp_health_mock.is_command_available = function(cmd)
+                        return cmd == "claude-code-acp"
+                    end
+                end)
 
-            it(
-                "excludes not-installed providers when hide_unhealthy_providers is true",
-                function()
-                    config_mock.provider_switcher =
-                        { hide_unhealthy_providers = true }
+                it(
+                    "excludes not-installed providers when hide_unhealthy_providers is true",
+                    function()
+                        config_mock.provider_switcher =
+                            { hide_unhealthy_providers = true }
 
-                    SessionRegistry.select_provider(function() end)
+                        SessionRegistry.select_provider(function() end)
 
-                    assert.equal(1, #captured_items)
-                    assert.equal("claude-acp", captured_items[1].name)
-                    assert.is_true(captured_items[1].installed)
-                end
-            )
+                        assert.equal(1, #captured_items)
+                        assert.equal("claude-acp", captured_items[1].name)
+                        assert.is_true(captured_items[1].installed)
+                    end
+                )
 
-            it(
-                "includes not-installed providers when hide_unhealthy_providers is false",
-                function()
-                    config_mock.provider_switcher =
-                        { hide_unhealthy_providers = false }
+                it(
+                    "includes not-installed providers when hide_unhealthy_providers is false",
+                    function()
+                        config_mock.provider_switcher =
+                            { hide_unhealthy_providers = false }
 
-                    SessionRegistry.select_provider(function() end)
+                        SessionRegistry.select_provider(function() end)
 
-                    assert.equal(2, #captured_items)
-                    assert.equal("claude-acp", captured_items[1].name)
-                    assert.is_true(captured_items[1].installed)
-                    assert.equal("gemini-acp", captured_items[2].name)
-                    assert.is_false(captured_items[2].installed)
-                end
-            )
-        end)
+                        assert.equal(2, #captured_items)
+                        assert.equal("claude-acp", captured_items[1].name)
+                        assert.is_true(captured_items[1].installed)
+                        assert.equal("gemini-acp", captured_items[2].name)
+                        assert.is_false(captured_items[2].installed)
+                    end
+                )
+            end
+        )
 
         it(
             "passes Snacks sort override for health and fuzzy ranking",

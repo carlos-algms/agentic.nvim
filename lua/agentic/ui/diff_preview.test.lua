@@ -46,7 +46,7 @@ describe("diff_preview", function()
         vim.api.nvim_buf_delete(outer_baseline_bufnr, { force = true })
     end)
 
-    describe("show_diff", function()
+    describe("renders inline and split previews", function()
         local read_stub
         local get_winid_spy
         local notify_spy
@@ -339,7 +339,7 @@ describe("diff_preview", function()
             end
         )
 
-        it("should not open a window when diff matching fails", function()
+        it("opens no preview window when diff matching fails", function()
             DiffPreview.show_diff({
                 file_path = "/tmp/test_diff_preview_nomatch.lua",
                 diff = {
@@ -698,55 +698,66 @@ describe("diff_preview", function()
             end
         )
 
-        describe("handles missing new-file content or state safely", function()
-            it(
-                "silently skips diff when both old and new are empty (new file Write tool)",
-                function()
-                    -- new file: does not exist
-                    read_stub:invokes(function()
-                        return nil
-                    end)
+        describe(
+            "skips empty new-file previews and keeps missing-state previews inline",
+            function()
+                it(
+                    "silently skips diff when both old and new are empty (new file Write tool)",
+                    function()
+                        -- new file: does not exist
+                        read_stub:invokes(function()
+                            return nil
+                        end)
 
-                    DiffPreview.show_diff({
-                        file_path = "/tmp/test_new_file.md",
-                        diff = {
-                            old = {},
-                            new = { "" },
-                        },
-                        get_winid = get_winid_spy --[[@as function]],
-                    })
+                        DiffPreview.show_diff({
+                            file_path = "/tmp/test_new_file.md",
+                            diff = {
+                                old = {},
+                                new = { "" },
+                            },
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
 
-                    assert.spy(get_winid_spy).was.called(0)
-                    -- silently: no warning
-                    assert.spy(notify_spy).was.called(0)
-                end
-            )
-
-            it("skips split layout for the reserved nil-state owner", function()
-                Config.diff_preview.layout = "split"
-                local split_stub =
-                    spy_module.stub(DiffSplitView, "show_split_diff")
-                local path = "/tmp/test_nil_state_split.lua"
-
-                DiffPreview.show_diff({
-                    file_path = path,
-                    diff = { old = {}, new = { "return true" } },
-                    get_winid = get_winid_spy --[[@as function]],
-                })
-
-                local split_calls = split_stub.call_count
-                local bufnr = vim.fn.bufnr(path)
-                local found_navigation = false
-                for _, keymap in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
-                    if keymap.lhs == Config.keymaps.diff_preview.next_hunk then
-                        found_navigation = true
+                        assert.spy(get_winid_spy).was.called(0)
+                        -- silently: no warning
+                        assert.spy(notify_spy).was.called(0)
                     end
-                end
-                split_stub:revert()
-                assert.equal(0, split_calls)
-                assert.is_true(found_navigation)
-            end)
-        end)
+                )
+
+                it(
+                    "skips split layout for the reserved nil-state owner",
+                    function()
+                        Config.diff_preview.layout = "split"
+                        local split_stub =
+                            spy_module.stub(DiffSplitView, "show_split_diff")
+                        local path = "/tmp/test_nil_state_split.lua"
+
+                        DiffPreview.show_diff({
+                            file_path = path,
+                            diff = { old = {}, new = { "return true" } },
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        local split_calls = split_stub.call_count
+                        local bufnr = vim.fn.bufnr(path)
+                        local found_navigation = false
+                        for _, keymap in
+                            ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n"))
+                        do
+                            if
+                                keymap.lhs
+                                == Config.keymaps.diff_preview.next_hunk
+                            then
+                                found_navigation = true
+                            end
+                        end
+                        split_stub:revert()
+                        assert.equal(0, split_calls)
+                        assert.is_true(found_navigation)
+                    end
+                )
+            end
+        )
 
         describe("composes appended diffs on existing-file previews", function()
             it(
@@ -1214,7 +1225,7 @@ describe("diff_preview", function()
         end)
     end)
 
-    describe("clear_diff", function()
+    describe("clears previews and suggestion buffers", function()
         --- @type integer[]
         local created_wins
         --- @type integer[]

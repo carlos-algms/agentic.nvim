@@ -30,5 +30,6 @@ Official docs:
 
 Partial file acceptance is out of scope for this plugin. It is a design decision
 and an ACP limitation: ACP is asynchronous and transactional (all-or-nothing
-tool calls). Other editors, such as Zed, accept all edits automatically and keep
-track of them so users can undo changes.
+tool calls). Other editors handle edits outside ACP; Zed, for example, is an
+open-source Rust editor (https://github.com/zed-industries/zed) that tracks agent
+edits for review and undo.

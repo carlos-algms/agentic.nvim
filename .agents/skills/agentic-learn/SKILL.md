@@ -10,7 +10,9 @@ description: >
 # Learn from rule gaps
 
 Write durable rules next to the code they govern. A rule kept in memory is lost
-to the next task.
+to the next task. A rule gap is a rule that was missing, wrong, or that you
+broke and had to fix. A rule the code contradicts is wrong: fix the rule, do not
+follow it.
 
 ## Triggers
 
@@ -31,8 +33,11 @@ Queue of gaps not fixed yet. It lives at the repo root, untracked and NOT
 gitignored, so `git status` shows it until empty. Never stage or commit it; CI
 fails a PR that contains it.
 
-Only the agent that receives sub-agent reports appends to it. Sub-agents never
-write it. One entry per gap:
+The agent that owns the commit or area fixes the rule in the same change.
+A sub-agent or read-only agent never edits the rule or writes `rules-report.md`;
+it ends its final report with a `Rule gaps` list: file, rule, what happened. The
+receiving agent appends that list to `rules-report.md` and processes it. One
+entry per gap:
 
 ```markdown
 - 2026-10-04 | lua/agentic/ui/chat_widget.lua | rule: skill agentic-ui-widget-lifecycle |

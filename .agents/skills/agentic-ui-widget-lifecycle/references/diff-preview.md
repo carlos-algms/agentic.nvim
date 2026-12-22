@@ -19,7 +19,7 @@ behavior.
 
 - Track the path each tool call displayed and clear it even after rendered diffs
   are emptied. Clear and terminal cleanup use only that recorded path, never a
-  tracker fallback.
+  fallback to the Tool Call Block's provider paths.
 - Completion cleans and failure discards only a suggestion whose path that call
   displayed and that still belongs to that tool call.
 - Clear checks ownership on the resource being cleared: a matching split clears

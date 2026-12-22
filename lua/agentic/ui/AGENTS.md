@@ -4,8 +4,9 @@ Rules for `lua/agentic/ui/`. Read the code before changing behavior.
 
 Ownership: `SessionManager`'s `@class` fields list what each session owns.
 `ChatWidget` owns its buffers, windows, `headers`, `size`, `current_position`,
-`_hidden_chat_winid`, and `session_state`; `WidgetLayout`, `BufferGuard`, and
-`WindowDecoration` are modules that `ChatWidget` calls, not objects it holds.
+and `_hidden_chat_winid`; `session_state` is assigned by `SessionManager`.
+`WidgetLayout`, `BufferGuard`, and `WindowDecoration` are modules that
+`ChatWidget` calls, not objects it holds.
 
 Window lifecycle, layout, fold, decoration, config-options, and diff-preview
 traps: skill `agentic-ui-widget-lifecycle`.

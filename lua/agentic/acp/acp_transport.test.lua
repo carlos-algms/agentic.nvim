@@ -101,7 +101,7 @@ describe("spawns a detached process group so stop kills descendants", function()
     )
 end)
 
-describe("ACPTransport reconnect-in-place", function()
+describe("reusing a transport after stop yields a fresh live child", function()
     local child
 
     before_each(function()

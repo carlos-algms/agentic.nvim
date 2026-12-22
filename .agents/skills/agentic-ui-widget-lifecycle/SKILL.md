@@ -1,11 +1,12 @@
 ---
 name: agentic-ui-widget-lifecycle
 description: >
-  Rules for ChatWidget window lifecycle. Use before editing ChatWidget
-  show/hide/destroy, WidgetLayout, WidgetRegistry, WindowDecoration,
+  Rules for ChatWidget window lifecycle. Use before editing or debugging
+  ChatWidget show/hide/destroy, WidgetLayout, WidgetRegistry, WindowDecoration,
   BufferGuard, SessionRegistry.show_session, the hidden chat float, fallback
   windows, Fold.setup_window, ConfigOptionsModal, DiffCoordinator, DiffSplitView,
-  DiffPreview, or any programmatic window close.
+  DiffPreview, or any programmatic window close; wrong closes lose tabpages or
+  folds.
 ---
 
 # ChatWidget lifecycle
@@ -33,6 +34,9 @@ stateDiagram-v2
 
     destroy --> [*]: WidgetLayout.close(win_nrs)<br/>then buffers deleted<br/>(close skips handles whose tabpage is gone)
 ```
+
+Each state transition needs a test; a transition without one is a gap: add the
+test or delete the transition.
 
 ## Rules
 
@@ -67,8 +71,8 @@ stateDiagram-v2
     widgets in the current tabpage and hides the target at its previous
     placement. Destroying a widget in another tabpage reaches `WidgetLayout.close`
     there; without the fallback the tabpage disappears under the user. Reachable
-    from `Agentic.destroy_session` and restore's explicit `Destroy current
-session` choice.
+    from `Agentic.destroy_session` and restore's explicit
+    `Destroy current session` choice.
   - **Run the fallback before `WidgetRegistry.unregister`.** `has_non_agentic_window`
     excludes windows showing a registered widget buffer; after unregistering,
     the widget's own chat window looks like a valid fallback and gets handed

@@ -4,20 +4,23 @@ Read this before writing or changing any test, in any folder. Most tests live
 next to their module as `lua/**/<module>.test.lua`; integration tests live in
 `tests/integration/`.
 
-Procedure: skill `agentic-testing`. Detail: references `normal-tests.md`,
-`async-tests.md`, and `child-nvim.md` under skill `agentic-testing`.
+Procedure: skill `agentic-testing`. Detail: references `assert-spy.md`,
+`normal-tests.md`, `async-tests.md`, and `child-nvim.md` under skill
+`agentic-testing`.
 
 ## Framework
 
 Tests run on mini.test with Busted emulation (`describe`, `it`, `before_each`,
 `after_each`). Do not use luassert or Busted APIs from memory. Read the helper
 source before calling it: `tests/helpers/assert.lua`, `tests/helpers/spy.lua`,
-`tests/helpers/child.lua`. The signature contract lives in skill
-`agentic-testing`; do not duplicate helper internals in docs.
+`tests/helpers/child.lua`. The helper contract lives in skill `agentic-testing`,
+reference `references/assert-spy.md`; do not duplicate helper internals in docs.
 
-Group related tests under `describe()` blocks named after the invariant they
-protect. Rename or split a group you touch when its name no longer covers its
-tests. The test file is the source of truth; docs must not cite test names.
+Name new or edited `describe()` groups after the invariant or behavior they
+protect; name new or edited `it()` cases after the outcome and condition, not
+`should` or the method under test. Rename or split a group you touch when its
+name names a method or no longer covers its tests. The test file is the source
+of truth; docs must not cite test names.
 
 ## TDD is mandatory
 

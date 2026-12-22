@@ -214,134 +214,149 @@ describe("ACPClient", function()
         create_transport_stub:revert()
     end)
 
-    describe("create_session cwd", function()
-        local cases = {
-            { name = "uses the current CWD without callbacks" },
-            {
-                name = "prefers the per-call CWD",
-                per_call = "/per-call",
-                global = "/global",
-                expected = "/per-call",
-            },
-            {
-                name = "falls back from a nil per-call result",
-                has_per_call = true,
-                global = "/global",
-                expected = "/global",
-            },
-            {
-                name = "falls back from an empty per-call result",
-                per_call = "",
-                global = "/global",
-                expected = "/global",
-            },
-            {
-                name = "falls back from a non-string per-call result",
-                per_call = 42,
-                global = "/global",
-                expected = "/global",
-            },
-            {
-                name = "falls back from a relative per-call path",
-                per_call = "relative/path",
-                global = "/global",
-                expected = "/global",
-            },
-            {
-                name = "uses the global CWD without a per-call callback",
-                global = "/global",
-                expected = "/global",
-            },
-            { name = "falls back from a nil global result", has_global = true },
-            { name = "falls back from an empty global result", global = "" },
-            {
-                name = "falls back from a relative global path",
-                global = "relative/path",
-            },
-            {
-                name = "falls back from a per-call error",
-                per_call_error = true,
-                global = "/global",
-                expected = "/global",
-            },
-            { name = "falls back from a global error", global_error = true },
-        }
+    describe(
+        "session CWD prefers the per-call callback then the global one",
+        function()
+            local cases = {
+                { name = "uses the current CWD without callbacks" },
+                {
+                    name = "prefers the per-call CWD",
+                    per_call = "/per-call",
+                    global = "/global",
+                    expected = "/per-call",
+                },
+                {
+                    name = "falls back from a nil per-call result",
+                    has_per_call = true,
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "falls back from an empty per-call result",
+                    per_call = "",
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "falls back from a non-string per-call result",
+                    per_call = 42,
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "falls back from a relative per-call path",
+                    per_call = "relative/path",
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "uses the global CWD without a per-call callback",
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "falls back from a nil global result",
+                    has_global = true,
+                },
+                {
+                    name = "falls back from an empty global result",
+                    global = "",
+                },
+                {
+                    name = "falls back from a relative global path",
+                    global = "relative/path",
+                },
+                {
+                    name = "falls back from a per-call error",
+                    per_call_error = true,
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "falls back from a global error",
+                    global_error = true,
+                },
+            }
 
-        for _, case in ipairs(cases) do
-            it(case.name, function()
-                local client = create_ready_client()
-                local sent = capture_sent()
-                local current_cwd = vim.fn.getcwd()
-                local per_call_args = {}
-                local global_args = {}
-                local per_call_callback
-                local has_per_call = case.per_call ~= nil
-                    or case.has_per_call
-                    or case.per_call_error
-                local has_global = case.global ~= nil
-                    or case.has_global
-                    or case.global_error
+            for _, case in ipairs(cases) do
+                it(case.name, function()
+                    local client = create_ready_client()
+                    local sent = capture_sent()
+                    local current_cwd = vim.fn.getcwd()
+                    local per_call_args = {}
+                    local global_args = {}
+                    local per_call_callback
+                    local has_per_call = case.per_call ~= nil
+                        or case.has_per_call
+                        or case.per_call_error
+                    local has_global = case.global ~= nil
+                        or case.has_global
+                        or case.global_error
 
-                if has_per_call then
-                    per_call_callback = function(cwd)
-                        per_call_args[#per_call_args + 1] = cwd
-                        if case.per_call_error then
-                            error("per-call callback failed")
+                    if has_per_call then
+                        per_call_callback = function(cwd)
+                            per_call_args[#per_call_args + 1] = cwd
+                            if case.per_call_error then
+                                error("per-call callback failed")
+                            end
+                            return case.per_call
                         end
-                        return case.per_call
                     end
-                end
-                if has_global then
-                    Config.acp_configs.session_cwd = function(cwd)
-                        global_args[#global_args + 1] = cwd
-                        if case.global_error then
-                            error("global callback failed")
+                    if has_global then
+                        Config.acp_configs.session_cwd = function(cwd)
+                            global_args[#global_args + 1] = cwd
+                            if case.global_error then
+                                error("global callback failed")
+                            end
+                            return case.global
                         end
-                        return case.global
                     end
-                end
 
-                client:create_session(
-                    NOOP_HANDLERS,
-                    function() end,
-                    per_call_callback
-                )
+                    client:create_session(
+                        NOOP_HANDLERS,
+                        function() end,
+                        per_call_callback
+                    )
 
-                assert.equal(case.expected or current_cwd, sent[1].params.cwd)
-                assert.equal("session/new", sent[1].method)
-                assert.same(
-                    has_per_call and { current_cwd } or {},
-                    per_call_args
-                )
-                assert.same(
-                    has_global
-                            and case.expected ~= "/per-call"
-                            and { current_cwd }
-                        or {},
-                    global_args
-                )
-            end)
-        end
-
-        it(
-            "resolves a distinct CWD for each request on a shared client",
-            function()
-                local client = create_ready_client()
-                local sent = capture_sent()
-                local cwd = "/first"
-                Config.acp_configs.session_cwd = function()
-                    return cwd
-                end
-
-                client:create_session(NOOP_HANDLERS, function() end)
-                cwd = "/second"
-                client:create_session(NOOP_HANDLERS, function() end)
-
-                assert.equal("/first", sent[1].params.cwd)
-                assert.equal("/second", sent[2].params.cwd)
+                    assert.equal(
+                        case.expected or current_cwd,
+                        sent[1].params.cwd
+                    )
+                    assert.equal("session/new", sent[1].method)
+                    assert.same(
+                        has_per_call and { current_cwd } or {},
+                        per_call_args
+                    )
+                    assert.same(
+                        has_global
+                                and case.expected ~= "/per-call"
+                                and { current_cwd }
+                            or {},
+                        global_args
+                    )
+                end)
             end
-        )
-    end)
+
+            it(
+                "resolves a distinct CWD for each request on a shared client",
+                function()
+                    local client = create_ready_client()
+                    local sent = capture_sent()
+                    local cwd = "/first"
+                    Config.acp_configs.session_cwd = function()
+                        return cwd
+                    end
+
+                    client:create_session(NOOP_HANDLERS, function() end)
+                    cwd = "/second"
+                    client:create_session(NOOP_HANDLERS, function() end)
+
+                    assert.equal("/first", sent[1].params.cwd)
+                    assert.equal("/second", sent[2].params.cwd)
+                end
+            )
+        end
+    )
 
     describe("initialize", function()
         it("advertises boolean session config options as an object", function()

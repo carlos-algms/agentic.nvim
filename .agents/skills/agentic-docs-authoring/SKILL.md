@@ -1,16 +1,19 @@
 ---
 name: agentic-docs-authoring
 description: >
-  Rules for writing agent docs: anti-staleness, rule tests, loading table and
-  .coderabbit.yaml sync, ADR template, glossary. Use before editing AGENTS.md,
-  GLOSSARY.md, docs/adr/**, docs/reference/**, .agents/skills/**, or
-  .coderabbit.yaml.
+  Rules for writing self-contained agent docs in a public repo: anti-staleness,
+  rule tests, loading table and .coderabbit.yaml sync, ADR template, glossary.
+  Use before editing AGENTS.md, GLOSSARY.md, docs/adr/**, docs/reference/**,
+  .agents/skills/**, or .coderabbit.yaml.
 ---
 
 # Writing agent docs
 
-Write for fresh agents with no prior context. State what to do and what breaks
-if you do not. Add an example only when the trap is not obvious.
+Write for fresh agents with no prior context and contributors who do not share
+your global configuration. Every rule must live in this repo's `AGENTS.md`
+files or `.agents/skills`; never point to global or personal skills. State what
+to do and what breaks if you do not. Add an example only when the trap is not
+obvious.
 
 ## Style
 
@@ -70,10 +73,12 @@ invariant it protects. Do not cite the test in the rule. Pure-style rules
 example "this API returns a table") is allowed when written as a fact, not a
 rule.
 
-A banned token (a call that must never appear) also goes into the `BANNED` list
-in `scripts/check-rules.sh`, with a matching line in its `self_test` fixture and
-the expected hit count bumped. `make rules` runs it. Skip this when Selene or
-LuaLS already fails `make validate` on the token (`goto`).
+A banned token (a call that must never appear) needs its one-line entry in
+root `AGENTS.md`, its reason in `docs/reference/runtime-bans.md`, and its
+`BANNED` entry plus matching line in the `self_test` fixture in
+`scripts/check-rules.sh`, with the expected hit count bumped, all in the same
+change. `make rules` runs it. Skip the script entries when Selene or LuaLS
+already fails `make validate` on the token (`goto`).
 
 When your change adds or edits a rule, check that rule against every function in
 the same diff.
@@ -86,10 +91,9 @@ Fenced code blocks MUST have a language hint. Use `text` for free-form ASCII,
 
 ## ADRs
 
-The `grill-with-docs` skill ships a minimal ADR template. Its path and 4-digit
-numbering match this repo; its template does NOT. Use `docs/adr/README.md`
-verbatim. Keep the `Rejected / superseded alternatives` table and `Changelog`.
-Changelog rows contain only the date and change summary.
+Use `docs/adr/README.md` verbatim; its 4-digit numbering matches this repo. Keep
+the `Rejected / superseded alternatives` table and `Changelog`. Changelog rows
+contain only the date and change summary.
 
 ## GLOSSARY.md
 

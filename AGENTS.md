@@ -4,14 +4,20 @@
 providing AI-driven code assistance through a chat interface. Neovim 0.11+,
 LuaJIT 2.1 (Lua 5.1 semantics).
 
+This is a public repository with external contributors using different agents
+and editors. Rules must stand alone in `AGENTS.md` and `.agents/skills/`; never
+depend on global instructions, personal skills, or machine-local setup.
+
 Access every other instruction file through the loading table. Skip files
 already in context.
 
 ## Loading table
 
-Read every matching row before acting.
+Reading and exploring code needs nothing below. Before editing, creating,
+deleting, or debugging a matching file, or before a listed action, read every
+matching row; load it before the first edit.
 
-| You are changing or doing                                                                                                                                                                        | Read first                                                     |
+| You are changing, debugging, or doing                                                                                                                                                            | Read first                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
 | any `.lua` file                                                                                                                                                                                  | skill `agentic-lua-class`                                      |
 | writing new Lua code, or editing LuaCATS annotations, types, or interfaces                                                                                                                       | skill `agentic-luacats-types-and-interfaces`                   |
@@ -21,6 +27,7 @@ Read every matching row before acting.
 | `lua/agentic/ui/{chat_widget,widget_*,window_decoration,buffer_guard,config_options_modal,diff_coordinator,diff_split_view,diff_preview,tool_call_fold}.lua`, `lua/agentic/session_registry.lua` | skill `agentic-ui-widget-lifecycle`                            |
 | `lua/agentic/ui/{message_writer,permission_manager,tool_call_*,tool_block_border,todo_list,status_animation}.lua`                                                                                | skill `agentic-ui-message-writer`                              |
 | `lua/agentic/acp/**`                                                                                                                                                                             | `lua/agentic/acp/AGENTS.md`, skill `agentic-acp-protocol-flow` |
+| `lua/agentic/provider_switcher.lua`                                                                                                                                                              | skill `agentic-acp-protocol-flow`                              |
 | `lua/agentic/utils/**`                                                                                                                                                                           | `lua/agentic/utils/AGENTS.md`                                  |
 | `lua/agentic/session_{manager,navigation,registry,restore,starter}.lua`                                                                                                                          | skill `agentic-session-lifecycle`                              |
 | `lua/agentic/{init,config_default,theme}.lua`, `README.md`, `doc/agentic.txt`                                                                                                                    | skill `agentic-vimdoc`                                         |

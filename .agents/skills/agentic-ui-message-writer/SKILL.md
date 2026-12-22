@@ -1,10 +1,11 @@
 ---
 name: agentic-ui-message-writer
 description: >
-  Rules for chat-buffer content and tool-call rendering. Use before editing
-  MessageWriter, PermissionManager, tool-call block rendering, sender headers,
+  Rules for chat-buffer content and tool-call rendering. Use before editing or
+  debugging MessageWriter, PermissionManager, tool-call blocks, sender headers,
   thinking blocks, auto-scroll, folds, status rows, status animation,
-  permission buttons, or chat-buffer tool-call tests.
+  permission buttons, or chat-buffer tool-call tests; mistakes corrupt folds or
+  hide permission buttons.
 ---
 
 # Agentic UI Message Writer
@@ -107,8 +108,8 @@ clear thinking state first or the next thought extends the wrong extmark.
 - It opens after diagnostics in `WidgetLayout`.
 - It is gated by `Config.windows.todos.display`.
 - It stays hidden until the first Plan event.
-- It closes on the next prompt submit via `close_if_all_completed`; `/new`
-  bypasses it.
+- It closes on the next prompt submit when all tasks are complete
+  (`close_if_all_completed`); `/new` bypasses it.
 - It adds no TodoList-specific keymaps; shared widget and diff keymaps apply.
 
 ## Traps

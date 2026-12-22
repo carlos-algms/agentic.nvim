@@ -2,7 +2,8 @@
 name: agentic-luacats-types-and-interfaces
 description: >
   LuaCATS annotations, types, optional types, and interfaces. Use when writing
-  new Lua code or adding or editing LuaCATS annotations, types, or interfaces.
+  new Lua code or adding or editing LuaCATS annotations, types, or interfaces;
+  wrong optional syntax or untyped appends fail `make validate` under LuaLS.
 ---
 
 # LuaCATS, types, and interfaces

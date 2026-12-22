@@ -266,142 +266,153 @@ describe("agentic.ui.ConfigOptionsModal", function()
         end)
     end)
 
-    describe("renders state and dispatches option changes safely", function()
-        it("binds no motion keys in the modal buffer", function()
-            open_modal()
+    describe(
+        "renders options and applies confirmed changes to the current session",
+        function()
+            it("binds no motion keys in the modal buffer", function()
+                open_modal()
 
-            local lhs = {}
-            for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
-                lhs[#lhs + 1] = mapping.lhs
-            end
-            table.sort(lhs)
+                local lhs = {}
+                for _, mapping in
+                    ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n"))
+                do
+                    lhs[#lhs + 1] = mapping.lhs
+                end
+                table.sort(lhs)
 
-            assert.same(lhs, { "<CR>", "<Esc>", "q" })
-        end)
+                assert.same(lhs, { "<CR>", "<Esc>", "q" })
+            end)
 
-        it("renders checked booleans", function()
-            config_options.options[2].currentValue = true
-            open_modal()
+            it("renders checked booleans", function()
+                config_options.options[2].currentValue = true
+                open_modal()
 
-            assert.equal(get_lines()[2], "Fast mode:  [x]")
-        end)
+                assert.equal(get_lines()[2], "Fast mode:  [x]")
+            end)
 
-        it("falls back to the raw select value", function()
-            config_options.options[1].currentValue = "unknown"
-            open_modal()
+            it("falls back to the raw select value", function()
+                config_options.options[1].currentValue = "unknown"
+                open_modal()
 
-            assert.equal(
-                get_lines()[1],
-                "Model:      " .. select_icon .. " unknown"
+                assert.equal(
+                    get_lines()[1],
+                    "Model:      " .. select_icon .. " unknown"
+                )
+            end)
+
+            it("renders an empty placeholder with no dispatch", function()
+                config_options.options = {}
+                open_modal()
+
+                assert.same(get_lines(), { "No options available" })
+                press_enter(1)
+                assert.spy(handle_change_spy).was.called(0)
+                assert.spy(show_selector_spy).was.called(0)
+            end)
+
+            it("toggles a false boolean and keeps the window open", function()
+                open_modal()
+
+                press_enter(2)
+
+                assert.spy(handle_change_spy).was.called(1)
+                assert.equal(handle_change_spy.calls[1][1], "fast")
+                assert.equal(handle_change_spy.calls[1][2], true)
+                assert.equal(type(handle_change_spy.calls[1][3]), "function")
+                assert.is_true(vim.api.nvim_win_is_valid(winid))
+            end)
+
+            it("toggles a true boolean to false", function()
+                config_options.options[2].currentValue = true
+                open_modal()
+
+                press_enter(2)
+
+                assert.spy(handle_change_spy).was.called(1)
+                assert.equal(handle_change_spy.calls[1][1], "fast")
+                assert.equal(handle_change_spy.calls[1][2], false)
+            end)
+
+            it(
+                "opens the existing selector and dispatches its selected value",
+                function()
+                    open_modal()
+
+                    press_enter(1)
+
+                    assert.spy(handle_change_spy).was.called(0)
+                    assert.spy(show_selector_spy).was.called(1)
+                    assert.equal(
+                        show_selector_spy.calls[1][1],
+                        config_options.options[1]
+                    )
+                    assert.equal(show_selector_spy.calls[1][2], "Select Model:")
+                    assert.equal(
+                        type(show_selector_spy.calls[1][3]),
+                        "function"
+                    )
+
+                    show_selector_spy.calls[1][3]("sonnet")
+                    assert.equal(handle_change_spy.calls[1][1], "model")
+                    assert.equal(handle_change_spy.calls[1][2], "sonnet")
+                    assert.equal(
+                        type(handle_change_spy.calls[1][3]),
+                        "function"
+                    )
+                    assert.is_true(vim.api.nvim_win_is_valid(winid))
+                end
             )
-        end)
 
-        it("renders an empty placeholder with no dispatch", function()
-            config_options.options = {}
-            open_modal()
-
-            assert.same(get_lines(), { "No options available" })
-            press_enter(1)
-            assert.spy(handle_change_spy).was.called(0)
-            assert.spy(show_selector_spy).was.called(0)
-        end)
-
-        it("toggles a false boolean and keeps the window open", function()
-            open_modal()
-
-            press_enter(2)
-
-            assert.spy(handle_change_spy).was.called(1)
-            assert.equal(handle_change_spy.calls[1][1], "fast")
-            assert.equal(handle_change_spy.calls[1][2], true)
-            assert.equal(type(handle_change_spy.calls[1][3]), "function")
-            assert.is_true(vim.api.nvim_win_is_valid(winid))
-        end)
-
-        it("toggles a true boolean to false", function()
-            config_options.options[2].currentValue = true
-            open_modal()
-
-            press_enter(2)
-
-            assert.spy(handle_change_spy).was.called(1)
-            assert.equal(handle_change_spy.calls[1][1], "fast")
-            assert.equal(handle_change_spy.calls[1][2], false)
-        end)
-
-        it(
-            "opens the existing selector and dispatches its selected value",
-            function()
+            it("notifies when the selector has no selectable values", function()
+                local Logger = require("agentic.utils.logger")
+                local notify_stub = spy.stub(Logger, "notify")
+                show_selector_spy = spy.new(function()
+                    return false
+                end)
                 open_modal()
 
                 press_enter(1)
 
-                assert.spy(handle_change_spy).was.called(0)
                 assert.spy(show_selector_spy).was.called(1)
-                assert.equal(
-                    show_selector_spy.calls[1][1],
-                    config_options.options[1]
-                )
-                assert.equal(show_selector_spy.calls[1][2], "Select Model:")
-                assert.equal(type(show_selector_spy.calls[1][3]), "function")
+                assert.spy(notify_stub).was.called(1)
+                notify_stub:revert()
+            end)
+
+            it("rejects a selected value after the session changes", function()
+                open_modal()
+                press_enter(1)
+                session_id = "sess-2"
 
                 show_selector_spy.calls[1][3]("sonnet")
-                assert.equal(handle_change_spy.calls[1][1], "model")
-                assert.equal(handle_change_spy.calls[1][2], "sonnet")
-                assert.equal(type(handle_change_spy.calls[1][3]), "function")
-                assert.is_true(vim.api.nvim_win_is_valid(winid))
-            end
-        )
 
-        it("notifies when the selector has no selectable values", function()
-            local Logger = require("agentic.utils.logger")
-            local notify_stub = spy.stub(Logger, "notify")
-            show_selector_spy = spy.new(function()
-                return false
+                assert.spy(handle_change_spy).was.called(0)
             end)
-            open_modal()
 
-            press_enter(1)
+            it("rejects dispatch after the session changes", function()
+                open_modal()
+                session_id = "sess-2"
 
-            assert.spy(show_selector_spy).was.called(1)
-            assert.spy(notify_stub).was.called(1)
-            notify_stub:revert()
-        end)
+                press_enter(2)
 
-        it("rejects a selected value after the session changes", function()
-            open_modal()
-            press_enter(1)
-            session_id = "sess-2"
-
-            show_selector_spy.calls[1][3]("sonnet")
-
-            assert.spy(handle_change_spy).was.called(0)
-        end)
-
-        it("rejects dispatch after the session changes", function()
-            open_modal()
-            session_id = "sess-2"
-
-            press_enter(2)
-
-            assert.spy(handle_change_spy).was.called(0)
-            assert.spy(show_selector_spy).was.called(0)
-        end)
-
-        it("schedules a render after the change is confirmed", function()
-            schedule_stub = spy.stub(vim, "schedule")
-            schedule_stub:invokes(function(callback)
-                callback()
+                assert.spy(handle_change_spy).was.called(0)
+                assert.spy(show_selector_spy).was.called(0)
             end)
-            open_modal()
-            press_enter(2)
-            config_options.options[2].currentValue = true
 
-            assert.spy(handle_change_spy).was.called(1)
-            handle_change_spy.calls[1][3]()
+            it("schedules a render after the change is confirmed", function()
+                schedule_stub = spy.stub(vim, "schedule")
+                schedule_stub:invokes(function(callback)
+                    callback()
+                end)
+                open_modal()
+                press_enter(2)
+                config_options.options[2].currentValue = true
 
-            assert.spy(schedule_stub).was.called(1)
-            assert.equal(get_lines()[2], "Fast mode:  [x]")
-        end)
-    end)
+                assert.spy(handle_change_spy).was.called(1)
+                handle_change_spy.calls[1][3]()
+
+                assert.spy(schedule_stub).was.called(1)
+                assert.equal(get_lines()[2], "Fast mode:  [x]")
+            end)
+        end
+    )
 end)

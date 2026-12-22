@@ -10,7 +10,7 @@ local ProviderSwitcher = require("agentic.provider_switcher")
 local AgentInstance = require("agentic.acp.agent_instance")
 local ACPHealth = require("agentic.acp.acp_health")
 
-describe("agentic command behavior", function()
+describe("Agentic session lifecycle entry points", function()
     --- @type TestStub
     local get_instance_stub
     --- @type TestStub
@@ -175,7 +175,7 @@ describe("agentic command behavior", function()
         end
     end)
 
-    describe("creates sessions through Agentic.open and new_session", function()
+    describe("opening or creating a session creates one target", function()
         it(
             "open creates one manager and one ACP session with no current session",
             function()
@@ -235,14 +235,40 @@ describe("agentic command behavior", function()
         end)
     end)
 
-    describe("registers sessions created directly in the registry", function()
-        it("can create a session with mocked agent", function()
-            local session = create_session()
+    describe(
+        "creating directly through the registry yields a usable session",
+        function()
+            it("can create a session with mocked agent", function()
+                local session = create_session()
 
-            assert.is_not_nil(session)
-            assert.equal(session, SessionRegistry.sessions[session.session_key])
-        end)
-    end)
+                assert.is_not_nil(session)
+                assert.equal(
+                    session,
+                    SessionRegistry.sessions[session.session_key]
+                )
+            end)
+
+            it(
+                "registers each directly created session under its own key",
+                function()
+                    local first = create_session()
+                    local second = create_session()
+
+                    assert.is_not_nil(first)
+                    assert.is_not_nil(second)
+                    assert.is_true(first.session_key ~= second.session_key)
+                    assert.equal(
+                        first,
+                        SessionRegistry.sessions[first.session_key]
+                    )
+                    assert.equal(
+                        second,
+                        SessionRegistry.sessions[second.session_key]
+                    )
+                end
+            )
+        end
+    )
 
     describe("switches provider without losing the active session", function()
         it(
@@ -1048,7 +1074,7 @@ describe("agentic command behavior", function()
         end
     )
 
-    describe("delegates session operations", function()
+    describe("session commands act on the resolved session", function()
         it("delegates explicit session destruction to the registry", function()
             local Agentic = require("agentic")
             local live_session = {}
@@ -1177,16 +1203,49 @@ describe("agentic command behavior", function()
             local lines = vim.api.nvim_buf_get_lines(input_bufnr, 0, -1, false)
             assert.equal("my prompt text", lines[1])
         end)
+
+        it("keeps prompt text when the provider connection failed", function()
+            local session = SessionRegistry.create() --[[@as agentic.SessionManager]]
+            assert.is_not_nil(session)
+            session._connection_error = true
+
+            local input_bufnr = session.widget.buf_nrs.input
+            vim.api.nvim_buf_set_lines(
+                input_bufnr,
+                0,
+                -1,
+                false,
+                { "my prompt text" }
+            )
+
+            session.widget:_submit_input()
+
+            local lines = vim.api.nvim_buf_get_lines(input_bufnr, 0, -1, false)
+            assert.equal("my prompt text", lines[1])
+            assert.spy(logger_notify_stub).was.called_with(
+                "Provider connection failed. Start a new session.",
+                vim.log.levels.ERROR
+            )
+        end)
     end)
 
     describe("does not create sessions from clipboard callbacks", function()
-        it("does not create a session from clipboard callbacks", function()
+        local original_image_paste_enabled
+        local original_clipboard
+        local original_widget_registry
+        local clipboard_opts
+        local current_widget
+        local get_stub
+        local create_stub
+        local resolve_stub
+
+        before_each(function()
             local Agentic = require("agentic")
-            local original_image_paste_enabled = Config.image_paste.enabled
-            local original_clipboard = package.loaded["agentic.ui.clipboard"]
-            local original_widget_registry =
+            original_image_paste_enabled = Config.image_paste.enabled
+            original_clipboard = package.loaded["agentic.ui.clipboard"]
+            original_widget_registry =
                 package.loaded["agentic.ui.widget_registry"]
-            local clipboard_opts
+            current_widget = nil
 
             package.loaded["agentic.ui.clipboard"] = {
                 setup = function(opts)
@@ -1195,33 +1254,51 @@ describe("agentic command behavior", function()
             }
             package.loaded["agentic.ui.widget_registry"] = {
                 get = function()
-                    return { session_key = 9999 }
+                    return current_widget
                 end,
             }
             Config.image_paste.enabled = true
 
-            local get_stub = track_stub(SessionRegistry, "get")
+            get_stub = track_stub(SessionRegistry, "get")
             get_stub:returns(nil)
-            local create_stub = track_stub(SessionRegistry, "create")
-            local resolve_stub =
-                track_stub(SessionRegistry, "resolve_or_create")
+            create_stub = track_stub(SessionRegistry, "create")
+            resolve_stub = track_stub(SessionRegistry, "resolve_or_create")
             local new_signal_stub = track_stub(vim.uv, "new_signal")
             new_signal_stub:returns(nil)
 
             Agentic.setup({})
+        end)
 
-            local is_in_widget = clipboard_opts.is_cursor_in_widget()
-            local pasted = clipboard_opts.on_paste("image.png")
-
+        after_each(function()
             Config.image_paste.enabled = original_image_paste_enabled
             package.loaded["agentic.ui.clipboard"] = original_clipboard
             package.loaded["agentic.ui.widget_registry"] =
                 original_widget_registry
+        end)
+
+        it("does not create a session from clipboard callbacks", function()
+            current_widget = { session_key = 9999 }
+
+            local is_in_widget = clipboard_opts.is_cursor_in_widget()
+            local pasted = clipboard_opts.on_paste("image.png")
 
             assert.is_false(is_in_widget)
             assert.is_false(pasted)
             assert.spy(get_stub).was.called(2)
             assert.spy(get_stub).was.called_with(9999)
+            assert.spy(create_stub).was.called(0)
+            assert.spy(resolve_stub).was.called(0)
+        end)
+
+        it("does not query sessions when no widget owns the paste", function()
+            current_widget = nil
+
+            local is_in_widget = clipboard_opts.is_cursor_in_widget()
+            local pasted = clipboard_opts.on_paste("image.png")
+
+            assert.is_false(is_in_widget)
+            assert.is_false(pasted)
+            assert.spy(get_stub).was.called(0)
             assert.spy(create_stub).was.called(0)
             assert.spy(resolve_stub).was.called(0)
         end)

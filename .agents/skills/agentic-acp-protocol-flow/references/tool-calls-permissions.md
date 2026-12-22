@@ -60,8 +60,9 @@ Layer 2: `SessionManager:_on_session_update`:
 - Side effects read latest provider state, not frozen data. Clean up only the
   path each call displayed on terminal cleanup. Completion cleans and failure
   discards only a suggestion whose path it displayed and that still belongs to
-  that tool call; never fall back to tracker paths. Completion hooks are
-  idempotent per tool call and path across repeated terminal updates.
+  that tool call; never fall back to the Tool Call Block's provider paths.
+  Completion hooks are idempotent per tool call and path across repeated terminal
+  updates.
 - Preview selection, composition, ownership, and suggestion cleanup: skill
   `agentic-ui-widget-lifecycle`, reference `references/diff-preview.md`.
 - Body accumulates across changed body updates.
@@ -73,7 +74,7 @@ Layer 2: `SessionManager:_on_session_update`:
 - A permission update refreshes rendered diffs from the latest provider state,
   including when the request omits diffs. Ordinary updates keep rendered diffs
   frozen.
-- Route missing tracker requests through first render.
+- Route requests missing a Tool Call Block through first render.
 - Default missing fields to `other(Pending)` and `pending`.
 - Classify rejection by the selected option's `kind` (`reject_once` /
   `reject_always`). Fall back to matching option IDs only when

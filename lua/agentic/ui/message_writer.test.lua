@@ -221,116 +221,125 @@ describe("agentic.ui.MessageWriter", function()
         )
     end
 
-    describe("_check_auto_scroll", function()
-        it(
-            "returns true when cursor is within threshold of buffer end",
-            function()
-                setup_buffer(20, 15)
-                assert.is_true(writer:_check_auto_scroll(bufnr))
-            end
-        )
+    describe(
+        "auto-scroll follows only activity near the visible buffer end",
+        function()
+            it(
+                "returns true when cursor is within threshold of buffer end",
+                function()
+                    setup_buffer(20, 15)
+                    assert.is_true(writer:_check_auto_scroll(bufnr))
+                end
+            )
 
-        it("returns false when cursor is far from buffer end", function()
-            setup_buffer(50, 1)
-            assert.is_false(writer:_check_auto_scroll(bufnr))
-        end)
+            it("returns false when cursor is far from buffer end", function()
+                setup_buffer(50, 1)
+                assert.is_false(writer:_check_auto_scroll(bufnr))
+            end)
 
-        it("returns false when threshold is disabled (zero or nil)", function()
-            setup_buffer(1, 1)
+            it(
+                "returns false when threshold is disabled (zero or nil)",
+                function()
+                    setup_buffer(1, 1)
 
-            Config.auto_scroll = { threshold = 0 }
-            assert.is_false(writer:_check_auto_scroll(bufnr))
+                    Config.auto_scroll = { threshold = 0 }
+                    assert.is_false(writer:_check_auto_scroll(bufnr))
 
-            Config.auto_scroll = nil
-            assert.is_false(writer:_check_auto_scroll(bufnr))
-        end)
+                    Config.auto_scroll = nil
+                    assert.is_false(writer:_check_auto_scroll(bufnr))
+                end
+            )
 
-        it("returns true when window is not visible", function()
-            local hidden_buf = vim.api.nvim_create_buf(false, true)
-            local hidden_writer = MessageWriter:new(hidden_buf)
-            assert.is_true(hidden_writer:_check_auto_scroll(hidden_buf))
-            vim.api.nvim_buf_delete(hidden_buf, { force = true })
-        end)
+            it("returns true when window is not visible", function()
+                local hidden_buf = vim.api.nvim_create_buf(false, true)
+                local hidden_writer = MessageWriter:new(hidden_buf)
+                assert.is_true(hidden_writer:_check_auto_scroll(hidden_buf))
+                vim.api.nvim_buf_delete(hidden_buf, { force = true })
+            end)
 
-        it("uses win_findbuf to check cursor across tabpages", function()
-            setup_buffer(50, 1)
+            it("uses win_findbuf to check cursor across tabpages", function()
+                setup_buffer(50, 1)
 
-            vim.cmd("tabnew")
-            local tab2 = vim.api.nvim_get_current_tabpage()
-
-            assert.is_false(writer:_check_auto_scroll(bufnr))
-
-            vim.api.nvim_set_current_tabpage(tab2)
-            vim.cmd("tabclose")
-        end)
-
-        it(
-            "returns false when cursor is on any permission row (button or status)",
-            function()
-                setup_permission_block("auto-scroll-permission-row", {
-                    is_focused = false,
-                })
-                local tracker =
-                    writer.tool_call_blocks["auto-scroll-permission-row"]
-                --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
-                local k = tracker.rendered_button_count or 0
-                assert.is_true(k > 0)
-                local end_row = block_end_row("auto-scroll-permission-row")
-                local first_button_row = end_row - k
-                -- Park cursor on the first button row (1-indexed for the API).
-                vim.api.nvim_win_set_cursor(winid, {
-                    first_button_row + 1,
-                    0,
-                })
+                vim.cmd("tabnew")
+                local tab2 = vim.api.nvim_get_current_tabpage()
 
                 assert.is_false(writer:_check_auto_scroll(bufnr))
 
-                -- Status row sits at the upper bound of the rendered button
-                -- range scan in _cursor_on_permission_button_row, so parking
-                -- there must also exempt from auto-scroll.
-                vim.api.nvim_win_set_cursor(winid, { end_row + 1, 0 })
-                assert.is_false(writer:_check_auto_scroll(bufnr))
-            end
-        )
+                vim.api.nvim_set_current_tabpage(tab2)
+                vim.cmd("tabclose")
+            end)
 
-        it(
-            "returns true when cursor sits above the permission rows in the block body",
-            function()
-                setup_permission_block("auto-scroll-above-perm", {
-                    is_focused = false,
-                })
-                local tracker =
-                    writer.tool_call_blocks["auto-scroll-above-perm"]
-                --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
-                local k = tracker.rendered_button_count or 0
-                local end_row = block_end_row("auto-scroll-above-perm")
-                local bottom_pad_row = end_row - k - 1
-                -- Park cursor on the body row above the bottom_pad row
-                -- (0-indexed bottom_pad_row - 1 -> 1-indexed bottom_pad_row
-                -- for the cursor API). Outside the rendered button range
-                -- and still within the auto-scroll threshold of the
-                -- buffer end.
-                vim.api.nvim_win_set_cursor(winid, { bottom_pad_row, 0 })
+            it(
+                "returns false when cursor is on any permission row (button or status)",
+                function()
+                    setup_permission_block("auto-scroll-permission-row", {
+                        is_focused = false,
+                    })
+                    local tracker =
+                        writer.tool_call_blocks["auto-scroll-permission-row"]
+                    --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
+                    local k = tracker.rendered_button_count or 0
+                    assert.is_true(k > 0)
+                    local end_row = block_end_row("auto-scroll-permission-row")
+                    local first_button_row = end_row - k
+                    -- Park cursor on the first button row (1-indexed for the API).
+                    vim.api.nvim_win_set_cursor(winid, {
+                        first_button_row + 1,
+                        0,
+                    })
 
-                assert.is_true(writer:_check_auto_scroll(bufnr))
-            end
-        )
+                    assert.is_false(writer:_check_auto_scroll(bufnr))
 
-        it(
-            "still auto-scrolls when cursor is on a non-permission status row",
-            function()
-                writer:write_tool_call_block(
-                    make_tool_call_block("auto-scroll-status-row", "pending")
-                )
-                vim.api.nvim_win_set_cursor(winid, {
-                    block_end_row("auto-scroll-status-row") + 1,
-                    0,
-                })
+                    -- Status row sits at the upper bound of the rendered button
+                    -- range scan in _cursor_on_permission_button_row, so parking
+                    -- there must also exempt from auto-scroll.
+                    vim.api.nvim_win_set_cursor(winid, { end_row + 1, 0 })
+                    assert.is_false(writer:_check_auto_scroll(bufnr))
+                end
+            )
 
-                assert.is_true(writer:_check_auto_scroll(bufnr))
-            end
-        )
-    end)
+            it(
+                "returns true when cursor sits above the permission rows in the block body",
+                function()
+                    setup_permission_block("auto-scroll-above-perm", {
+                        is_focused = false,
+                    })
+                    local tracker =
+                        writer.tool_call_blocks["auto-scroll-above-perm"]
+                    --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
+                    local k = tracker.rendered_button_count or 0
+                    local end_row = block_end_row("auto-scroll-above-perm")
+                    local bottom_pad_row = end_row - k - 1
+                    -- Park cursor on the body row above the bottom_pad row
+                    -- (0-indexed bottom_pad_row - 1 -> 1-indexed bottom_pad_row
+                    -- for the cursor API). Outside the rendered button range
+                    -- and still within the auto-scroll threshold of the
+                    -- buffer end.
+                    vim.api.nvim_win_set_cursor(winid, { bottom_pad_row, 0 })
+
+                    assert.is_true(writer:_check_auto_scroll(bufnr))
+                end
+            )
+
+            it(
+                "still auto-scrolls when cursor is on a non-permission status row",
+                function()
+                    writer:write_tool_call_block(
+                        make_tool_call_block(
+                            "auto-scroll-status-row",
+                            "pending"
+                        )
+                    )
+                    vim.api.nvim_win_set_cursor(winid, {
+                        block_end_row("auto-scroll-status-row") + 1,
+                        0,
+                    })
+
+                    assert.is_true(writer:_check_auto_scroll(bufnr))
+                end
+            )
+        end
+    )
 
     describe("status row", function()
         --- @param tool_call_id string
@@ -395,35 +404,22 @@ describe("agentic.ui.MessageWriter", function()
             end)
         end)
 
-        describe(
-            "defaults missing initial tool call fields before render",
-            function()
-                it(
-                    "defaults missing initial tool call fields before render",
-                    function()
-                        writer:write_tool_call_block({
-                            tool_call_id = "row-n-missing-fields",
-                        })
+        it("defaults missing initial tool call fields before render", function()
+            writer:write_tool_call_block({
+                tool_call_id = "row-n-missing-fields",
+            })
 
-                        local tracker =
-                            writer.tool_call_blocks["row-n-missing-fields"]
-                        assert.is_not_nil(tracker)
-                        --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
-                        assert.equal("other", tracker.kind)
-                        assert.equal("Pending", tracker.argument)
-                        assert.equal("pending", tracker.status)
-                        assert.truthy(
-                            get_all_content():find("other(Pending)", 1, true)
-                        )
-                        assert.truthy(
-                            status_row_text("row-n-missing-fields"):find(
-                                "pending"
-                            )
-                        )
-                    end
-                )
-            end
-        )
+            local tracker = writer.tool_call_blocks["row-n-missing-fields"]
+            assert.is_not_nil(tracker)
+            --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
+            assert.equal("other", tracker.kind)
+            assert.equal("Pending", tracker.argument)
+            assert.equal("pending", tracker.status)
+            assert.truthy(get_all_content():find("other(Pending)", 1, true))
+            assert.truthy(
+                status_row_text("row-n-missing-fields"):find("pending")
+            )
+        end)
 
         --- @param tool_call_id string
         --- @return string[]

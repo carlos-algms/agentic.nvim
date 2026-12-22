@@ -199,7 +199,7 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_start_spinner_if_generating", function()
+    describe("spinner starts only when a user turn is generating", function()
         --- @type TestSpy
         local start_spy
         --- @type agentic.SessionManager

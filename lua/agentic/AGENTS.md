@@ -57,6 +57,8 @@ when `Config.debug` is set.
 ## Detail references
 
 - Resolving a session: skill `agentic-session-lifecycle`
+- Provider switch: skill `agentic-acp-protocol-flow`, reference
+  `references/provider-switch-options.md`
 - Tool-call diff and permission state: skill `agentic-acp-protocol-flow`,
   reference `references/tool-calls-permissions.md`
 - Diff preview lifecycle and composition: skill `agentic-ui-widget-lifecycle`,

@@ -1,17 +1,17 @@
 ---
 name: agentic-session-lifecycle
 description: >
-  Session resolution entry points on SessionRegistry. Use before editing or debugging
-  session_registry, session_manager, session_starter, session_navigation,
-  session_restore, or any code that resolves or creates a session.
+  Session resolution entry points on SessionRegistry. Use before editing or
+  debugging session_registry, session_manager, session_starter,
+  session_navigation, session_restore, or any code that resolves or creates a
+  session; the wrong entry point creates or destroys the wrong session.
 ---
 
 # Session resolution
 
 Use `SessionRegistry` entry points. Among the four below, only
-`resolve_or_create` creates. Other creation paths:
-`create_with_current_session_guard` (`Agentic.new_session`), `replace`
-(replacement target), and reconnect replacement. Pick in this order:
+`resolve_or_create` creates; other creation paths appear under "Apply the entry
+point per call site". Pick in this order:
 
 1. You hold a known session key: `get(session_key)`. Returns the exact
    registered session or `nil`; never creates and changes neither placement nor

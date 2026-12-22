@@ -2,15 +2,17 @@
 name: agentic-lua-class
 description: >
   Enforced Lua style: class pattern, visibility prefixes (_private,
-  __protected), Lua 5.1 traps, and inheritance. Use before editing any .lua
-  file; skipping it causes luals and selene failures.
+  __protected), Lua 5.1 traps, and inheritance. Use before editing or debugging
+  any .lua file; skipping it causes luals and selene failures.
 ---
 
 # Lua in agentic.nvim
 
-Load references only when needed:
+Load references and related skills only when needed:
 
 - `references/inheritance.md`: extending a class or adding inheritance
+- skill `agentic-luacats-types-and-interfaces`: LuaCATS annotations, optional
+  types, and typed-array appends
 
 ## Class shape
 

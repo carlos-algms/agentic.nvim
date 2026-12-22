@@ -2,7 +2,9 @@
 name: agentic-neovim-documentation
 description: >
   Reads Neovim help and API docs from local files, falling back to online. Use
-  for Neovim docs, features, or Lua API questions.
+  for Neovim docs, features, or Lua API questions, or before changing buffer
+  drawing (`virt_lines`, `virt_text`, extmarks, folds, statuscolumn); guessing an
+  API breaks rendering and headless Neovim can hang.
 ---
 
 # Neovim documentation

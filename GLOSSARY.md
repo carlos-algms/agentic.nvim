@@ -1,8 +1,8 @@
 # agentic.nvim glossary
 
 Terms that are overloaded, ambiguous, or specific to this project. Not a spec.
-Implementation details belong in `AGENTS.md` (rules) or `docs/adr/`
-(decisions).
+Implementation details belong in routed rules reached through root `AGENTS.md`,
+and decisions belong in `docs/adr/`.
 
 ## Process and protocol
 
@@ -84,13 +84,18 @@ Derived live from `ChatWidget:get_visible_tab_id()` and never stored. _Avoid_:
 
 **Hide**: Close a ChatWidget's windows while the SessionManager, its ACP
 Session, and generation stay alive. Produces a Background session. Reversible.
-_Avoid_: close, destroy.
+_Avoid_: close, destroy. Public `Agentic.close` and the `q` keymap perform
+Hide.
 
 **Destroy**: Remove a SessionManager from SessionRegistry, cancel its ACP
 Session, delete its ChatWidget buffers. Irreversible. Follows explicit user
 intent, rolls back a newly started replacement target, or tears down the source
 after a replacement commits when its lifecycle requires destruction. _Avoid_:
 close; Hide is not a step toward Destroy.
+
+**Close**: Ambiguous old name for Hide and Destroy. Name the specific verb;
+`Agentic.close` keeps its public name for compatibility but performs Hide, as
+does the `q` keymap.
 
 **Evict**: Hide whichever ChatWidget occupies a Tabpage so another can take it.
 The displaced SessionManager keeps running as a Background session. _Avoid_:
@@ -110,9 +115,9 @@ Evict.
 
 ## UI surface
 
-**ChatWidget**: UI container for one SessionManager. Owns six buffers, panel
-windows, autocmds, and MessageWriter. Reachable from any of its buffer numbers
-via WidgetRegistry.
+**ChatWidget**: UI container for one SessionManager, created and owned by it.
+Owns six buffers, panel windows, and autocmds; the SessionManager owns its
+MessageWriter. Reachable from any of its buffer numbers via WidgetRegistry.
 
 **ChatWidget buffers**: The six buffers on `ChatWidget.buf_nrs`: `chat`,
 `input`, `files`, `code`, `diagnostics`, `todos`. "chat buffer" means
@@ -152,9 +157,10 @@ Owns its buffer; renders into the header via `on_change`.
 **CodeSelection**: Per-ChatWidget holder for code ranges attached to the prompt
 (`agentic.Selection[]`). Sibling of FileList.
 
-**DiffPreview**: Inline or split preview of the first path group in a real file
-buffer, not the chat buffer. Every diff from the tool call still renders in the
-chat Tool Call Block. Distinct from ToolCallDiff (in chat).
+**DiffPreview**: Inline or split preview of the first path group in the target
+file buffer, or in a suggestion buffer for new files; never the chat buffer.
+Every diff from the tool call still renders in the chat Tool Call Block.
+Distinct from ToolCallDiff (in chat).
 
 **Focus**: Bare "focus" means Neovim window focus. "Permission focus" or
 "focused block" means PermissionManager's notion: which Tool Call Block has
@@ -168,12 +174,16 @@ update(s), terminal. Its `title` is the Tool Call Block display label, required
 by ACP, unrelated to Session title.
 
 **Tool Call Block**: Rendered representation of a Tool Call in the chat buffer.
-Header + top pad + body + bottom pad + permission rows + status row N. Position
+Header + top pad + body + bottom pad + permission rows + status row. Position
 tracked by a range extmark in `NS_TOOL_BLOCKS`. _Avoid_: "tool call" when
-discussing rendering. The last row is the status row; avoid "status footer".
+discussing rendering. The last row is the status row; avoid "status footer" and
+"row N".
 
 **ToolCallFold**: Manual fold over a Tool Call Block's body, anchored by the pad
 lines. See ADR 0001.
+
+**Tracker**: Internal `MessageWriter` local-variable name (`tracker.diffs`,
+`tracker.permission`). Not a domain concept; do not introduce it in docs.
 
 **ToolCallDiff**: Diff extracted from a Tool Call and rendered inside the chat
 buffer's Tool Call Block. A Tool Call can carry several, each with its own

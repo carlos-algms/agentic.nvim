@@ -90,129 +90,145 @@ describe("WidgetLayout", function()
         end
     end)
 
-    describe("calculate_width", function()
-        --- @type integer
-        local cols
-        local default_width_pct =
-            tonumber(string.sub(Config.windows.width, 1, -2))
+    describe(
+        "width calculation converts units and clamps invalid values",
+        function()
+            --- @type integer
+            local cols
+            local default_width_pct =
+                tonumber(string.sub(Config.windows.width, 1, -2))
 
-        before_each(function()
-            cols = vim.o.columns
-        end)
+            before_each(function()
+                cols = vim.o.columns
+            end)
 
-        it("should handle percentage strings", function()
-            local width = WidgetLayout.calculate_width(Config.windows.width)
-            assert.are.equal(math.floor(cols * default_width_pct / 100), width)
-        end)
+            it("converts percentage strings to columns", function()
+                local width = WidgetLayout.calculate_width(Config.windows.width)
+                assert.are.equal(
+                    math.floor(cols * default_width_pct / 100),
+                    width
+                )
+            end)
 
-        it("should handle decimal values", function()
-            local width = WidgetLayout.calculate_width(0.3)
-            assert.are.equal(math.floor(cols * 0.3), width)
-        end)
+            it("converts decimal ratios to columns", function()
+                local width = WidgetLayout.calculate_width(0.3)
+                assert.are.equal(math.floor(cols * 0.3), width)
+            end)
 
-        it("should handle absolute numbers", function()
-            local width = WidgetLayout.calculate_width(80)
-            assert.are.equal(80, width)
-        end)
+            it("uses absolute column counts", function()
+                local width = WidgetLayout.calculate_width(80)
+                assert.are.equal(80, width)
+            end)
 
-        it("should default for invalid values", function()
-            local width = WidgetLayout.calculate_width("invalid")
-            assert.are.equal(math.floor(cols * default_width_pct / 100), width)
-            assert.equal(1, notify_stub.call_count)
-        end)
+            it("falls back to default width on invalid values", function()
+                local width = WidgetLayout.calculate_width("invalid")
+                assert.are.equal(
+                    math.floor(cols * default_width_pct / 100),
+                    width
+                )
+                assert.equal(1, notify_stub.call_count)
+            end)
 
-        it("should return at least 1", function()
-            local width = WidgetLayout.calculate_width(0.01)
-            assert.are.equal(math.max(1, math.floor(cols * 0.01)), width)
-        end)
-    end)
+            it("clamps width to at least one column", function()
+                local width = WidgetLayout.calculate_width(0.01)
+                assert.are.equal(math.max(1, math.floor(cols * 0.01)), width)
+            end)
+        end
+    )
 
-    describe("calculate_height", function()
-        --- @type integer
-        local lines
-        local default_height_pct =
-            tonumber(string.sub(Config.windows.height, 1, -2))
+    describe(
+        "height calculation converts units and clamps invalid values",
+        function()
+            --- @type integer
+            local lines
+            local default_height_pct =
+                tonumber(string.sub(Config.windows.height, 1, -2))
 
-        before_each(function()
-            lines = vim.o.lines
-        end)
+            before_each(function()
+                lines = vim.o.lines
+            end)
 
-        it("should handle percentage strings", function()
-            local height = WidgetLayout.calculate_height(Config.windows.height)
-            assert.are.equal(
-                math.floor(lines * default_height_pct / 100),
-                height
-            )
-        end)
+            it("converts percentage strings to rows", function()
+                local height =
+                    WidgetLayout.calculate_height(Config.windows.height)
+                assert.are.equal(
+                    math.floor(lines * default_height_pct / 100),
+                    height
+                )
+            end)
 
-        it("should handle decimal values", function()
-            local height = WidgetLayout.calculate_height(0.4)
-            assert.are.equal(math.floor(lines * 0.4), height)
-        end)
+            it("converts decimal ratios to rows", function()
+                local height = WidgetLayout.calculate_height(0.4)
+                assert.are.equal(math.floor(lines * 0.4), height)
+            end)
 
-        it("should handle absolute numbers", function()
-            local height = WidgetLayout.calculate_height(25)
-            assert.are.equal(25, height)
-        end)
+            it("uses absolute row counts", function()
+                local height = WidgetLayout.calculate_height(25)
+                assert.are.equal(25, height)
+            end)
 
-        it("should default for invalid values", function()
-            local height = WidgetLayout.calculate_height("invalid")
-            assert.are.equal(
-                math.floor(lines * default_height_pct / 100),
-                height
-            )
-            assert.equal(1, notify_stub.call_count)
-        end)
+            it("falls back to default height on invalid values", function()
+                local height = WidgetLayout.calculate_height("invalid")
+                assert.are.equal(
+                    math.floor(lines * default_height_pct / 100),
+                    height
+                )
+                assert.equal(1, notify_stub.call_count)
+            end)
 
-        it("should return at least 1", function()
-            local height = WidgetLayout.calculate_height(0.01)
-            assert.are.equal(math.max(1, math.floor(lines * 0.01)), height)
-        end)
-    end)
+            it("clamps height to at least one row", function()
+                local height = WidgetLayout.calculate_height(0.01)
+                assert.are.equal(math.max(1, math.floor(lines * 0.01)), height)
+            end)
+        end
+    )
 
-    describe("close", function()
-        it("should close all valid windows", function()
-            local bufnr = vim.api.nvim_create_buf(false, true)
-            local winid = vim.api.nvim_open_win(bufnr, false, {
-                split = "right",
-                win = -1,
-            })
+    describe(
+        "closing layout windows clears handles and ignores invalid windows",
+        function()
+            it("closes every valid window", function()
+                local bufnr = vim.api.nvim_create_buf(false, true)
+                local winid = vim.api.nvim_open_win(bufnr, false, {
+                    split = "right",
+                    win = -1,
+                })
 
-            local win_nrs = { test = winid }
-            WidgetLayout.close(win_nrs)
+                local win_nrs = { test = winid }
+                WidgetLayout.close(win_nrs)
 
-            assert.is_false(vim.api.nvim_win_is_valid(winid))
-            assert.is_nil(win_nrs.test)
-        end)
+                assert.is_false(vim.api.nvim_win_is_valid(winid))
+                assert.is_nil(win_nrs.test)
+            end)
 
-        it("should handle invalid windows gracefully", function()
-            local win_nrs = { test = 99999 }
-            WidgetLayout.close(win_nrs)
-            assert.is_nil(win_nrs.test)
-        end)
+            it("ignores invalid window handles", function()
+                local win_nrs = { test = 99999 }
+                WidgetLayout.close(win_nrs)
+                assert.is_nil(win_nrs.test)
+            end)
 
-        it("should clear all entries from win_nrs table", function()
-            local bufnr1 = vim.api.nvim_create_buf(false, true)
-            local bufnr2 = vim.api.nvim_create_buf(false, true)
-            local winid1 = vim.api.nvim_open_win(bufnr1, false, {
-                split = "right",
-                win = -1,
-            })
-            local winid2 = vim.api.nvim_open_win(bufnr2, false, {
-                split = "below",
-                win = winid1,
-            })
+            it("clears every win_nrs entry", function()
+                local bufnr1 = vim.api.nvim_create_buf(false, true)
+                local bufnr2 = vim.api.nvim_create_buf(false, true)
+                local winid1 = vim.api.nvim_open_win(bufnr1, false, {
+                    split = "right",
+                    win = -1,
+                })
+                local winid2 = vim.api.nvim_open_win(bufnr2, false, {
+                    split = "below",
+                    win = winid1,
+                })
 
-            local win_nrs = { win1 = winid1, win2 = winid2 }
-            WidgetLayout.close(win_nrs)
+                local win_nrs = { win1 = winid1, win2 = winid2 }
+                WidgetLayout.close(win_nrs)
 
-            assert.is_nil(win_nrs.win1)
-            assert.is_nil(win_nrs.win2)
-        end)
-    end)
+                assert.is_nil(win_nrs.win1)
+                assert.is_nil(win_nrs.win2)
+            end)
+        end
+    )
 
-    describe("close_optional_window", function()
-        it("should close valid window", function()
+    describe("optional windows close only when valid", function()
+        it("closes a valid optional window", function()
             local bufnr = vim.api.nvim_create_buf(false, true)
             local winid = vim.api.nvim_open_win(bufnr, false, {
                 split = "right",
@@ -226,13 +242,13 @@ describe("WidgetLayout", function()
             assert.is_nil(win_nrs.code)
         end)
 
-        it("should handle invalid windows gracefully", function()
+        it("ignores an invalid optional window", function()
             local win_nrs = { code = 99999 }
             WidgetLayout.close_optional_window(win_nrs, "code", "right")
             assert.is_nil(win_nrs.code)
         end)
 
-        it("should handle nil windows", function()
+        it("ignores a nil optional window", function()
             local win_nrs = { code = nil }
             WidgetLayout.close_optional_window(win_nrs, "code", "right")
             assert.is_nil(win_nrs.code)
@@ -259,7 +275,7 @@ describe("WidgetLayout", function()
             assert.is_nil(win_nrs.code)
         end)
 
-        it("should restore chat height in bottom layout", function()
+        it("restores chat height in the bottom layout", function()
             local chat_buf = vim.api.nvim_create_buf(false, true)
             local code_buf = vim.api.nvim_create_buf(false, true)
 
@@ -526,7 +542,7 @@ describe("WidgetLayout", function()
             end
         )
 
-        it("should fall back to right for invalid position", function()
+        it("falls back to right for an invalid position", function()
             vim.cmd("tabnew")
 
             local win_nrs = {}

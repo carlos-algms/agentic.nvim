@@ -25,7 +25,7 @@ describe("BufHelpers", function()
     end)
 
     describe("with_modifiable", function()
-        it("should allow writing to non-modifiable buffer", function()
+        it("allows writes to a non-modifiable buffer", function()
             local bufnr = vim.api.nvim_create_buf(false, true)
 
             vim.bo[bufnr].modifiable = false
@@ -53,7 +53,7 @@ describe("BufHelpers", function()
             vim.api.nvim_buf_delete(bufnr, { force = true })
         end)
 
-        it("should handle nested with_modifiable calls", function()
+        it("restores modifiable state after nested calls", function()
             local bufnr = vim.api.nvim_create_buf(false, true)
 
             vim.bo[bufnr].modifiable = false
@@ -85,7 +85,7 @@ describe("BufHelpers", function()
     end)
 
     describe("execute_on_buffer", function()
-        it("should return nil for invalid buffer number", function()
+        it("returns nil for an invalid buffer number", function()
             local result = BufHelpers.execute_on_buffer(9999, function(_buf)
                 return "should not execute"
             end)
@@ -452,7 +452,7 @@ describe("BufHelpers", function()
     end)
 
     describe("is_buffer_empty", function()
-        it("should return true for buffer with single empty line", function()
+        it("treats a single empty line as empty", function()
             local bufnr = vim.api.nvim_create_buf(false, true)
             vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {})
 
@@ -460,7 +460,7 @@ describe("BufHelpers", function()
             vim.api.nvim_buf_delete(bufnr, { force = true })
         end)
 
-        it("should return true for single line with only whitespace", function()
+        it("treats a whitespace-only line as empty", function()
             local bufnr = vim.api.nvim_create_buf(false, true)
             vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "  \t  " })
 
@@ -468,7 +468,7 @@ describe("BufHelpers", function()
             vim.api.nvim_buf_delete(bufnr, { force = true })
         end)
 
-        it("should return true for multiple lines all whitespace", function()
+        it("treats multiple whitespace-only lines as empty", function()
             local bufnr = vim.api.nvim_create_buf(false, true)
             vim.api.nvim_buf_set_lines(
                 bufnr,
@@ -482,7 +482,7 @@ describe("BufHelpers", function()
             vim.api.nvim_buf_delete(bufnr, { force = true })
         end)
 
-        it("should return false for buffer with text", function()
+        it("treats a buffer with text as non-empty", function()
             local bufnr = vim.api.nvim_create_buf(false, true)
             vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "hello" })
 
@@ -490,7 +490,7 @@ describe("BufHelpers", function()
             vim.api.nvim_buf_delete(bufnr, { force = true })
         end)
 
-        it("should return false for multiple lines with text", function()
+        it("treats multiple lines with text as non-empty", function()
             local bufnr = vim.api.nvim_create_buf(false, true)
             vim.api.nvim_buf_set_lines(
                 bufnr,
