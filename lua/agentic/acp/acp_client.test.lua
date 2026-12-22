@@ -513,6 +513,16 @@ describe("ACPClient", function()
             assert.equal("/tmp", decoded.params.cwd)
         end)
 
+        it("omits the cwd filter when listing every directory", function()
+            local client = create_ready_client(LIST_CAPS)
+
+            client:list_sessions(nil, function() end, true)
+
+            local sent_data = transport_send_stub.calls[1][2]
+            assert.is_nil(vim.json.decode(sent_data).params.cwd)
+            assert.is_not_nil(sent_data:find('"params":{}', 1, true))
+        end)
+
         it("callback receives SessionListResponse on success", function()
             local client = create_ready_client(LIST_CAPS)
 

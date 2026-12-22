@@ -627,7 +627,10 @@ agentic.restore_session()
 
                                              *agentic.restore_session_by_id()*
 agentic.restore_session_by_id({session_id})
-  Restore a previous session by its ID. When a current session
+  Restore a previous session by its ID. When the provider supports
+  listing sessions, it loads in the session's original directory.
+  Otherwise, or when the ID is not listed, it loads in the
+  directory resolved from `session_cwd`. When a current session
   exists, choose whether to keep it running in the background or
   destroy it. Selecting its already-current ACP session is a no-op;
   the current session is never destroyed.

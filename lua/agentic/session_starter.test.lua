@@ -150,7 +150,7 @@ describe("SessionStarter", function()
 
             SessionStarter.start(
                 agent,
-                { kind = "load", session_id = "load-id", listed_cwd = case.cwd },
+                { kind = "load", session_id = "load-id", cwd = case.cwd },
                 prepare(NOOP_HANDLERS),
                 function() end
             )

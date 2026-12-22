@@ -65,7 +65,7 @@ local function restore(context, session_id, cwd, title, timestamp)
     local start_spec = {
         kind = "load",
         session_id = session_id,
-        listed_cwd = cwd,
+        cwd = cwd,
         title = title,
         timestamp = timestamp,
     }
@@ -105,6 +105,25 @@ local function restore(context, session_id, cwd, title, timestamp)
     )
 end
 
+--- @param context agentic.SessionRestoreContext
+--- @param all_cwds boolean
+--- @param callback fun(result: agentic.acp.SessionListResponse|nil)
+local function list_sessions(context, all_cwds, callback)
+    context.agent:list_sessions(nil, function(result, err)
+        if err or not result then
+            Logger.notify(
+                "Failed to list sessions: "
+                    .. (err and err.message or "unknown error"),
+                vim.log.levels.WARN
+            )
+            callback(nil)
+            return
+        end
+
+        callback(result)
+    end, all_cwds)
+end
+
 function SessionRestore.show_picker()
     local context = resolve_context()
     if not context then
@@ -112,13 +131,8 @@ function SessionRestore.show_picker()
     end
 
     context.agent:when_ready(function()
-        context.agent:list_sessions(nil, function(result, err)
-            if err or not result then
-                Logger.notify(
-                    "Failed to list sessions: "
-                        .. (err and err.message or "unknown error"),
-                    vim.log.levels.WARN
-                )
+        list_sessions(context, false, function(result)
+            if not result then
                 return
             end
 
@@ -178,7 +192,29 @@ function SessionRestore.restore_by_id(session_id)
     end
 
     context.agent:when_ready(function()
-        restore(context, session_id, nil, nil, nil)
+        local capabilities = context.agent.agent_capabilities
+        local session_capabilities = capabilities
+            and capabilities.sessionCapabilities
+        if not session_capabilities or not session_capabilities.list then
+            restore(context, session_id, nil, nil, nil)
+            return
+        end
+
+        list_sessions(context, true, function(result)
+            local cwd
+            if result then
+                for _, session in ipairs(result.sessions) do
+                    if session.sessionId == session_id then
+                        cwd = session.cwd
+                        break
+                    end
+                end
+            end
+
+            vim.schedule(function()
+                restore(context, session_id, cwd, nil, nil)
+            end)
+        end)
     end, notify_readiness_failure("restore session"))
 end
 

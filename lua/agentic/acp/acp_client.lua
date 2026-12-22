@@ -883,7 +883,7 @@ function ACPClient:create_session(handlers, callback, cwd_callback)
 end
 
 --- @param session_id string
---- @param cwd string|nil Resolved like `create_session` when nil
+--- @param cwd string|nil
 --- @param mcp_servers table[]|nil
 --- @param handlers agentic.acp.ClientHandlers
 --- @param on_load_complete fun(result: agentic.acp.LoadSessionResponse|nil, err: agentic.acp.ACPError|nil)|nil
@@ -935,9 +935,10 @@ function ACPClient:load_session(
     end)
 end
 
---- @param cwd string|nil Resolved like `create_session` when nil
+--- @param cwd string|nil
 --- @param callback fun(result: agentic.acp.SessionListResponse|nil, err: agentic.acp.ACPError|nil)
-function ACPClient:list_sessions(cwd, callback)
+--- @param all_cwds boolean|nil
+function ACPClient:list_sessions(cwd, callback, all_cwds)
     local caps = self.agent_capabilities
     if
         not caps
@@ -954,9 +955,13 @@ function ACPClient:list_sessions(cwd, callback)
         return
     end
 
-    self:_send_request("session/list", {
-        cwd = cwd or self:_resolve_cwd(nil),
-    }, function(result, err)
+    -- `cwd` filters the result, so an ID lookup across directories omits it.
+    local params = vim.empty_dict()
+    if not all_cwds then
+        params.cwd = cwd or self:_resolve_cwd(nil)
+    end
+
+    self:_send_request("session/list", params, function(result, err)
         if err then
             callback(nil, err)
             return
