@@ -30,6 +30,8 @@ knowledge_base:
         applyTo: "lua/agentic/ui/{message_writer,permission_manager,tool_call_*,tool_block_border,todo_list,status_animation}.lua"
       - files: ".agents/skills/agentic-session-lifecycle/SKILL.md"
         applyTo: "lua/agentic/session_{manager,navigation,registry,restore,starter}.lua"
+      - files: ".agents/skills/agentic-session-lifecycle/SKILL.md"
+        applyTo: "lua/agentic/init.lua"
       - files: ".agents/skills/agentic-acp-protocol-flow/SKILL.md"
         applyTo: "lua/agentic/acp/**"
       - files: ".agents/skills/agentic-acp-protocol-flow/SKILL.md"

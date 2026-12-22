@@ -24,7 +24,7 @@ describe("BufHelpers", function()
         BufHelpers = require("agentic.utils.buf_helpers")
     end)
 
-    describe("with_modifiable", function()
+    describe("writes non-modifiable buffers and restores state", function()
         it("allows writes to a non-modifiable buffer", function()
             local bufnr = vim.api.nvim_create_buf(false, true)
 
@@ -84,7 +84,7 @@ describe("BufHelpers", function()
         end)
     end)
 
-    describe("execute_on_buffer", function()
+    describe("runs callbacks for valid buffers and returns result", function()
         it("returns nil for an invalid buffer number", function()
             local result = BufHelpers.execute_on_buffer(9999, function(_buf)
                 return "should not execute"
@@ -451,7 +451,7 @@ describe("BufHelpers", function()
         end)
     end)
 
-    describe("is_buffer_empty", function()
+    describe("treats buffers with only blank lines as empty", function()
         it("treats a single empty line as empty", function()
             local bufnr = vim.api.nvim_create_buf(false, true)
             vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {})
@@ -505,7 +505,7 @@ describe("BufHelpers", function()
         end)
     end)
 
-    describe("find_visible_win", function()
+    describe("finds a buffer's live visible window in any tabpage", function()
         local bufnr
         --- @type table<integer, true>
         local base_tabs
@@ -794,7 +794,7 @@ describe("BufHelpers", function()
         )
     end)
 
-    describe("is_win_usable", function()
+    describe("accepts only windows with a live tabpage", function()
         --- @type table<integer, true>
         local base_tabs
         --- @type TestStub[]

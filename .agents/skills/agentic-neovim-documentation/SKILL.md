@@ -32,8 +32,9 @@ That writes tags; it does not read docs.
   not a reference. Do not call `vim.deepcopy()` when seeding from a module
   constant; mutating the original later does not change the stored value.
 - `vim.fn.bufadd` / `vim.fn.bufnr` do not read the file from disk until the
-  buffer is shown in a window. Creating and changing a buffer in the same tick
-  costs no I/O and shows nothing.
+  buffer is loaded. Buffer-modifying API calls such as `nvim_buf_set_lines`
+  load it, which reads the file in that same tick, even when no window shows
+  it.
 
 ## Lookup
 
