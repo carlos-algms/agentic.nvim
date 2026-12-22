@@ -166,8 +166,10 @@ owning **ChatWidget** (`ChatWidget.headers`), resolved through
 **WidgetRegistry**.
 
 **DiffPreview**: Inline or split diff rendered in the real file buffer, NOT in
-the chat buffer. Distinct from **ToolCallDiff** (which is rendered inside the
-chat buffer).
+the chat buffer. A **Tool Call** that carries several diff path groups previews
+only its first path group (same-file diffs combined, in provider diff order);
+every diff renders in the chat **Tool Call Block**. Distinct from
+**ToolCallDiff** (which is rendered inside the chat buffer).
 
 **MessageWriter**: Owns the chat buffer content for one **ChatWidget**. Writes
 message chunks, **Tool Call Blocks**, status rows. State machine for
@@ -202,8 +204,12 @@ rendering — use Tool Call Block.
 **ToolCallFold**: Manual fold over a **Tool Call Block**'s body, anchored by the
 pad lines. See ADR 0001.
 
-**ToolCallDiff**: Diff extracted from a **Tool Call** and rendered inside the
-chat buffer's **Tool Call Block**. Immutable once rendered.
+**ToolCallDiff**: A diff extracted from a **Tool Call** and rendered inside the
+chat buffer's **Tool Call Block**. A **Tool Call** can carry several, each with
+its own `path`; a nil path falls back to the **Tool Call Block**'s `file_path`.
+Rendered diffs stay frozen after rendering; only the first permission update
+refreshes them from the provider's latest state. The latest list drives
+completion hooks.
 
 **ToolBlockBorder**: `╭ │ ╰` glyphs drawn via `statuscolumn` to fence each
 **Tool Call Block**. See ADR 0002.
@@ -214,7 +220,7 @@ buffer.
 ### Permissions
 
 **Permission Request**: A provider-initiated `session/request_permission` event
-tied to a specific **Tool Call** id. May carry a diff.
+tied to a specific **Tool Call** id. May carry one or more diffs.
 
 **PermissionManager**: Per-**SessionManager** owner of pending **Permission
 Requests**, focus state, per-block keymaps. Renders buttons inside the focused
@@ -268,7 +274,8 @@ what is sent to the **Provider**.
   notifications.
   Skipped during session restore.
 - `on_file_edit` — fires when a file-mutating **Tool Call** completes (kinds:
-  `edit`, `create`, `write`, `delete`, `move`). Skipped during session restore.
+  `edit`, `create`, `write`, `delete`, `move`). Fires once per file the Tool
+  Call touched. Skipped during session restore.
 - `on_request_permission` — fires for each pending **Permission Request**.
 
 The seventh, `before_first_prompt`, is the only value-returning hook. It runs
@@ -347,7 +354,7 @@ enabled by default.
   Resolved: **Tool Call** for the event, **Tool Call Block** for the rendering.
 - "Diff" was used to mean both the in-chat diff and the file-buffer preview.
   Resolved: **ToolCallDiff** (in-chat) vs **DiffPreview** (in-file).
-- "Tracker" appears in `MessageWriter` code (`tracker.diff`,
+- "Tracker" appears in `MessageWriter` code (`tracker.diffs`,
   `tracker.permission`). Local-variable name, not a domain concept. Do not
   introduce it in docs.
 - "Focus" was used to mean Neovim window focus and **PermissionManager** focus

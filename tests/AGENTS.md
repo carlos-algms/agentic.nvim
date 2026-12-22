@@ -124,6 +124,18 @@ stub leaks into every later test in the same process. Prefer `after_each`.
 
 Never discard a `pcall` result in a test. `pcall(fn)` with the result ignored
 swallows the exact failure the test exists to catch. Bind it and assert on it.
+Teardown is not exempt: do not wrap each cleanup call in a bare `pcall`. Collect
+failures, finish cleanup and restore config, then assert once:
+
+```lua
+local cleanup_errors = {}
+local ok, err = pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+if not ok then
+    cleanup_errors[#cleanup_errors + 1] = tostring(err)
+end
+-- ...remaining cleanup and restore config...
+assert.same({}, cleanup_errors)
+```
 
 Teardown compares handle sets, never counts. Capture the baseline handles
 (tabpages, windows, buffers) in `before_each`. In `after_each`, close only the

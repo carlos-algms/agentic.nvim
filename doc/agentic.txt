@@ -807,6 +807,10 @@ Configuration: ~
   `center_on_navigate_hunks`   Center view on hunk navigation.
                                Default: `true`.
 
+Multi-file tool calls: the chat block renders every diff under its file
+path. The file-buffer preview shows only the first file's diffs, combined,
+in both layouts.
+
 Navigation: use `]c` / `[c` to move between hunks (configurable
 via |agentic-keymaps-customizing|).
 
@@ -951,6 +955,7 @@ Every other hook is fire-and-forget and cannot change what is sent.
         end
       end,
       on_file_edit = function(data)
+        -- Fires once per file touched by the completed tool call.
         -- data.filepath: string (absolute path)
         -- data.session_id: string
         -- data.session_key: integer

@@ -27,6 +27,17 @@ Tests: `lua/agentic/utils/buf_helpers.test.lua`.
 normalized fields (`session_id`, `session_key`, ...). Both are there on purpose;
 do not remove one as a duplicate.
 
+`Hooks.invoke` accepts a data factory resolved inside the scheduled callback for
+live editor state. `on_file_edit` captures the buffer handle, path, and session
+identity at completion, then validates at execution that the same handle is
+still valid, loaded, and bound to that path; otherwise it passes `nil` and never
+resolves a later buffer. Tests:
+`lua/agentic/utils/hooks.test.lua::"resolves a data factory when the scheduled callback runs"`,
+`lua/agentic/session_manager.test.lua::"passes nil bufnr when the captured buffer is renamed"`,
+`lua/agentic/session_manager.test.lua::"passes nil bufnr when the captured buffer is unloaded"`,
+and
+`lua/agentic/session_manager.test.lua::"does not resolve a buffer loaded after completion"`.
+
 Two contracts live in one table. `Hooks.invoke` is fire-and-forget: it defers
 through `vim.schedule`, and its return value is dropped. `Hooks.invoke_sync`
 waits for the hook and returns its value, so only the hooks typed in

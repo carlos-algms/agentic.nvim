@@ -16,55 +16,7 @@ local M = {}
 --- @field new_bufnr number Buffer number of scratch buffer
 --- @field file_path string Path to file being diffed
 --- @field close_original_win? boolean Close an isolation split during teardown
-
---- Reconstruct full modified file from agent's partial diffs
---- Uses ToolCallDiff.match_or_substring_fallback for matching, which includes
---- fuzzy matching and single-line substring replacement fallback.
---- @param original_lines string[] Original file content
---- @param old_lines string[] Old text from agent diff
---- @param new_lines string[] New text from agent diff
---- @param replace_all boolean|nil If true, replace all matches; if false, replace only first match
---- @return string[]|nil modified_lines Full modified file content, or nil if failed
-local function reconstruct_modified_file(
-    original_lines,
-    old_lines,
-    new_lines,
-    replace_all
-)
-    local blocks = ToolCallDiff.match_or_substring_fallback(
-        original_lines,
-        old_lines,
-        new_lines
-    )
-
-    if not blocks or #blocks == 0 then
-        return nil
-    end
-
-    if not replace_all then
-        blocks = { blocks[1] }
-    end
-
-    local modified_lines = vim.deepcopy(original_lines)
-
-    -- Process blocks in reverse order to maintain line indices
-    for i = #blocks, 1, -1 do
-        local block = blocks[i]
-
-        -- Remove old lines
-        for j = block.end_line, block.start_line, -1 do
-            table.remove(modified_lines, j)
-        end
-
-        -- Insert new lines (use block.new_lines, not raw new_lines —
-        -- substring fallback produces full modified lines)
-        for j = #block.new_lines, 1, -1 do
-            table.insert(modified_lines, block.start_line, block.new_lines[j])
-        end
-    end
-
-    return modified_lines
-end
+--- @field tool_call_id? string Tool call that owns this split
 
 --- Clean up any existing suggestion buffer for the given path to avoid E95
 --- @param suggestion_name string
@@ -97,7 +49,8 @@ local function open_split_view(
     target_winid,
     modified_lines,
     diff_state,
-    close_original_win
+    close_original_win,
+    tool_call_id
 )
     local existing_split = diff_state.split_state
         and diff_state.split_state[abs_path]
@@ -174,6 +127,7 @@ local function open_split_view(
         new_bufnr = scratch_bufnr,
         file_path = abs_path,
         close_original_win = should_close_original_win,
+        tool_call_id = tool_call_id,
     }
 
     return true
@@ -279,7 +233,58 @@ local function resolve_buf_and_win(abs_path, get_winid, tabpage, diff_state)
     return bufnr, target_winid, false
 end
 
+--- Update the scratch buffer of an existing split for this path.
+--- @param existing_split agentic.ui.DiffSplitView.State|nil
+--- @param modified_lines string[]
+--- @return boolean reused
+local function update_existing_split(existing_split, modified_lines)
+    if
+        not existing_split
+        or not vim.api.nvim_buf_is_valid(existing_split.new_bufnr)
+    then
+        return false
+    end
+    local scratch_bufnr = existing_split.new_bufnr
+    vim.bo[scratch_bufnr].modifiable = true
+    vim.api.nvim_buf_set_lines(scratch_bufnr, 0, -1, false, modified_lines)
+    vim.bo[scratch_bufnr].modifiable = false
+    return true
+end
+
+--- Read canonical source lines, normalizing disk-read trailing newline at input.
+--- @param abs_path string
+--- @return string[]|nil lines
+local function read_source_lines(abs_path)
+    local bufnr = vim.fn.bufnr(abs_path)
+    local loaded = bufnr ~= -1 and vim.api.nvim_buf_is_loaded(bufnr)
+    local lines = FileSystem.read_from_buffer_or_disk(abs_path)
+    if not loaded and lines and vim.uv.fs_stat(abs_path) then
+        return ToolCallDiff.normalize_to_lines(lines)
+    end
+    return lines
+end
+
+--- @param abs_path string
+--- @param existing_split agentic.ui.DiffSplitView.State|nil
+--- @return string[]|nil lines
+local function split_source_lines(abs_path, existing_split)
+    if
+        existing_split
+        and vim.api.nvim_buf_is_valid(existing_split.new_bufnr)
+    then
+        return vim.api.nvim_buf_get_lines(
+            existing_split.new_bufnr,
+            0,
+            -1,
+            false
+        )
+    end
+    return read_source_lines(abs_path)
+end
+
 --- @param opts agentic.ui.DiffPreview.ShowOpts
+--- @return boolean success
+--- @return boolean|nil retired True when no-change composition closed the split
 function M.show_split_diff(opts)
     if not opts.state then
         return false
@@ -288,64 +293,101 @@ function M.show_split_diff(opts)
     local new_lines = ToolCallDiff.normalize_to_lines(opts.diff.new)
 
     local abs_path = FileSystem.to_absolute_path(opts.file_path)
-
-    -- Nothing to diff (e.g. Write tool initial call with empty content)
+    local existing_split = opts.state.split_state
+        and opts.state.split_state[abs_path]
     if
-        ToolCallDiff.is_empty_lines(old_lines)
-        and ToolCallDiff.is_empty_lines(new_lines)
+        existing_split
+        and opts.append
+        and existing_split.tool_call_id ~= opts.tool_call_id
     then
         return false
     end
 
-    -- Full file replacement (Write tool): old_lines is empty but file may exist on disk
+    -- Nothing to diff when the target is absent or empty. An existing nonempty
+    -- target renders an empty replacement as a deletion.
+    if
+        ToolCallDiff.is_empty_lines(old_lines)
+        and ToolCallDiff.is_empty_lines(new_lines)
+    then
+        local target_lines
+        if existing_split then
+            target_lines = split_source_lines(abs_path, existing_split)
+        else
+            target_lines = read_source_lines(abs_path)
+        end
+        if not target_lines or ToolCallDiff.is_empty_lines(target_lines) then
+            return false
+        end
+    end
+
+    local modified_lines
     if ToolCallDiff.is_empty_lines(old_lines) then
+        -- Full file replacement (Write tool): old_lines is empty but file may exist on disk
         local bufnr_check = vim.fn.bufnr(abs_path)
         local file_exists = (
             bufnr_check ~= -1 and vim.api.nvim_buf_is_loaded(bufnr_check)
         ) or vim.uv.fs_stat(abs_path) ~= nil
-        if not file_exists then
+        if not file_exists and not existing_split then
             -- Truly new file, fallback to inline mode
             Logger.debug("show_split_diff: new file, fallback to inline mode")
             return false
         end
-
-        local bufnr, target_winid, close_original_win = resolve_buf_and_win(
-            abs_path,
-            opts.get_winid,
-            opts.tabpage,
-            opts.state
-        )
-        if not bufnr or not target_winid then
+        modified_lines = new_lines
+    else
+        local source_lines
+        if opts.append then
+            source_lines = split_source_lines(abs_path, existing_split)
+        else
+            source_lines = read_source_lines(abs_path)
+        end
+        if not source_lines then
+            Logger.notify("Failed to read file: " .. abs_path)
             return false
         end
 
-        return open_split_view(
-            abs_path,
-            bufnr,
-            target_winid,
+        local reconstructed = ToolCallDiff.apply_diff(
+            source_lines,
+            old_lines,
             new_lines,
-            opts.state,
-            close_original_win
+            opts.diff.all
         )
+        if not reconstructed then
+            Logger.notify(
+                "show_split_diff: could not match diff in file, the agent will most likely fail and retry"
+            )
+            return false
+        end
+        modified_lines = reconstructed
     end
 
-    local original_lines, err = FileSystem.read_from_buffer_or_disk(abs_path)
-    if not original_lines then
-        Logger.notify("Failed to read file: " .. tostring(err))
-        return false
+    if existing_split then
+        local original_lines = nil
+        if vim.api.nvim_buf_is_valid(existing_split.original_bufnr) then
+            original_lines = vim.api.nvim_buf_get_lines(
+                existing_split.original_bufnr,
+                0,
+                -1,
+                false
+            )
+        end
+        local comparable_modified = modified_lines
+        if #comparable_modified == 0 then
+            comparable_modified = { "" }
+        end
+        if
+            original_lines
+            and vim.deep_equal(comparable_modified, original_lines)
+        then
+            M.clear_split_diff(opts.state, abs_path)
+            return false, true
+        end
     end
 
-    local modified_lines = reconstruct_modified_file(
-        original_lines,
-        old_lines,
-        new_lines,
-        opts.diff.all
-    )
-    if not modified_lines then
-        Logger.notify(
-            "show_split_diff: could not match diff in file, the agent will most likely fail and retry"
-        )
-        return false
+    if
+        opts.append
+        and update_existing_split(existing_split, modified_lines)
+    then
+        return true
     end
 
     local bufnr, target_winid, close_original_win =
@@ -360,7 +402,8 @@ function M.show_split_diff(opts)
         target_winid,
         modified_lines,
         opts.state,
-        close_original_win
+        close_original_win,
+        opts.tool_call_id
     )
 end
 

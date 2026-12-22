@@ -929,6 +929,10 @@ before you accept or reject them. You can configure the diff preview layout:
 - `"split"` (default) - Side-by-side diff view
 - `"inline"` - Unified diff view in a single buffer
 
+**Multiple files:** A tool call with diffs for several files renders every diff
+in the chat block under its file path. The file-buffer preview shows only the
+first file's diffs, combined, in both layouts.
+
 **Navigation:**
 
 Use `]c` and `[c` to navigate between diff hunks (configurable).
@@ -1152,7 +1156,7 @@ return {
           end
       end,
 
-      -- Called after Agentic writes to a file (file-mutating tool call completed).
+      -- Called once per file touched when a file-mutating tool call completes.
       -- Note: mutating the file here (e.g. formatters that save) can cause the
       -- agent to re-read or retry edits on its next action.
       on_file_edit = function(data)

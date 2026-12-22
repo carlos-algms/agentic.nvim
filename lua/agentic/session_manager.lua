@@ -4,6 +4,7 @@ local ACPPayloads = require("agentic.acp.acp_payloads")
 local ChatHistory = require("agentic.ui.chat_history")
 local Config = require("agentic.config")
 local DiffPreview = require("agentic.ui.diff_preview")
+local ToolCallDiff = require("agentic.ui.tool_call_diff")
 local DiagnosticsList = require("agentic.ui.diagnostics_list")
 local FileSystem = require("agentic.utils.file_system")
 local Logger = require("agentic.utils.logger")
@@ -43,6 +44,7 @@ local Hooks = require("agentic.utils.hooks")
 --- @field _session_ready_callbacks fun(succeeded: boolean)[]
 --- @field pending_replacement_sources? table<any, boolean>
 --- @field startup_fallback_key? integer
+--- @field _delivered_hook_paths table<string, table<string, boolean>>
 local SessionManager = {}
 SessionManager.__index = SessionManager
 
@@ -65,6 +67,38 @@ local function title_from_prompt(prompt)
     end
 
     return title
+end
+
+--- @param request agentic.acp.RequestPermission
+--- @param option_id string|nil
+--- @return boolean is_rejection
+local function option_is_rejection(request, option_id)
+    if option_id == nil then
+        return true
+    end
+    local options = request and request.options
+    if type(options) == "table" then
+        for _, option in ipairs(options) do
+            if option and option.optionId == option_id then
+                return option.kind == "reject_once"
+                    or option.kind == "reject_always"
+            end
+        end
+    end
+    return option_id == "reject_once" or option_id == "reject_always"
+end
+
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @return string[] paths
+local function tracker_paths(tracker)
+    if tracker.latest_paths ~= nil then
+        return tracker.latest_paths
+    end
+    return ToolCallDiff.resolve_paths({
+        diffs = tracker.latest_diffs or tracker.diffs,
+        file_path = tracker.latest_file_path or tracker.file_path,
+        file_paths = tracker.file_paths,
+    })
 end
 
 --- @param agent agentic.acp.ACPClient
@@ -96,6 +130,7 @@ function SessionManager:new(agent, provider_name, on_new_session)
         _on_new_session = on_new_session,
         history_to_send = nil,
         _session_ready_callbacks = {},
+        _delivered_hook_paths = {},
     }, self)
 
     self.agent = agent
@@ -425,20 +460,44 @@ end
 
 --- @param tool_call_update agentic.ui.MessageWriter.ToolCallBlock
 --- @param replaying boolean|nil
-function SessionManager:_on_tool_call_update(tool_call_update, replaying)
+--- @param from_permission_request boolean|nil
+function SessionManager:_on_tool_call_update(
+    tool_call_update,
+    replaying,
+    from_permission_request
+)
+    local duplicate_permission = from_permission_request == true
+        and self.permission_manager.pending
+        and self.permission_manager.pending[tool_call_update.tool_call_id]
+            ~= nil
+    if duplicate_permission then
+        return
+    end
     if
         not self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
     then
         self:_on_tool_call(tool_call_update, replaying)
     else
-        self.message_writer:update_tool_call_block(tool_call_update)
+        self.message_writer:update_tool_call_block(tool_call_update, {
+            refresh_diff_scope = from_permission_request == true,
+        })
 
         local merged =
             self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
+        local history_record = vim.tbl_deep_extend("force", {}, merged)
+        if history_record.latest_diffs ~= nil then
+            history_record.diffs = history_record.latest_diffs
+        end
+        if
+            type(history_record.latest_file_path) == "string"
+            and history_record.latest_file_path ~= ""
+        then
+            history_record.file_path = history_record.latest_file_path
+        end
         --- @type agentic.ui.ChatHistory.ToolCall
         local tool_msg = vim.tbl_deep_extend("force", {
             type = "tool_call",
-        }, merged)
+        }, history_record)
 
         self.chat_history:update_tool_call(
             tool_call_update.tool_call_id,
@@ -449,6 +508,11 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
     local tracker =
         self.message_writer.tool_call_blocks[tool_call_update.tool_call_id]
 
+    local displayed_path = self.diff_coordinator.get_displayed_path
+            and self.diff_coordinator:get_displayed_path(
+                tool_call_update.tool_call_id
+            )
+        or nil
     local is_terminal = tool_call_update.status == "completed"
         or tool_call_update.status == "failed"
     if is_terminal then
@@ -456,16 +520,34 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
         self.diff_coordinator:clear(tool_call_update.tool_call_id, is_rejection)
     end
 
+    local is_completed = tool_call_update.status == "completed"
+    local is_failed = tool_call_update.status == "failed"
     if
-        tool_call_update.status == "completed"
+        (is_completed or is_failed)
         and tracker
         and tracker.kind
         and ACPPayloads.FILE_MUTATING_KINDS[tracker.kind]
     then
-        DiffPreview.cleanup_suggestion_buffer(
-            tracker.file_path,
-            self.diff_coordinator.diff_state
-        )
+        local cleanup_path = displayed_path
+        if cleanup_path then
+            if is_completed then
+                DiffPreview.cleanup_suggestion_buffer(
+                    cleanup_path,
+                    self.diff_coordinator.diff_state,
+                    tool_call_update.tool_call_id
+                )
+            else
+                DiffPreview.discard_suggestion_buffer(
+                    cleanup_path,
+                    self.diff_coordinator.diff_state,
+                    tool_call_update.tool_call_id
+                )
+            end
+        end
+    end
+
+    if is_terminal and self.diff_coordinator.forget then
+        self.diff_coordinator:forget(tool_call_update.tool_call_id)
     end
 
     -- Terminal status: clear the inline permission buttons.
@@ -488,26 +570,54 @@ function SessionManager:_on_tool_call_update(tool_call_update, replaying)
 
             -- Skip the hook during restore replay: the provider replays
             -- historical tool calls as "completed" but no write happened now.
-            if
-                not replaying
-                and type(tracker.file_path) == "string"
-                and tracker.file_path ~= ""
-            then
-                local abs_path = FileSystem.to_absolute_path(tracker.file_path)
-                local raw_bufnr = vim.fn.bufnr(abs_path)
-                local is_loaded = raw_bufnr ~= -1
-                    and vim.api.nvim_buf_is_loaded(raw_bufnr)
-                --- @type number|nil
-                local bufnr = is_loaded and raw_bufnr or nil
-                --- @type agentic.UserConfig.FileEditData
-                local hook_data = {
-                    filepath = abs_path,
-                    session_id = self.session_id,
-                    session_key = self.session_key,
-                    tab_page_id = self.widget:get_visible_tab_id(),
-                    bufnr = bufnr,
-                }
-                Hooks.invoke("on_file_edit", hook_data)
+            if not replaying then
+                self._delivered_hook_paths = self._delivered_hook_paths or {}
+                local delivered =
+                    self._delivered_hook_paths[tool_call_update.tool_call_id]
+                if not delivered then
+                    delivered = {}
+                    self._delivered_hook_paths[tool_call_update.tool_call_id] =
+                        delivered
+                end
+                local paths = tracker_paths(tracker)
+                for _, path in ipairs(paths) do
+                    local abs_path = FileSystem.to_absolute_path(path)
+                    if not delivered[abs_path] then
+                        delivered[abs_path] = true
+                        local raw_bufnr = vim.fn.bufnr(abs_path)
+                        local is_loaded = raw_bufnr ~= -1
+                            and vim.api.nvim_buf_is_loaded(raw_bufnr)
+                        --- @type number|nil
+                        local bufnr = is_loaded and raw_bufnr or nil
+                        --- @type agentic.UserConfig.FileEditData
+                        local hook_data = {
+                            filepath = abs_path,
+                            session_id = self.session_id,
+                            session_key = self.session_key,
+                            tab_page_id = self.widget:get_visible_tab_id(),
+                            bufnr = bufnr,
+                        }
+                        Hooks.invoke("on_file_edit", function()
+                            local live_bufnr = hook_data.bufnr
+                            if live_bufnr ~= nil then
+                                local is_bound = false
+                                if vim.api.nvim_buf_is_valid(live_bufnr) then
+                                    local name =
+                                        vim.api.nvim_buf_get_name(live_bufnr)
+                                    is_bound = vim.api.nvim_buf_is_loaded(
+                                        live_bufnr
+                                    ) and name ~= "" and FileSystem.to_absolute_path(
+                                        name
+                                    ) == abs_path
+                                end
+                                if not is_bound then
+                                    hook_data.bufnr = nil
+                                end
+                            end
+                            return hook_data
+                        end)
+                    end
+                end
             end
         end
     end
@@ -743,12 +853,19 @@ function SessionManager:_build_handlers(is_replaying)
             self:_on_tool_call(tool_call, is_replaying())
         end,
 
-        on_tool_call_update = function(tool_call_update)
+        on_tool_call_update = function(
+            tool_call_update,
+            from_permission_request
+        )
             if self._destroyed then
                 return
             end
 
-            self:_on_tool_call_update(tool_call_update, is_replaying())
+            self:_on_tool_call_update(
+                tool_call_update,
+                is_replaying(),
+                from_permission_request
+            )
         end,
 
         on_request_permission = function(request, callback)
@@ -771,19 +888,23 @@ function SessionManager:_build_handlers(is_replaying)
             local function wrapped_callback(option_id)
                 callback(option_id)
 
-                local is_rejection = option_id == "reject_once"
-                    or option_id == "reject_always"
-                self.diff_coordinator:clear(
-                    request.toolCall.toolCallId,
-                    is_rejection
-                )
+                local tool_call_id = request.toolCall.toolCallId
+                local pending = self.permission_manager.pending
+                if not (pending and pending[tool_call_id]) then
+                    local is_rejection = option_is_rejection(request, option_id)
+                    self.diff_coordinator:clear(tool_call_id, is_rejection)
+                end
 
                 if not self.permission_manager:has_pending() then
                     self:_start_spinner("generating")
                 end
             end
 
-            self.diff_coordinator:show(request.toolCall.toolCallId)
+            local tool_call_id = request.toolCall.toolCallId
+            local pending = self.permission_manager.pending
+            if not (pending and pending[tool_call_id]) then
+                self.diff_coordinator:show(tool_call_id)
+            end
             self.permission_manager:add_request(request, wrapped_callback)
         end,
     }
@@ -1053,6 +1174,7 @@ function SessionManager:destroy()
     self._session_ready_callbacks = {}
     self.pending_replacement_sources = nil
     self.history_to_send = nil
+    self._delivered_hook_paths = {}
     if self.chat_history then
         self.chat_history.session_id = nil
         self.chat_history.title = ""

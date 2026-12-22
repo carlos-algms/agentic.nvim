@@ -20,7 +20,19 @@
 --- @field new_text string[]
 --- @field old_text? string[]
 --- @field replace_all? boolean
+--- @field normalized? boolean Inputs are already normalized line arrays
 --- @field strict? boolean When true, don't return fallback blocks if match fails
+
+--- @class agentic.ui.ToolCallDiff.PathGroup
+--- @field path string First resolved path in the group
+--- @field key string Absolute path used for matching
+--- @field diffs agentic.ui.MessageWriter.ToolCallDiff[]
+
+--- @alias agentic.ui.ToolCallDiff.TrackerSource {
+---   diffs?: agentic.ui.MessageWriter.ToolCallDiff[],
+---   file_path?: string,
+---   file_paths?: string[],
+--- }
 
 --- @class agentic.ui.ToolCallDiff
 local M = {}
@@ -51,8 +63,23 @@ function M.extract_diff_blocks(opts)
         return diff_blocks
     end
 
-    local old_lines = M.normalize_to_lines(opts.old_text)
-    local new_lines = M.normalize_to_lines(opts.new_text)
+    --- @type string[]
+    local old_lines
+    --- @type string[]
+    local new_lines
+    if opts.normalized then
+        old_lines = opts.old_text ~= nil
+                and opts.old_text ~= vim.NIL
+                and opts.old_text
+            or {}
+        new_lines = opts.new_text ~= nil
+                and opts.new_text ~= vim.NIL
+                and opts.new_text
+            or {}
+    else
+        old_lines = M.normalize_to_lines(opts.old_text)
+        new_lines = M.normalize_to_lines(opts.new_text)
+    end
 
     local abs_path = FileSystem.to_absolute_path(opts.path)
     local file_lines = FileSystem.read_from_buffer_or_disk(abs_path) or {}
@@ -139,6 +166,20 @@ local function hunk_to_block(diff_block, hunk)
     return result
 end
 
+--- Represent a line array so vim.diff preserves trailing blank lines.
+--- @param lines string[]
+--- @return string
+local function lines_to_diff_string(lines)
+    if #lines == 0 then
+        return ""
+    end
+    local text = table.concat(lines, "\n")
+    if lines[#lines] == "" then
+        text = text .. "\n"
+    end
+    return text
+end
+
 --- Minimize diff blocks by removing unchanged lines using vim.diff
 --- @param diff_blocks agentic.ui.ToolCallDiff.DiffBlock[]
 --- @return agentic.ui.ToolCallDiff.DiffBlock[]
@@ -147,8 +188,8 @@ function M.minimize_diff_blocks(diff_blocks)
     local minimized = {}
 
     for _, diff_block in ipairs(diff_blocks) do
-        local old_string = table.concat(diff_block.old_lines, "\n")
-        local new_string = table.concat(diff_block.new_lines, "\n")
+        local old_string = lines_to_diff_string(diff_block.old_lines)
+        local new_string = lines_to_diff_string(diff_block.new_lines)
 
         -- Skip unchanged blocks
         if old_string ~= new_string then
@@ -246,8 +287,8 @@ function M.filter_unchanged_lines(old_lines, new_lines)
     --- @type agentic.ui.ToolCallDiff.FilteredLines
     local result = { old_lines = {}, new_lines = {}, pairs = {} }
 
-    local old_string = table.concat(old_lines, "\n")
-    local new_string = table.concat(new_lines, "\n")
+    local old_string = lines_to_diff_string(old_lines)
+    local new_string = lines_to_diff_string(new_lines)
 
     if old_string == new_string then
         return result
@@ -376,6 +417,37 @@ function M.match_or_substring_fallback(file_lines, old_lines, new_lines)
     return nil
 end
 
+--- Apply one diff entry to source lines, replacing all or the first match.
+--- @param source_lines string[]
+--- @param old_lines string[] Old text, already normalized by the caller
+--- @param new_lines string[] New text, already normalized by the caller
+--- @param replace_all boolean|nil
+--- @return string[]|nil modified_lines
+function M.apply_diff(source_lines, old_lines, new_lines, replace_all)
+    local blocks =
+        M.match_or_substring_fallback(source_lines, old_lines, new_lines)
+    if not blocks or #blocks == 0 then
+        return nil
+    end
+
+    if not replace_all then
+        blocks = { blocks[1] }
+    end
+
+    local modified = vim.deepcopy(source_lines)
+    for i = #blocks, 1, -1 do
+        local block = blocks[i]
+        for j = block.end_line, block.start_line, -1 do
+            table.remove(modified, j)
+        end
+        for j = #block.new_lines, 1, -1 do
+            table.insert(modified, block.start_line, block.new_lines[j])
+        end
+    end
+
+    return modified
+end
+
 --- Find all substring replacement occurrences in file lines
 --- @param file_lines string[] File content lines
 --- @param search_text string Text to search for
@@ -408,6 +480,113 @@ function M._find_substring_replacements(file_lines, search_text, replace_text)
     end
 
     return diff_blocks
+end
+
+--- @param tracker agentic.ui.MessageWriter.ToolCallBlock
+--- @return boolean has_diff
+function M.has_diff(tracker)
+    local diffs = tracker.diffs
+    return diffs ~= nil and #diffs > 0
+end
+
+--- Resolve the file a diff targets, falling back to the tool call's file_path.
+--- @param diff agentic.ui.MessageWriter.ToolCallDiff|nil
+--- @param tracker agentic.ui.ToolCallDiff.TrackerSource
+--- @return string|nil path
+function M.resolve_path(diff, tracker)
+    if diff and type(diff.path) == "string" and diff.path ~= "" then
+        return diff.path
+    end
+    if type(tracker.file_path) == "string" and tracker.file_path ~= "" then
+        return tracker.file_path
+    end
+    return nil
+end
+
+--- Group a tool call's diffs by absolute path, preserving first-seen order.
+--- @param tracker agentic.ui.ToolCallDiff.TrackerSource
+--- @return agentic.ui.ToolCallDiff.PathGroup[] groups
+local function group_diffs_by_path(tracker)
+    --- @type agentic.ui.ToolCallDiff.PathGroup[]
+    local groups = {}
+    --- @type table<string, agentic.ui.ToolCallDiff.PathGroup>
+    local by_key = {}
+
+    for _, diff in ipairs(tracker.diffs or {}) do
+        local path = M.resolve_path(diff, tracker)
+        if path then
+            local key = FileSystem.to_absolute_path(path)
+            local group = by_key[key]
+            if not group then
+                --- @type agentic.ui.ToolCallDiff.PathGroup
+                group = { path = path, key = key, diffs = {} }
+                by_key[key] = group
+                groups[#groups + 1] = group
+            end
+            group.diffs[#group.diffs + 1] = diff
+        end
+    end
+
+    return groups
+end
+
+--- Diffs targeting the same file as the first diff, in array order.
+--- Other files are skipped: previewing extra files opens more window pairs
+--- or overwrites the single inline preview buffer.
+--- @param tracker agentic.ui.ToolCallDiff.TrackerSource
+--- @return string|nil path
+--- @return agentic.ui.MessageWriter.ToolCallDiff[] diffs
+function M.first_path_group(tracker)
+    local diffs = tracker.diffs or {}
+    local first = diffs[1]
+    if not first then
+        return nil, {}
+    end
+    local target_path = M.resolve_path(first, tracker)
+    if not target_path then
+        return nil, {}
+    end
+    local first_group = group_diffs_by_path(tracker)[1]
+    if not first_group then
+        return target_path, {}
+    end
+    return first_group.path, first_group.diffs
+end
+
+--- Unique file paths touched by a tool call's diffs and locations, in order.
+--- @param tracker agentic.ui.ToolCallDiff.TrackerSource
+--- @return string[] paths
+function M.resolve_paths(tracker)
+    --- @type string[]
+    local paths = {}
+    local seen = {}
+    local function add_path(path)
+        if type(path) ~= "string" or path == "" then
+            return
+        end
+        local key = FileSystem.to_absolute_path(path)
+        if not seen[key] then
+            seen[key] = true
+            paths[#paths + 1] = path
+        end
+    end
+
+    local diffs = tracker.diffs or {}
+    for _, diff in ipairs(diffs) do
+        add_path(M.resolve_path(diff, tracker))
+    end
+    if #diffs == 0 then
+        add_path(M.resolve_path(nil, tracker))
+    end
+    for _, path in ipairs(tracker.file_paths or {}) do
+        add_path(path)
+    end
+
+    if #paths == 0 then
+        add_path(M.resolve_path(nil, tracker))
+    end
+
+    return paths
 end
 
 return M

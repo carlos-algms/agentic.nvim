@@ -128,6 +128,62 @@ ask often.
   buffer is shown in a window. Creating a buffer and changing it in the same
   tick costs no I/O and shows nothing.
 
+## Failure and partial state
+
+- Partial provider merges: keep frozen rendered diffs separate from the latest
+  provider diffs and paths read by side effects (hooks, history, cleanup).
+  Provider collections replace wholesale when present, including an empty list;
+  omitted fields keep the previous latest value; never deep-merge provider list
+  fields. Union diff paths and location paths for side effects. When diffs are
+  empty, include the scalar `file_path` fallback first so a `rawInput` target
+  survives a different `locations` list. History uses latest provider diffs and
+  file path so handoff replays the final state. A permission update refreshes
+  rendered diffs from latest state; ordinary updates keep rendered diffs
+  frozen. A duplicate permission update for a pending tool call is ignored
+  before block, history, or latest-metadata updates so cancelled request data
+  cannot render or reach completion hooks. Tests:
+  `lua/agentic/ui/message_writer.test.lua::"keeps latest provider data when an update omits it"`,
+  `::"replaces latest diffs with an explicit empty list"`,
+  `::"refreshes rendered diffs for the first permission scope"`,
+  `::"keeps supplied latest metadata and rendered fields on replay"`,
+  `lua/agentic/session_manager.test.lua::"ignores duplicate permission updates for a pending tool call"`,
+  `lua/agentic/session_manager.test.lua::"does not send cancelled duplicate paths to on_file_edit"`,
+  `::"keeps the scalar path alongside different locations"`,
+  `lua/agentic/ui/tool_call_diff.test.lua::"keeps the scalar path alongside locations without diffs"`,
+  `lua/agentic/provider_switcher.test.lua::"strips inherited hook state from copied tool calls"`,
+  and
+  `lua/agentic/ui/message_writer.test.lua::"keeps diff paths when a location update names another path"`.
+- Side effects read latest provider state, not frozen data. Clean up only the
+  path each call displayed on terminal cleanup; completion cleans and failure
+  discards only a suggestion whose path it displayed and that still belongs to
+  that tool call, never falling back to tracker paths. Clear checks ownership
+  on the resource being cleared: a matching split clears despite an unrelated
+  inline owner, and clearing skips a successor inline preview, split entry, or
+  persisted suggestion buffer. Empty-replacement classification uses only the
+  owning tool call's preview before the original target. Completion hooks are
+  idempotent per tool call and path across repeated terminal updates. Rejection
+  classification reads the chosen option's `kind`, never option IDs. Tests:
+  `lua/agentic/session_manager.test.lua::"invokes on_file_edit once per path across repeated completions"`,
+  `lua/agentic/session_manager.test.lua::"invokes on_file_edit for the same path in separate tool calls"`,
+  `lua/agentic/session_manager.test.lua::"cleans the displayed suggestion path after retargeting"`,
+  `lua/agentic/session_manager.test.lua::"does not clean a suggestion for a completion with no display"`,
+  `lua/agentic/session_manager.test.lua::"does not discard a suggestion for a failed call with no display"`,
+  `lua/agentic/session_manager.test.lua::"classifies rejection by option kind, not option id"`,
+  `lua/agentic/acp/acp_client.test.lua::"marks permission tool-call updates as permission-origin"`,
+  `lua/agentic/session_manager.test.lua::"discards the suggestion buffer on failure"`,
+  `lua/agentic/session_manager.test.lua::"keeps an accepted successor suggestion when an earlier call fails"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"does not clear a successor preview"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"keeps a successor split when an earlier call clears"`,
+  `lua/agentic/ui/diff_coordinator.test.lua::"clears a split while another call owns an inline suggestion"`,
+  `lua/agentic/ui/diff_preview.test.lua::"keeps a successor suggestion after an earlier call cleans up"`,
+  `lua/agentic/ui/diff_preview.test.lua::"does not compose a successor diff against an unapproved suggestion"`,
+  `lua/agentic/ui/diff_preview.test.lua::"ignores another call's empty split when classifying empty replacement"`,
+  `lua/agentic/ui/diff_preview.test.lua::"discards a suggestion buffer without promoting it"`,
+  and
+  `lua/agentic/ui/diff_coordinator.test.lua::"retires a split without inline fallback when composition restores original"`.
+- Preview composition, ownership, and suggestion cleanup are specified in
+  `lua/agentic/ui/AGENTS.md`.
+
 ## Banned calls
 
 Root `AGENTS.md` lists these in one line each. This section holds the reason and

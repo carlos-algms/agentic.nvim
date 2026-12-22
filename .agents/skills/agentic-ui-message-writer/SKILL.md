@@ -28,7 +28,7 @@ fallback windows, hidden floats, and buffer redirection, see
 - Tool-call body updates replace only the body between stable anchor pads.
 - Manual folds only. Never `foldexpr`; read ADR 0001 before proposing foldexpr
   workarounds.
-- `tracker.rendered_button_count` is render-path-only state.
+- The block's `rendered_button_count` is render-path-only state.
 
 ## Tool-call layout
 
@@ -125,8 +125,22 @@ clear thinking state first or the next thought extends the wrong extmark.
 
 - `vim.schedule` between mutation and `G0zb`: redraw can run with stale topline.
 - Replacing the whole tool-call range: manual fold dies.
-- Re-rendering tool-call body after `tracker.diff` exists: preview consistency
-  breaks. Once a diff exists, refresh only header/status.
+- Re-rendering a tool-call body after its rendered diffs exist: preview
+  consistency breaks. Once a diff exists, later ordinary updates refresh only
+  header/status; the first permission update refreshes rendered diffs from the
+  effective latest state.
+- Freeze rendered state, never provider state. Keep rendered diffs separate
+  from latest provider diffs and paths used by hooks, history, and cleanup. A
+  present collection field replaces wholesale, including an empty list; an
+  omitted field keeps the previous latest value. The permission update
+  refreshes rendered diffs; ordinary updates keep them frozen. Tests:
+  `lua/agentic/ui/message_writer.test.lua::"keeps latest provider data when an update omits it"`,
+  `::"replaces latest diffs with an explicit empty list"`,
+  `::"refreshes rendered diffs for the first permission scope"`,
+  and `::"keeps supplied latest metadata and rendered fields on replay"`.
+- Preview composition, ownership, and suggestion cleanup live in
+  `lua/agentic/ui/AGENTS.md`; provider path rules also live in skill
+  `agentic-acp-protocol-flow` reference `references/tool-calls-permissions.md`.
 - Overwriting status/button rows while permission is pending: buttons disappear
   until the next focus repaint. Use `_render_permission_section`.
 
