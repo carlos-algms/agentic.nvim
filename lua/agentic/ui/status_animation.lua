@@ -41,8 +41,8 @@ end
 function StatusAnimation:start(state)
     self:stop()
 
-    -- `stop` cannot un-queue an already-fired `vim.defer_fn` callback.
-    -- Regression: status_animation.test.lua::"drops a stale frame instead of scheduling a successor"
+    -- `stop` cannot un-queue an already-fired `vim.defer_fn` callback;
+    -- bumping the epoch makes that stale callback a no-op.
     self._epoch = self._epoch + 1
 
     self._state = state

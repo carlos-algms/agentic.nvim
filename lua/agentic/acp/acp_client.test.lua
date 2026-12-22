@@ -214,134 +214,149 @@ describe("ACPClient", function()
         create_transport_stub:revert()
     end)
 
-    describe("create_session cwd", function()
-        local cases = {
-            { name = "uses the current CWD without callbacks" },
-            {
-                name = "prefers the per-call CWD",
-                per_call = "/per-call",
-                global = "/global",
-                expected = "/per-call",
-            },
-            {
-                name = "falls back from a nil per-call result",
-                has_per_call = true,
-                global = "/global",
-                expected = "/global",
-            },
-            {
-                name = "falls back from an empty per-call result",
-                per_call = "",
-                global = "/global",
-                expected = "/global",
-            },
-            {
-                name = "falls back from a non-string per-call result",
-                per_call = 42,
-                global = "/global",
-                expected = "/global",
-            },
-            {
-                name = "falls back from a relative per-call path",
-                per_call = "relative/path",
-                global = "/global",
-                expected = "/global",
-            },
-            {
-                name = "uses the global CWD without a per-call callback",
-                global = "/global",
-                expected = "/global",
-            },
-            { name = "falls back from a nil global result", has_global = true },
-            { name = "falls back from an empty global result", global = "" },
-            {
-                name = "falls back from a relative global path",
-                global = "relative/path",
-            },
-            {
-                name = "falls back from a per-call error",
-                per_call_error = true,
-                global = "/global",
-                expected = "/global",
-            },
-            { name = "falls back from a global error", global_error = true },
-        }
+    describe(
+        "session CWD prefers the per-call callback then the global one",
+        function()
+            local cases = {
+                { name = "uses the current CWD without callbacks" },
+                {
+                    name = "prefers the per-call CWD",
+                    per_call = "/per-call",
+                    global = "/global",
+                    expected = "/per-call",
+                },
+                {
+                    name = "falls back from a nil per-call result",
+                    has_per_call = true,
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "falls back from an empty per-call result",
+                    per_call = "",
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "falls back from a non-string per-call result",
+                    per_call = 42,
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "falls back from a relative per-call path",
+                    per_call = "relative/path",
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "uses the global CWD without a per-call callback",
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "falls back from a nil global result",
+                    has_global = true,
+                },
+                {
+                    name = "falls back from an empty global result",
+                    global = "",
+                },
+                {
+                    name = "falls back from a relative global path",
+                    global = "relative/path",
+                },
+                {
+                    name = "falls back from a per-call error",
+                    per_call_error = true,
+                    global = "/global",
+                    expected = "/global",
+                },
+                {
+                    name = "falls back from a global error",
+                    global_error = true,
+                },
+            }
 
-        for _, case in ipairs(cases) do
-            it(case.name, function()
-                local client = create_ready_client()
-                local sent = capture_sent()
-                local current_cwd = vim.fn.getcwd()
-                local per_call_args = {}
-                local global_args = {}
-                local per_call_callback
-                local has_per_call = case.per_call ~= nil
-                    or case.has_per_call
-                    or case.per_call_error
-                local has_global = case.global ~= nil
-                    or case.has_global
-                    or case.global_error
+            for _, case in ipairs(cases) do
+                it(case.name, function()
+                    local client = create_ready_client()
+                    local sent = capture_sent()
+                    local current_cwd = vim.fn.getcwd()
+                    local per_call_args = {}
+                    local global_args = {}
+                    local per_call_callback
+                    local has_per_call = case.per_call ~= nil
+                        or case.has_per_call
+                        or case.per_call_error
+                    local has_global = case.global ~= nil
+                        or case.has_global
+                        or case.global_error
 
-                if has_per_call then
-                    per_call_callback = function(cwd)
-                        per_call_args[#per_call_args + 1] = cwd
-                        if case.per_call_error then
-                            error("per-call callback failed")
+                    if has_per_call then
+                        per_call_callback = function(cwd)
+                            per_call_args[#per_call_args + 1] = cwd
+                            if case.per_call_error then
+                                error("per-call callback failed")
+                            end
+                            return case.per_call
                         end
-                        return case.per_call
                     end
-                end
-                if has_global then
-                    Config.acp_configs.session_cwd = function(cwd)
-                        global_args[#global_args + 1] = cwd
-                        if case.global_error then
-                            error("global callback failed")
+                    if has_global then
+                        Config.acp_configs.session_cwd = function(cwd)
+                            global_args[#global_args + 1] = cwd
+                            if case.global_error then
+                                error("global callback failed")
+                            end
+                            return case.global
                         end
-                        return case.global
                     end
-                end
 
-                client:create_session(
-                    NOOP_HANDLERS,
-                    function() end,
-                    per_call_callback
-                )
+                    client:create_session(
+                        NOOP_HANDLERS,
+                        function() end,
+                        per_call_callback
+                    )
 
-                assert.equal(case.expected or current_cwd, sent[1].params.cwd)
-                assert.equal("session/new", sent[1].method)
-                assert.same(
-                    has_per_call and { current_cwd } or {},
-                    per_call_args
-                )
-                assert.same(
-                    has_global
-                            and case.expected ~= "/per-call"
-                            and { current_cwd }
-                        or {},
-                    global_args
-                )
-            end)
-        end
-
-        it(
-            "resolves a distinct CWD for each request on a shared client",
-            function()
-                local client = create_ready_client()
-                local sent = capture_sent()
-                local cwd = "/first"
-                Config.acp_configs.session_cwd = function()
-                    return cwd
-                end
-
-                client:create_session(NOOP_HANDLERS, function() end)
-                cwd = "/second"
-                client:create_session(NOOP_HANDLERS, function() end)
-
-                assert.equal("/first", sent[1].params.cwd)
-                assert.equal("/second", sent[2].params.cwd)
+                    assert.equal(
+                        case.expected or current_cwd,
+                        sent[1].params.cwd
+                    )
+                    assert.equal("session/new", sent[1].method)
+                    assert.same(
+                        has_per_call and { current_cwd } or {},
+                        per_call_args
+                    )
+                    assert.same(
+                        has_global
+                                and case.expected ~= "/per-call"
+                                and { current_cwd }
+                            or {},
+                        global_args
+                    )
+                end)
             end
-        )
-    end)
+
+            it(
+                "resolves a distinct CWD for each request on a shared client",
+                function()
+                    local client = create_ready_client()
+                    local sent = capture_sent()
+                    local cwd = "/first"
+                    Config.acp_configs.session_cwd = function()
+                        return cwd
+                    end
+
+                    client:create_session(NOOP_HANDLERS, function() end)
+                    cwd = "/second"
+                    client:create_session(NOOP_HANDLERS, function() end)
+
+                    assert.equal("/first", sent[1].params.cwd)
+                    assert.equal("/second", sent[2].params.cwd)
+                end
+            )
+        end
+    )
 
     describe("initialize", function()
         it("advertises boolean session config options as an object", function()
@@ -975,133 +990,142 @@ describe("ACPClient", function()
         end)
     end)
 
-    describe("_drain_pending_callbacks", function()
-        local original_schedule = vim.schedule
+    describe(
+        "drains pending callbacks so callers cannot hang on disconnect or error",
+        function()
+            local original_schedule = vim.schedule
 
-        before_each(function()
-            -- Drain uses vim.schedule to avoid fast-event errors;
-            -- run synchronously in tests so assertions work
-            --- @diagnostic disable-next-line: duplicate-set-field
-            vim.schedule = function(fn)
-                fn()
-            end
-        end)
-
-        after_each(function()
-            vim.schedule = original_schedule
-        end)
-
-        it("calls pending callbacks with error when disconnected", function()
-            local client = create_ready_client()
-
-            -- Register a pending callback via send_prompt (transport stub is a noop)
-            --- @type table|nil
-            local received_result
-            --- @type agentic.acp.ACPError|nil
-            local received_err
-            local callback_called = false
-
-            client:send_prompt("sid-1", {}, function(result, err)
-                callback_called = true
-                received_result = result
-                received_err = err
+            before_each(function()
+                -- Drain uses vim.schedule to avoid fast-event errors;
+                -- run synchronously in tests so assertions work
+                --- @diagnostic disable-next-line: duplicate-set-field
+                vim.schedule = function(fn)
+                    fn()
+                end
             end)
 
-            -- Callback should NOT have been called yet (transport is a noop stub)
-            assert.is_false(callback_called)
+            after_each(function()
+                vim.schedule = original_schedule
+            end)
 
-            -- Simulate disconnect via the on_state_change callback
-            assert.is_not_nil(captured_on_state_change)
-            --- @cast captured_on_state_change fun(state: agentic.acp.ClientConnectionState)
-            captured_on_state_change("disconnected")
+            it(
+                "calls pending callbacks with error when disconnected",
+                function()
+                    local client = create_ready_client()
 
-            -- Callback should now have been called with error
-            assert.is_true(callback_called)
-            assert.is_nil(received_result)
-            assert.is_not_nil(received_err)
-            --- @cast received_err agentic.acp.ACPError
-            assert.equal(
-                ACPClient.ERROR_CODES.TRANSPORT_ERROR,
-                received_err.code
+                    -- Register a pending callback via send_prompt (transport stub is a noop)
+                    --- @type table|nil
+                    local received_result
+                    --- @type agentic.acp.ACPError|nil
+                    local received_err
+                    local callback_called = false
+
+                    client:send_prompt("sid-1", {}, function(result, err)
+                        callback_called = true
+                        received_result = result
+                        received_err = err
+                    end)
+
+                    -- Callback should NOT have been called yet (transport is a noop stub)
+                    assert.is_false(callback_called)
+
+                    -- Simulate disconnect via the on_state_change callback
+                    assert.is_not_nil(captured_on_state_change)
+                    --- @cast captured_on_state_change fun(state: agentic.acp.ClientConnectionState)
+                    captured_on_state_change("disconnected")
+
+                    -- Callback should now have been called with error
+                    assert.is_true(callback_called)
+                    assert.is_nil(received_result)
+                    assert.is_not_nil(received_err)
+                    --- @cast received_err agentic.acp.ACPError
+                    assert.equal(
+                        ACPClient.ERROR_CODES.TRANSPORT_ERROR,
+                        received_err.code
+                    )
+                    assert.equal("disconnected", received_err.message)
+                end
             )
-            assert.equal("disconnected", received_err.message)
-        end)
 
-        it("calls pending callbacks with error on error state", function()
-            local client = create_ready_client()
+            it("calls pending callbacks with error on error state", function()
+                local client = create_ready_client()
 
-            local callback_called = false
-            --- @type agentic.acp.ACPError|nil
-            local received_err
+                local callback_called = false
+                --- @type agentic.acp.ACPError|nil
+                local received_err
 
-            client:send_prompt("sid-1", {}, function(_result, err)
-                callback_called = true
-                received_err = err
+                client:send_prompt("sid-1", {}, function(_result, err)
+                    callback_called = true
+                    received_err = err
+                end)
+
+                assert.is_false(callback_called)
+
+                assert.is_not_nil(captured_on_state_change)
+                --- @cast captured_on_state_change fun(state: agentic.acp.ClientConnectionState)
+                captured_on_state_change("error")
+
+                assert.is_true(callback_called)
+                assert.is_not_nil(received_err)
+                --- @cast received_err agentic.acp.ACPError
+                assert.equal(
+                    ACPClient.ERROR_CODES.TRANSPORT_ERROR,
+                    received_err.code
+                )
+                assert.equal("error", received_err.message)
             end)
 
-            assert.is_false(callback_called)
+            it(
+                "does not drain callbacks on normal state transitions",
+                function()
+                    local client = create_ready_client()
 
-            assert.is_not_nil(captured_on_state_change)
-            --- @cast captured_on_state_change fun(state: agentic.acp.ClientConnectionState)
-            captured_on_state_change("error")
+                    local callback_called = false
 
-            assert.is_true(callback_called)
-            assert.is_not_nil(received_err)
-            --- @cast received_err agentic.acp.ACPError
-            assert.equal(
-                ACPClient.ERROR_CODES.TRANSPORT_ERROR,
-                received_err.code
+                    client:send_prompt("sid-1", {}, function()
+                        callback_called = true
+                    end)
+
+                    assert.is_false(callback_called)
+
+                    -- Transition to "ready" should NOT drain callbacks
+                    assert.is_not_nil(captured_on_state_change)
+                    --- @cast captured_on_state_change fun(state: agentic.acp.ClientConnectionState)
+                    captured_on_state_change("ready")
+                    vim.uv.sleep(10) -- flush any potential vim.schedule
+
+                    assert.is_false(callback_called)
+                end
             )
-            assert.equal("error", received_err.message)
-        end)
 
-        it("does not drain callbacks on normal state transitions", function()
-            local client = create_ready_client()
+            it("drains multiple pending callbacks", function()
+                local client = create_ready_client()
 
-            local callback_called = false
+                local calls = { false, false, false }
 
-            client:send_prompt("sid-1", {}, function()
-                callback_called = true
+                client:send_prompt("sid-1", {}, function()
+                    calls[1] = true
+                end)
+                client:send_prompt("sid-1", {}, function()
+                    calls[2] = true
+                end)
+                client:send_prompt("sid-1", {}, function()
+                    calls[3] = true
+                end)
+
+                assert.is_not_nil(captured_on_state_change)
+                --- @cast captured_on_state_change fun(state: agentic.acp.ClientConnectionState)
+                captured_on_state_change("disconnected")
+
+                assert.is_true(calls[1])
+                assert.is_true(calls[2])
+                assert.is_true(calls[3])
+
+                -- callbacks table should be empty after drain
+                assert.equal(0, vim.tbl_count(client.callbacks))
             end)
-
-            assert.is_false(callback_called)
-
-            -- Transition to "ready" should NOT drain callbacks
-            assert.is_not_nil(captured_on_state_change)
-            --- @cast captured_on_state_change fun(state: agentic.acp.ClientConnectionState)
-            captured_on_state_change("ready")
-            vim.uv.sleep(10) -- flush any potential vim.schedule
-
-            assert.is_false(callback_called)
-        end)
-
-        it("drains multiple pending callbacks", function()
-            local client = create_ready_client()
-
-            local calls = { false, false, false }
-
-            client:send_prompt("sid-1", {}, function()
-                calls[1] = true
-            end)
-            client:send_prompt("sid-1", {}, function()
-                calls[2] = true
-            end)
-            client:send_prompt("sid-1", {}, function()
-                calls[3] = true
-            end)
-
-            assert.is_not_nil(captured_on_state_change)
-            --- @cast captured_on_state_change fun(state: agentic.acp.ClientConnectionState)
-            captured_on_state_change("disconnected")
-
-            assert.is_true(calls[1])
-            assert.is_true(calls[2])
-            assert.is_true(calls[3])
-
-            -- callbacks table should be empty after drain
-            assert.equal(0, vim.tbl_count(client.callbacks))
-        end)
-    end)
+        end
+    )
 
     describe("__with_subscriber", function()
         it("delivers to a subscriber that is still registered", function()
@@ -1449,7 +1473,7 @@ describe("ACPClient", function()
         end)
     end)
 
-    describe("__handle_request_permission", function()
+    describe("answers permission requests without stranding ids", function()
         local REQUEST = {
             sessionId = "s1",
             toolCall = { toolCallId = "tc-1", kind = "edit" },
@@ -1466,49 +1490,54 @@ describe("ACPClient", function()
         -- subscriber when the request arrives, so `__with_subscriber` never
         -- schedules. Unanswered, the JSON-RPC request hangs the subprocess every
         -- other session shares.
-        it(
-            "answers cancelled when no subscriber was ever registered",
-            function()
+        describe("answers cancelled when no subscriber is available", function()
+            it(
+                "answers cancelled when no subscriber was ever registered",
+                function()
+                    local client = create_ready_client()
+                    local sent = capture_sent()
+                    local queue = queue_schedules()
+
+                    assert.is_nil(client.subscribers["s1"])
+
+                    --- @diagnostic disable-next-line: invisible
+                    client:__handle_request_permission(13, REQUEST)
+
+                    -- Answered synchronously: nothing was queued to drain.
+                    assert.equal(0, #queue)
+
+                    assert.equal(1, #sent)
+                    assert.equal(13, sent[1].id)
+                    assert.same(
+                        { outcome = { outcome = "cancelled" } },
+                        sent[1].result
+                    )
+                end
+            )
+
+            it("answers cancelled when the subscriber is gone", function()
                 local client = create_ready_client()
                 local sent = capture_sent()
                 local queue = queue_schedules()
 
-                assert.is_nil(client.subscribers["s1"])
-
+                client.subscribers["s1"] = NOOP_HANDLERS
                 --- @diagnostic disable-next-line: invisible
-                client:__handle_request_permission(13, REQUEST)
+                client:__handle_request_permission(7, REQUEST)
 
-                -- Answered synchronously: nothing was queued to drain.
-                assert.equal(0, #queue)
+                -- `cancel_session` drops the subscriber while the request is queued.
+                -- A response is still owed: the subprocess is shared across every
+                -- session.
+                client.subscribers["s1"] = nil
+
+                drain(queue)
 
                 assert.equal(1, #sent)
-                assert.equal(13, sent[1].id)
+                assert.equal(7, sent[1].id)
                 assert.same(
                     { outcome = { outcome = "cancelled" } },
                     sent[1].result
                 )
-            end
-        )
-
-        it("answers cancelled when the subscriber is gone", function()
-            local client = create_ready_client()
-            local sent = capture_sent()
-            local queue = queue_schedules()
-
-            client.subscribers["s1"] = NOOP_HANDLERS
-            --- @diagnostic disable-next-line: invisible
-            client:__handle_request_permission(7, REQUEST)
-
-            -- `cancel_session` drops the subscriber while the request is queued.
-            -- A response is still owed: the subprocess is shared across every
-            -- session.
-            client.subscribers["s1"] = nil
-
-            drain(queue)
-
-            assert.equal(1, #sent)
-            assert.equal(7, sent[1].id)
-            assert.same({ outcome = { outcome = "cancelled" } }, sent[1].result)
+            end)
         end)
 
         it(
@@ -1545,106 +1574,129 @@ describe("ACPClient", function()
             end
         )
 
-        -- A malformed request still carries a JSON-RPC `id`. Throwing left it
-        -- unanswered AND threw through the transport read loop, hanging the
-        -- subprocess every other session shares.
-        it("answers cancelled when the request is invalid", function()
-            local client = create_ready_client()
-            local sent = capture_sent()
-            local queue = queue_schedules()
+        describe(
+            "answers cancelled when the request payload is malformed",
+            function()
+                -- A malformed request still carries a JSON-RPC `id`. Throwing left it
+                -- unanswered AND threw through the transport read loop, hanging the
+                -- subprocess every other session shares.
+                it("answers cancelled when the request is invalid", function()
+                    local client = create_ready_client()
+                    local sent = capture_sent()
+                    local queue = queue_schedules()
 
-            -- `pcall` result is asserted: a handler that answers cancelled and
-            -- THEN throws still breaks the caller, so the throw must fail the
-            -- test loudly with its message rather than be swallowed.
-            local ok, err = pcall(function()
-                --- @diagnostic disable-next-line: invisible, missing-fields
-                client:__handle_request_permission(15, { sessionId = "s1" })
-            end)
-            assert.equal(ok, true)
-            assert.is_nil(err)
+                    -- `pcall` result is asserted: a handler that answers cancelled and
+                    -- THEN throws still breaks the caller, so the throw must fail the
+                    -- test loudly with its message rather than be swallowed.
+                    local ok, err = pcall(function()
+                        --- @type agentic.acp.RequestPermission
+                        --- @diagnostic disable-next-line: missing-fields
+                        local invalid = { sessionId = "s1" }
+                        --- @diagnostic disable-next-line: invisible
+                        client:__handle_request_permission(15, invalid)
+                    end)
+                    assert.equal(ok, true)
+                    assert.is_nil(err)
 
-            -- Answered synchronously: no subscriber lookup happens at all.
-            assert.equal(0, #queue)
+                    -- Answered synchronously: no subscriber lookup happens at all.
+                    assert.equal(0, #queue)
 
-            assert.equal(1, #sent)
-            assert.equal(15, sent[1].id)
-            assert.same({ outcome = { outcome = "cancelled" } }, sent[1].result)
-        end)
+                    assert.equal(1, #sent)
+                    assert.equal(15, sent[1].id)
+                    assert.same(
+                        { outcome = { outcome = "cancelled" } },
+                        sent[1].result
+                    )
+                end)
 
-        -- `_handle_message` dispatches on `method` alone and forwards
-        -- `message.params` unchecked, so a frame with no `params` reaches the
-        -- handler with a nil request. Indexing it threw through the transport
-        -- read loop and left the `id` unanswered.
-        it("answers cancelled when the request payload is missing", function()
-            local client = create_ready_client()
-            local sent = capture_sent()
-            local queue = queue_schedules()
+                -- `_handle_message` dispatches on `method` alone and forwards
+                -- `message.params` unchecked, so a frame with no `params` reaches the
+                -- handler with a nil request. Indexing it threw through the transport
+                -- read loop and left the `id` unanswered.
+                it(
+                    "answers cancelled when the request payload is missing",
+                    function()
+                        local client = create_ready_client()
+                        local sent = capture_sent()
+                        local queue = queue_schedules()
 
-            -- `pcall` result is asserted: a handler that answers cancelled and
-            -- THEN throws still breaks the caller, so the throw must fail the
-            -- test loudly with its message rather than be swallowed.
-            local ok, err = pcall(function()
-                --- @diagnostic disable-next-line: invisible
-                client:__handle_request_permission(17, nil)
-            end)
-            assert.equal(ok, true)
-            assert.is_nil(err)
+                        -- `pcall` result is asserted: a handler that answers cancelled and
+                        -- THEN throws still breaks the caller, so the throw must fail the
+                        -- test loudly with its message rather than be swallowed.
+                        local ok, err = pcall(function()
+                            --- @diagnostic disable-next-line: invisible
+                            client:__handle_request_permission(17, nil)
+                        end)
+                        assert.equal(ok, true)
+                        assert.is_nil(err)
 
-            -- Answered synchronously: no subscriber lookup happens at all.
-            assert.equal(0, #queue)
+                        -- Answered synchronously: no subscriber lookup happens at all.
+                        assert.equal(0, #queue)
 
-            assert.equal(1, #sent)
-            assert.equal(17, sent[1].id)
-            assert.same({ outcome = { outcome = "cancelled" } }, sent[1].result)
-        end)
+                        assert.equal(1, #sent)
+                        assert.equal(17, sent[1].id)
+                        assert.same(
+                            { outcome = { outcome = "cancelled" } },
+                            sent[1].result
+                        )
+                    end
+                )
 
-        -- A truthy non-table `toolCall` passes a `not request.toolCall` guard.
-        -- `__build_tool_call_message` then indexes it inside the scheduled
-        -- subscriber dispatch: a number throws ("attempt to index a number
-        -- value"), leaving the JSON-RPC `id` unanswered. A string would only
-        -- yield a junk-but-harmless message, so the number is the shape that
-        -- genuinely fails.
-        it("answers cancelled when the tool call is malformed", function()
-            local client = create_ready_client()
-            local sent = capture_sent()
-            local queue = queue_schedules()
+                -- A truthy non-table `toolCall` passes a `not request.toolCall` guard.
+                -- `__build_tool_call_message` then indexes it inside the scheduled
+                -- subscriber dispatch: a number throws ("attempt to index a number
+                -- value"), leaving the JSON-RPC `id` unanswered. A string would only
+                -- yield a junk-but-harmless message, so the number is the shape that
+                -- genuinely fails.
+                it(
+                    "answers cancelled when the tool call is malformed",
+                    function()
+                        local client = create_ready_client()
+                        local sent = capture_sent()
+                        local queue = queue_schedules()
 
-            local asked = spy.new(function() end)
+                        local asked = spy.new(function() end)
 
-            --- @type agentic.acp.ClientHandlers
-            local handlers = {
-                on_session_update = function() end,
-                on_error = function() end,
-                on_tool_call = function() end,
-                on_tool_call_update = function() end,
-                on_request_permission = function(request, callback)
-                    asked(request, callback)
-                end,
-            }
+                        --- @type agentic.acp.ClientHandlers
+                        local handlers = {
+                            on_session_update = function() end,
+                            on_error = function() end,
+                            on_tool_call = function() end,
+                            on_tool_call_update = function() end,
+                            on_request_permission = function(request, callback)
+                                asked(request, callback)
+                            end,
+                        }
 
-            client.subscribers["s1"] = handlers
+                        client.subscribers["s1"] = handlers
 
-            --- @type agentic.acp.RequestPermission
-            --- @diagnostic disable-next-line: assign-type-mismatch, missing-fields
-            local malformed = { sessionId = "s1", toolCall = 42 }
+                        --- @type agentic.acp.RequestPermission
+                        --- @diagnostic disable-next-line: assign-type-mismatch, missing-fields
+                        local malformed = { sessionId = "s1", toolCall = 42 }
 
-            -- `vim.schedule` is stubbed, so a throw from the scheduled body
-            -- escapes into `drain` instead of dying on the (real) event loop.
-            -- Captured here so the payload assertions below report the failure.
-            local ok, err = pcall(function()
-                --- @diagnostic disable-next-line: invisible
-                client:__handle_request_permission(19, malformed)
+                        -- `vim.schedule` is stubbed, so a throw from the scheduled body
+                        -- escapes into `drain` instead of dying on the (real) event loop.
+                        -- Captured here so the payload assertions below report the failure.
+                        local ok, err = pcall(function()
+                            --- @diagnostic disable-next-line: invisible
+                            client:__handle_request_permission(19, malformed)
 
-                drain(queue)
-            end)
-            assert.equal(ok, true)
-            assert.is_nil(err)
+                            drain(queue)
+                        end)
+                        assert.equal(ok, true)
+                        assert.is_nil(err)
 
-            assert.equal(#sent, 1)
-            assert.equal(sent[1].id, 19)
-            assert.equal(sent[1].result.outcome.outcome, "cancelled")
-            assert.equal(asked.call_count, 0)
-        end)
+                        assert.equal(#sent, 1)
+                        assert.equal(sent[1].id, 19)
+                        assert.equal(
+                            sent[1].result.outcome.outcome,
+                            "cancelled"
+                        )
+                        assert.equal(asked.call_count, 0)
+                    end
+                )
+            end
+        )
 
         it("answers selected when the user picks an option", function()
             local client = create_ready_client()
@@ -1716,176 +1768,210 @@ describe("ACPClient", function()
             assert.same({ true }, origins)
         end)
 
-        -- The subprocess is shared across every session, so a stranded `id`
-        -- hangs all of them, not just this one.
-        it("answers cancelled when on_request_permission throws", function()
-            local client = create_ready_client()
-            local sent = capture_sent()
-            local queue = queue_schedules()
-
-            --- @type agentic.acp.ClientHandlers
-            local handlers = {
-                on_session_update = function() end,
-                on_error = function() end,
-                on_tool_call = function() end,
-                on_tool_call_update = function() end,
-                on_request_permission = function()
-                    error("boom in on_request_permission")
-                end,
-            }
-
-            client.subscribers["s1"] = handlers
-
-            local ok, err = pcall(function()
-                --- @diagnostic disable-next-line: invisible
-                client:__handle_request_permission(21, REQUEST)
-
-                drain(queue)
-            end)
-            assert.equal(ok, true)
-            assert.is_nil(err)
-
-            assert.equal(#sent, 1)
-            assert.equal(sent[1].id, 21)
-            assert.equal(sent[1].result.outcome.outcome, "cancelled")
-            assert.spy(logger_notify_stub).was.called(1)
-            assert.truthy(
-                logger_notify_stub.calls[1][1]:match(
-                    "boom in on_request_permission"
-                )
-            )
-        end)
-
-        -- The permission flow renders the tool call before prompting, so a
-        -- throw in `on_tool_call_update` aborts the dispatch before
-        -- `on_request_permission` is ever reached.
-        it("answers cancelled when on_tool_call_update throws", function()
-            local client = create_ready_client()
-            local sent = capture_sent()
-            local queue = queue_schedules()
-
-            local asked = spy.new(function() end)
-
-            --- @type agentic.acp.ClientHandlers
-            local handlers = {
-                on_session_update = function() end,
-                on_error = function() end,
-                on_tool_call = function() end,
-                on_tool_call_update = function()
-                    error("boom in on_tool_call_update")
-                end,
-                on_request_permission = function(request, callback)
-                    asked(request, callback)
-                end,
-            }
-
-            client.subscribers["s1"] = handlers
-
-            local ok, err = pcall(function()
-                --- @diagnostic disable-next-line: invisible
-                client:__handle_request_permission(23, REQUEST)
-
-                drain(queue)
-            end)
-            assert.equal(ok, true)
-            assert.is_nil(err)
-
-            assert.equal(#sent, 1)
-            assert.equal(sent[1].id, 23)
-            assert.equal(sent[1].result.outcome.outcome, "cancelled")
-            assert.equal(asked.call_count, 0)
-        end)
-
-        -- `toolCall` is a table, so the pre-dispatch type guard passes, but
-        -- `update.content` elements are unchecked: `content.type` on a number
-        -- throws inside the scheduled `__build_tool_call_message`.
-        it(
-            "answers cancelled when the nested tool call content is malformed",
+        describe(
+            "answers once when dispatch throws or payload is malformed",
             function()
-                local client = create_ready_client()
-                local sent = capture_sent()
-                local queue = queue_schedules()
+                -- The subprocess is shared across every session, so a stranded `id`
+                -- hangs all of them, not just this one.
+                it(
+                    "answers cancelled when on_request_permission throws",
+                    function()
+                        local client = create_ready_client()
+                        local sent = capture_sent()
+                        local queue = queue_schedules()
 
-                local asked = spy.new(function() end)
+                        --- @type agentic.acp.ClientHandlers
+                        local handlers = {
+                            on_session_update = function() end,
+                            on_error = function() end,
+                            on_tool_call = function() end,
+                            on_tool_call_update = function() end,
+                            on_request_permission = function()
+                                error("boom in on_request_permission")
+                            end,
+                        }
 
-                --- @type agentic.acp.ClientHandlers
-                local handlers = {
-                    on_session_update = function() end,
-                    on_error = function() end,
-                    on_tool_call = function() end,
-                    on_tool_call_update = function() end,
-                    on_request_permission = function(request, callback)
-                        asked(request, callback)
-                    end,
-                }
+                        client.subscribers["s1"] = handlers
 
-                client.subscribers["s1"] = handlers
+                        local ok, err = pcall(function()
+                            --- @diagnostic disable-next-line: invisible
+                            client:__handle_request_permission(21, REQUEST)
 
-                --- @type agentic.acp.RequestPermission
-                --- @diagnostic disable-next-line: missing-fields
-                local malformed = {
-                    sessionId = "s1",
-                    --- @diagnostic disable-next-line: assign-type-mismatch
-                    toolCall = { toolCallId = "t1", content = { 5 } },
-                }
+                            drain(queue)
+                        end)
+                        assert.equal(ok, true)
+                        assert.is_nil(err)
 
-                local ok, err = pcall(function()
-                    --- @diagnostic disable-next-line: invisible
-                    client:__handle_request_permission(25, malformed)
+                        assert.equal(#sent, 1)
+                        assert.equal(sent[1].id, 21)
+                        assert.equal(
+                            sent[1].result.outcome.outcome,
+                            "cancelled"
+                        )
+                        assert.spy(logger_notify_stub).was.called(1)
+                        assert.truthy(
+                            logger_notify_stub.calls[1][1]:match(
+                                "boom in on_request_permission"
+                            )
+                        )
+                    end
+                )
 
-                    drain(queue)
-                end)
-                assert.equal(ok, true)
-                assert.is_nil(err)
+                -- The permission flow renders the tool call before prompting, so a
+                -- throw in `on_tool_call_update` aborts the dispatch before
+                -- `on_request_permission` is ever reached.
+                it(
+                    "answers cancelled when on_tool_call_update throws",
+                    function()
+                        local client = create_ready_client()
+                        local sent = capture_sent()
+                        local queue = queue_schedules()
 
-                assert.equal(#sent, 1)
-                assert.equal(sent[1].id, 25)
-                assert.equal(sent[1].result.outcome.outcome, "cancelled")
-                assert.equal(asked.call_count, 0)
+                        local asked = spy.new(function() end)
+
+                        --- @type agentic.acp.ClientHandlers
+                        local handlers = {
+                            on_session_update = function() end,
+                            on_error = function() end,
+                            on_tool_call = function() end,
+                            on_tool_call_update = function()
+                                error("boom in on_tool_call_update")
+                            end,
+                            on_request_permission = function(request, callback)
+                                asked(request, callback)
+                            end,
+                        }
+
+                        client.subscribers["s1"] = handlers
+
+                        local ok, err = pcall(function()
+                            --- @diagnostic disable-next-line: invisible
+                            client:__handle_request_permission(23, REQUEST)
+
+                            drain(queue)
+                        end)
+                        assert.equal(ok, true)
+                        assert.is_nil(err)
+
+                        assert.equal(#sent, 1)
+                        assert.equal(sent[1].id, 23)
+                        assert.equal(
+                            sent[1].result.outcome.outcome,
+                            "cancelled"
+                        )
+                        assert.equal(asked.call_count, 0)
+                    end
+                )
+
+                -- `toolCall` is a table, so the pre-dispatch type guard passes, but
+                -- `update.content` elements are unchecked: `content.type` on a number
+                -- throws inside the scheduled `__build_tool_call_message`.
+                it(
+                    "answers cancelled when the nested tool call content is malformed",
+                    function()
+                        local client = create_ready_client()
+                        local sent = capture_sent()
+                        local queue = queue_schedules()
+
+                        local asked = spy.new(function() end)
+
+                        --- @type agentic.acp.ClientHandlers
+                        local handlers = {
+                            on_session_update = function() end,
+                            on_error = function() end,
+                            on_tool_call = function() end,
+                            on_tool_call_update = function() end,
+                            on_request_permission = function(request, callback)
+                                asked(request, callback)
+                            end,
+                        }
+
+                        client.subscribers["s1"] = handlers
+
+                        --- @type agentic.acp.RequestPermission
+                        --- @diagnostic disable-next-line: missing-fields
+                        local malformed = {
+                            sessionId = "s1",
+                            toolCall = {
+                                toolCallId = "t1",
+                                --- @diagnostic disable-next-line: assign-type-mismatch
+                                content = { 5 },
+                            },
+                        }
+
+                        local ok, err = pcall(function()
+                            --- @diagnostic disable-next-line: invisible
+                            client:__handle_request_permission(25, malformed)
+
+                            drain(queue)
+                        end)
+                        assert.equal(ok, true)
+                        assert.is_nil(err)
+
+                        assert.equal(#sent, 1)
+                        assert.equal(sent[1].id, 25)
+                        assert.equal(
+                            sent[1].result.outcome.outcome,
+                            "cancelled"
+                        )
+                        assert.equal(asked.call_count, 0)
+                    end
+                )
+
+                -- The `id` was already answered before the throw. A second
+                -- `__send_result` on the same `id` is a protocol violation, so the
+                -- dispatch guard must not overwrite a real selection with a cancel.
+                it(
+                    "answers once when the handler answers and then throws",
+                    function()
+                        local client = create_ready_client()
+                        local sent = capture_sent()
+                        local queue = queue_schedules()
+
+                        --- @type agentic.acp.ClientHandlers
+                        local handlers = {
+                            on_session_update = function() end,
+                            on_error = function() end,
+                            on_tool_call = function() end,
+                            on_tool_call_update = function() end,
+                            on_request_permission = function(
+                                _request,
+                                callback
+                            )
+                                callback("allow_once")
+                                error("boom after answering")
+                            end,
+                        }
+
+                        client.subscribers["s1"] = handlers
+
+                        local ok, err = pcall(function()
+                            --- @diagnostic disable-next-line: invisible
+                            client:__handle_request_permission(27, REQUEST)
+
+                            drain(queue)
+                        end)
+                        assert.equal(ok, true)
+                        assert.is_nil(err)
+
+                        assert.equal(#sent, 1)
+                        assert.equal(sent[1].id, 27)
+                        assert.same({
+                            outcome = {
+                                outcome = "selected",
+                                optionId = "allow_once",
+                            },
+                        }, sent[1].result)
+                        assert.spy(logger_notify_stub).was.called(1)
+                        assert.truthy(
+                            logger_notify_stub.calls[1][1]:match(
+                                "boom after answering"
+                            )
+                        )
+                    end
+                )
             end
         )
-
-        -- The `id` was already answered before the throw. A second
-        -- `__send_result` on the same `id` is a protocol violation, so the
-        -- dispatch guard must not overwrite a real selection with a cancel.
-        it("answers once when the handler answers and then throws", function()
-            local client = create_ready_client()
-            local sent = capture_sent()
-            local queue = queue_schedules()
-
-            --- @type agentic.acp.ClientHandlers
-            local handlers = {
-                on_session_update = function() end,
-                on_error = function() end,
-                on_tool_call = function() end,
-                on_tool_call_update = function() end,
-                on_request_permission = function(_request, callback)
-                    callback("allow_once")
-                    error("boom after answering")
-                end,
-            }
-
-            client.subscribers["s1"] = handlers
-
-            local ok, err = pcall(function()
-                --- @diagnostic disable-next-line: invisible
-                client:__handle_request_permission(27, REQUEST)
-
-                drain(queue)
-            end)
-            assert.equal(ok, true)
-            assert.is_nil(err)
-
-            assert.equal(#sent, 1)
-            assert.equal(sent[1].id, 27)
-            assert.same({
-                outcome = { outcome = "selected", optionId = "allow_once" },
-            }, sent[1].result)
-            assert.spy(logger_notify_stub).was.called(1)
-            assert.truthy(
-                logger_notify_stub.calls[1][1]:match("boom after answering")
-            )
-        end)
     end)
 
     -- An agent can leave several permission requests outstanding at once and the
@@ -1894,7 +1980,7 @@ describe("ACPClient", function()
     -- would drop the second answer, a shared `answer` would cross the wires.
     -- Every case uses DISTINCT ids, tool_call_ids and option ids so a cross-wire
     -- fails instead of coincidentally matching.
-    describe("__handle_request_permission concurrency", function()
+    describe("keeps concurrent permission requests isolated by id", function()
         --- @param n integer
         --- @param session_id string|nil Defaults to "s1"
         --- @return agentic.acp.RequestPermission request

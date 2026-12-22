@@ -28,7 +28,8 @@ routing is keyed by `session_id` via `ACPClient.subscribers` and
 `__with_subscriber`.
 
 The **SessionRegistry** owns **SessionManager** instances, keyed by session key
-(ADR 0008). The AgentInstance is referenced, not owned, by each SessionManager.
+(ADR 0008). The shared **ACPClient** (from the provider's **AgentInstance**) is
+referenced, not owned, by each **SessionManager**.
 
 ## Consequences
 

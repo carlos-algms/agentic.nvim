@@ -1,34 +1,36 @@
 ---
 name: agentic-ui-message-writer
 description: >
-  Rules for chat-buffer content and tool-call rendering. Use before editing
-  MessageWriter, PermissionManager, tool-call block rendering, sender headers,
-  thinking blocks, auto-scroll, folds, status rows, permission buttons, or chat-
-  buffer tool-call tests.
+  Rules for chat-buffer content and tool-call rendering. Use before editing or
+  debugging MessageWriter, PermissionManager, tool-call blocks, sender headers,
+  thinking blocks, auto-scroll, folds, status rows, status animation,
+  permission buttons, or chat-buffer tool-call tests; mistakes corrupt folds or
+  hide permission buttons.
 ---
 
 # Agentic UI Message Writer
 
-This skill covers chat-buffer content state. For widget windows, layout,
-fallback windows, hidden floats, and buffer redirection, see
-`lua/agentic/ui/AGENTS.md` and skill `agentic-ui-widget-lifecycle`.
+For widget windows, layout, fallback windows, hidden floats, and buffer
+redirection, see `lua/agentic/ui/AGENTS.md` and skill
+`agentic-ui-widget-lifecycle`.
 
 ## Hard rules
 
-- `wrap` stays on.
-- Cursor positioning is `G0zb`, not `G$zb`.
-- Cursor sits on the trailing `""` line below the last block, never inside a
+- Keep `wrap` on.
+- Position the cursor with `G0zb`, not `G$zb`.
+- Keep the cursor on the trailing `""` line below the last block, never inside a
   tool-call block.
-- `scrolloff = 4` on chat keeps room for spinner virt_lines above the cursor.
-- Auto-scroll captures before mutation and applies after mutation in the same
-  tick. No `vim.schedule` between them.
-- The `_capture_scroll` / `_apply_scroll` pair is needed only when a mutation
-  changes the buffer's line count. A rewrite that keeps the line count
-  (`repaint_status_row`) skips it.
-- Tool-call body updates replace only the body between stable anchor pads.
-- Manual folds only. Never `foldexpr`; read ADR 0001 before proposing foldexpr
-  workarounds.
-- The block's `rendered_button_count` is render-path-only state.
+- Set `scrolloff = 4` on chat to leave room for spinner virt_lines below the
+  cursor.
+- Capture auto-scroll state before a mutation and apply it after the mutation in
+  the same tick. No `vim.schedule` between them. A mutation that keeps the line
+  count (`repaint_status_row`) skips the capture/apply pair. The threshold must
+  preserve reading position and the permission-row cursor.
+- Replace only the body between stable anchor pads on tool-call updates.
+- Use manual folds only. Never `foldexpr`; read ADR 0001 before proposing
+  foldexpr workarounds. Gate fold creation by rendered screen-row count, counting
+  wrapped rows rather than buffer lines.
+- Treat the block's `rendered_button_count` as render-path-only state.
 
 ## Tool-call layout
 
@@ -41,33 +43,26 @@ row M+1..M+K   permission     K rows: N button rows + N empty spacer rows
 row M+K+1      status row     real text, outside the fold
 ```
 
-Pinned by, in `lua/agentic/ui/message_writer.test.lua`:
-`::"emits anchor pad lines around the body in every block"` (pads) and
-`::"writes pending status word as real text at row N"` (status row).
-
 - `K = 2 * N` for N permission options.
-- Permission rows are outside the fold.
-- `MessageWriter:_render_permission_section` owns all permission rows plus the
-  status row.
-- Pads are unconditional.
-- Header is rewritten because providers send placeholder titles before final
+- Keep permission rows outside the fold; keep pads unconditional.
+- Rewrite the header because providers send placeholder titles before final
   titles.
+- Grow the block range extmark by `K` on permission render.
+- Let `MessageWriter:_render_permission_section` own all permission rows and
+  the status row.
 
 ## Permission rows
 
-- Buttons live one-per-row between `bottom_pad` and the status row.
-- Empty spacer rows sit between buttons, with one trailing spacer above the
-  status row.
-- Digit keymaps are bound only while a block is focused.
-- Cycle keys and `<CR>` are row-gated to button rows or the focused block's
-  status row.
-- Spacer rows fall through to default motion.
-- Focus transition repaints old and new status rows.
-
-Regression anchors:
-
-- `permission_manager.test.lua::digit keymap lifecycle::"rebinds digit keymaps with new mapping after focus transition"`
-- `permission_manager.test.lua::bracket cycle::"focus transition triggers exactly 2 status-row repaints"`
+- Put one button per row between `bottom_pad` and the status row.
+- Put empty spacer rows between buttons and one trailing spacer above the status
+  row.
+- Bind digit keymaps only while a block is focused.
+- Gate cycle keys and `<CR>` to button rows or the focused block's status row.
+- Let spacer rows fall through to default motion.
+- Repaint old and new status rows on focus transition.
+- Preserve insertion order in the concurrent permission map and support
+  out-of-order resolve.
+- Wrap cycle focus at both ends; make it a no-op when no permission is pending.
 
 ## Special write paths
 
@@ -84,15 +79,15 @@ Use only the normal write path outside these cases.
 - `replay_history_messages` does not re-issue ACP `send_prompt`.
 - `write_restoring_message` calls `write_message()`, not
   `write_message_chunk()`. Each replayed `user_message_chunk` becomes its own
-  message; chunks are not reassembled. Pinned by, in
-  `lua/agentic/session_manager.test.lua`:
-  `::"renders replay chunks as formatted messages"`.
-- Adding a bulk-write path requires a new row here and a test.
+  message; do not reassemble chunks.
+- Adding a bulk-write path requires a new row here and a test in a
+  `describe()` block named after the invariant it protects.
 
 ## Sender classification
 
-`MessageWriter:_maybe_write_sender_header` maps `update.sessionUpdate` to
-sender. New ACP update types must be classified here or they get no header.
+`MessageWriter:_maybe_write_sender_header` maps `update.sessionUpdate` to sender.
+Classify new ACP update types here; unlisted types fall back to `agent`. Only
+`plan` writes no header.
 
 ```text
 user_message_chunk     -> user
@@ -102,12 +97,7 @@ tool_call              -> agent
 plan                   -> no header
 ```
 
-Pinned by, in `lua/agentic/ui/message_writer.test.lua`:
-`::"writes user header on first user_message_chunk"`,
-`::"writes agent header on first agent_message_chunk"`,
-`::"writes agent header before tool call block"`,
-`::"skips header for plan updates"`. No test pins `agent_thought_chunk`; add one
-before changing it.
+Deduplicate consecutive same-sender writes.
 
 Thinking blocks reuse one extmark in `NS_THINKING`. Any non-thought write must
 clear thinking state first or the next thought extends the wrong extmark.
@@ -118,47 +108,30 @@ clear thinking state first or the next thought extends the wrong extmark.
 - It opens after diagnostics in `WidgetLayout`.
 - It is gated by `Config.windows.todos.display`.
 - It stays hidden until the first Plan event.
-- It auto-closes when all tasks complete.
-- It has no keymaps.
+- It closes on the next prompt submit when all tasks are complete
+  (`close_if_all_completed`); `/new` bypasses it.
+- It adds no TodoList-specific keymaps; shared widget and diff keymaps apply.
 
 ## Traps
 
 - `vim.schedule` between mutation and `G0zb`: redraw can run with stale topline.
-- Replacing the whole tool-call range: manual fold dies.
+- Replacing the whole tool-call range: the manual fold dies.
 - Re-rendering a tool-call body after its rendered diffs exist: preview
   consistency breaks. Once a diff exists, later ordinary updates refresh only
-  header/status; the first permission update refreshes rendered diffs from the
-  effective latest state.
-- Freeze rendered state, never provider state. Keep rendered diffs separate
-  from latest provider diffs and paths used by hooks, history, and cleanup. A
-  present collection field replaces wholesale, including an empty list; an
-  omitted field keeps the previous latest value. The permission update
-  refreshes rendered diffs; ordinary updates keep them frozen. Tests:
-  `lua/agentic/ui/message_writer.test.lua::"keeps latest provider data when an update omits it"`,
-  `::"replaces latest diffs with an explicit empty list"`,
-  `::"refreshes rendered diffs for the first permission scope"`,
-  and `::"keeps supplied latest metadata and rendered fields on replay"`.
-- Preview composition, ownership, and suggestion cleanup live in
-  `lua/agentic/ui/AGENTS.md`; provider path rules also live in skill
-  `agentic-acp-protocol-flow` reference `references/tool-calls-permissions.md`.
+  header and status; the first permission update refreshes rendered diffs from
+  the effective latest state.
+- Freeze rendered state, never provider state. Keep rendered diffs separate from
+  latest provider diffs and paths used by hooks, history, and cleanup. A
+  permission update refreshes rendered diffs; ordinary updates keep them frozen.
+  Provider path rules: skill `agentic-acp-protocol-flow`, reference
+  `references/tool-calls-permissions.md`. Preview composition, ownership, and
+  suggestion cleanup: skill `agentic-ui-widget-lifecycle`, reference
+  `references/diff-preview.md`.
 - Overwriting status/button rows while permission is pending: buttons disappear
   until the next focus repaint. Use `_render_permission_section`.
-
-## Test invariants
-
-Each invariant has an existing regression test. Deleting one is a behavior
-change.
-
-- Fold survives close and reopen.
-- Fold creation is gated by screen-row count.
-- Fold counts wrapped rows, not buffer lines.
-- Status row and permission rows are real text rendered per state.
-- Block range extmark grows by K on permission render.
-- Focus transition triggers exactly two status-row repaints.
-- Digit keymap dispatches the focused block option.
-- Bracket cycle wraps and no-ops when pending is empty.
-- Concurrent permission map preserves insertion order and supports out-of-order
-  resolve.
-- Sender headers deduplicate consecutive same-sender writes.
-- Auto-scroll threshold preserves reading position and permission-row cursor.
-- Thinking state clears on non-thought writes.
+- Restarting the spinner without bumping `StatusAnimation._epoch`: `vim.defer_fn`
+  cannot un-queue an already-fired callback, so a `stop` -> `start` cycle
+  straddling a fired-but-unrun timer leaves the old callback to schedule a
+  second chain: double frame rate and an unreferenced chain that cannot be
+  cancelled. `start` bumps `_epoch`; `_render_frame` returns without rescheduling
+  when its scheduled epoch no longer matches.

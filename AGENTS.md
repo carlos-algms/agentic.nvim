@@ -4,60 +4,60 @@
 providing AI-driven code assistance through a chat interface. Neovim 0.11+,
 LuaJIT 2.1 (Lua 5.1 semantics).
 
-Reach every other instruction file through the router below. Skip any file
-already in your context.
+This is a public repository with external contributors using different agents
+and editors. Rules must stand alone in `AGENTS.md` and `.agents/skills/`; never
+depend on global instructions, personal skills, or machine-local setup.
 
-## Before you change: route
+Access every other instruction file through the loading table. Skip files
+already in context.
 
-Reading and exploring code needs nothing below. Before you EDIT, CREATE, or
-DELETE a file, read every doc whose row matches that file. Read it BEFORE the
-first edit, not after. Writing or changing any test, in any folder, always
-requires `tests/AGENTS.md`.
+## Loading table
 
-| You are changing                                                                                               | Read first                                                     |
-| -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| any `.lua` file                                                                                                | skill `agentic-lua-class`                                      |
-| any test: `*.test.lua`, `tests/**`                                                                             | `tests/AGENTS.md`, skill `agentic-testing`                     |
-| any file under `lua/agentic/`                                                                                  | `lua/agentic/AGENTS.md`                                        |
-| `lua/agentic/ui/**`                                                                                            | `lua/agentic/ui/AGENTS.md`                                     |
-| `lua/agentic/ui/{chat_widget,widget_*,window_decoration,buffer_guard}.lua`, `lua/agentic/session_registry.lua` | skill `agentic-ui-widget-lifecycle`                            |
-| `lua/agentic/ui/{message_writer,permission_manager,tool_call_*,tool_block_border,todo_list}.lua`               | skill `agentic-ui-message-writer`                              |
-| `lua/agentic/acp/**`                                                                                           | `lua/agentic/acp/AGENTS.md`, skill `agentic-acp-protocol-flow` |
-| `lua/agentic/utils/**`                                                                                         | `lua/agentic/utils/AGENTS.md`                                  |
-| `lua/agentic/{init,config_default,theme}.lua`, `README.md`, `doc/agentic.txt`                                  | skill `agentic-vimdoc`                                         |
-| any `AGENTS.md`, `CONTEXT.md`, `docs/adr/**`, `.agents/skills/**`, `.coderabbit.yaml`                          | skill `agentic-docs-authoring`                                 |
-| opening a PR, or handling a review round                                                                       | skill `agentic-pr-workflow`                                    |
-| reviewing a diff (yours, a subagent's, or a plan review loop)                                                  | skill `agentic-self-review`                                    |
-| `rules-report.md` has entries, or you met a rule gap                                                           | skill `agentic-learn`                                          |
+Reading and exploring code needs nothing below. Before editing, creating,
+deleting, or debugging a matching file, or before a listed action, read every
+matching row; load it before the first edit.
 
-This table is mirrored in `.coderabbit.yaml`
+| You are changing, debugging, or doing                                                                                                                                                            | Read first                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| any `.lua` file                                                                                                                                                                                  | skill `agentic-lua-class`                                      |
+| writing new Lua code, or editing LuaCATS annotations, types, or interfaces                                                                                                                       | skill `agentic-luacats-types-and-interfaces`                   |
+| any test: `*.test.lua`, `tests/**`                                                                                                                                                               | `tests/AGENTS.md`, skill `agentic-testing`                     |
+| any file under `lua/agentic/`                                                                                                                                                                    | `lua/agentic/AGENTS.md`                                        |
+| `lua/agentic/ui/**`                                                                                                                                                                              | `lua/agentic/ui/AGENTS.md`                                     |
+| `lua/agentic/ui/{chat_widget,widget_*,window_decoration,buffer_guard,config_options_modal,diff_coordinator,diff_split_view,diff_preview,tool_call_fold}.lua`, `lua/agentic/session_registry.lua` | skill `agentic-ui-widget-lifecycle`                            |
+| `lua/agentic/ui/{message_writer,permission_manager,tool_call_*,tool_block_border,todo_list,status_animation}.lua`                                                                                | skill `agentic-ui-message-writer`                              |
+| `lua/agentic/acp/**`                                                                                                                                                                             | `lua/agentic/acp/AGENTS.md`, skill `agentic-acp-protocol-flow` |
+| `lua/agentic/provider_switcher.lua`                                                                                                                                                              | skill `agentic-acp-protocol-flow`                              |
+| `lua/agentic/utils/**`                                                                                                                                                                           | `lua/agentic/utils/AGENTS.md`                                  |
+| `lua/agentic/init.lua`, `lua/agentic/session_{manager,navigation,registry,restore,starter}.lua`                                                                                                  | skill `agentic-session-lifecycle`                              |
+| `lua/agentic/{init,config_default,theme}.lua`, `README.md`, `doc/agentic.txt`                                                                                                                    | skill `agentic-vimdoc`                                         |
+| any `AGENTS.md`, `GLOSSARY.md`, `docs/adr/**`, `docs/reference/**`, `.agents/skills/**`, `.coderabbit.yaml`                                                                                      | skill `agentic-docs-authoring`                                 |
+| opening a PR, branching, committing, staging, or handling a review round                                                                                                                         | skill `agentic-pr-workflow`                                    |
+| reviewing a diff (yours, a subagent's, or a plan review loop)                                                                                                                                    | skill `agentic-self-review`                                    |
+| `rules-report.md` has entries, or you met a rule gap                                                                                                                                             | skill `agentic-learn`                                          |
+| changed any file and are about to end your turn                                                                                                                                                  | skill `agentic-turn-completion`                                |
+| ambiguous domain term (Session, Agent, Provider, Tool Call, Diff, Close)                                                                                                                         | grep `GLOSSARY.md`; read only on a match                       |
+| "Why is it done this way?" or "why not X?"                                                                                                                                                       | grep `docs/adr/`; read only on a match                         |
+| ACP schema facts                                                                                                                                                                                 | skill `agentic-acp-docs-and-schema`                            |
+| Changing buffer drawing (`virt_lines`, `virt_text`, extmarks, folds, statuscolumn) or any Neovim API/doc question                                                                                | skill `agentic-neovim-documentation`                           |
+| GitHub discussion request                                                                                                                                                                        | skill `agentic-github-discussion`                              |
+
+The file-scoped rows are mirrored in `.coderabbit.yaml`
 (`knowledge_base.code_guidelines.filePatterns`), plus `agentic-self-review` on
 every `.lua` file as CodeRabbit's review checklist. Edit both together.
 
 Skill `<name>` is the file `.agents/skills/<name>/SKILL.md`. Open it directly
 ONLY if your tool has no skill loader, or the skill is not in your list.
 
-Lookups, loaded only when needed:
-
-- Ambiguous term (Session, Agent, Provider, Tool Call, Diff): grep `CONTEXT.md`
-  for it first; read the file only on a match
-- "Why is it done this way?" or "why not X?": grep `docs/adr/` for the keyword;
-  read only on a match
-- ACP schema facts: skill `agentic-acp-docs-and-schema`
-- Changing how buffer content is drawn (real lines to `virt_lines`/`virt_text`,
-  extmarks, folds, statuscolumn), or any other Neovim API question: skill
-  `agentic-neovim-documentation`, then read the doc of every option you pass
-
 ## No assumptions
 
 Read the code before you decide or suggest. Search for existing patterns and
-verify types. Forbidden phrases: "this probably...", "I assume...", "it
-should...". Never suggest a partial implementation that the user must finish.
+verify types. Never use "this probably...", "I assume...", "it should...". Do not
+suggest a partial implementation that the user must finish.
 
 ## Banned everywhere
 
-Each ban has its reason and regression test in `lua/agentic/AGENTS.md`, section
-"Banned calls".
+Reasons are in `docs/reference/runtime-bans.md`.
 
 - `vim.notify` -> `Logger.notify`
 - any `nvim_*` call from a libuv callback -> `vim.schedule`, then resolve live
@@ -81,51 +81,6 @@ Each ban has its reason and regression test in `lua/agentic/AGENTS.md`, section
   `timeout` option of `vim.system`. A failing `-c` command never reaches
   `qa!`, and the process hangs
 
-## Before you end your turn
-
-Applies when you changed any file. Your turn is not complete until every item
-is done.
-
-**Deduplication rule**: if a sub-agent or an earlier step already completed an
-item and no file changed after it, do NOT do it again. Do it again only after a
-new change.
-
-Create a task list with these items. Mark an item `completed` only when its
-check is done:
-
-```markdown
-- [ ] Re-read every changed file. Remove comments you added that are obvious
-      or that nobody asked for
-- [ ] Changed `.lua` files: `make validate` passes. On failure, fix and run it
-      again. Run it ONLY when a `.lua` file changed; a change to `.md`, vimdoc,
-      skills, or `scripts/` alone never runs it (a changed script runs
-      `make rules`)
-- [ ] Changed docs: format them (markdown: one `prettier --write` call over all
-      changed `.md` files; vimdoc: `timeout 5 nvim --headless -c "helptags doc/" -c "qa!"`)
-- [ ] The diff passed one review: the plan review loop, or skill
-      `agentic-self-review` for work outside a plan
-- [ ] Every rule gap you met is fixed in this change, or listed in the `Rule gaps` list of your final report
-```
-
-If an item fails: fix it, then redo that item and every item after it.
-
-You are FORBIDDEN from:
-
-- Ending your turn with an unchecked item
-- Claiming "it should work" without running the command
-- Skipping an item because the change is small
-
-## Rule gaps
-
-A rule gap is a rule that was missing, wrong, or that you broke and had to fix.
-A rule the code contradicts is wrong: fix the rule, do not follow it.
-
-- You own the commit for that area: fix the rule in the same change. Skill
-  `agentic-learn` says where it goes and what it needs
-- Otherwise (sub-agent, read-only task): end your final report with a
-  `Rule gaps` list: file, rule, what happened. The agent that receives the
-  report appends it to `rules-report.md` for skill `agentic-learn`
-
 ## Commands
 
 - `make test-file FILE=<path>`: one test file, for the red/green loop
@@ -136,25 +91,7 @@ A rule the code contradicts is wrong: fix the rule, do not follow it.
   `{task}: {exit_code}`. Never redirect its output; it writes its own logs to
   `.local/agentic_{format,luals,selene,test,rules}_output.log`. On failure, read
   a log with `tail -n 10` or `rg "error|warning|fail"`, never in full
-- CI (`.github/workflows/pr-check.yml`) runs the same checks on every PR
+- CI (`.github/workflows/pr-check.yml`) runs the same checks only when a PR
+  touches `lua/`, `tests/`, `scripts/check-rules.sh`, tool configs, or
+  `rules-report.md`; docs-only PRs skip CI
 - More targets: `Makefile`
-
-## Git and pull requests
-
-- Never commit to `main`. Branch names: `feat/`, `fix/`, `chore/`, `docs/`,
-  `refactor/` + kebab-case description
-- For isolation, use a worktree under `./.worktrees/` (gitignored)
-- This repo only squash-merges. The PR title becomes the commit subject, and the
-  PR description becomes the commit body. PR titles follow Conventional Commits
-- Never rewrite branch history (rebase, amend, force-push) to tidy commits. The
-  squash discards them
-- Never use `--no-verify` or `--no-gpg-sign`
-- Open every PR as draft. Skill `agentic-pr-workflow` holds the full flow
-
-### Local-only files
-
-Never stage or commit these. If you staged one, unstage it:
-
-- `docs/plans/`, `docs/superpowers/`: per-developer plans and notes
-- `rules-report.md`: the rule-gap queue. It stays untracked and visible in
-  `git status` until skill `agentic-learn` empties and deletes it

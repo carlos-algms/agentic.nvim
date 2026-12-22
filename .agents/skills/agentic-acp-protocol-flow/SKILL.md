@@ -1,15 +1,15 @@
 ---
 name: agentic-acp-protocol-flow
 description: >
-  Rules for the ACP client, transport, and provider flow. Use before editing
-  ACPClient, ACPTransport, AgentInstance, ACP provider flow, tool-call parsing,
-  permission requests, provider switch, reconnect, or ACP subprocess lifecycle.
+  Rules for the ACP client, transport, and provider flow. Use before editing or
+  debugging ACPClient, ACPTransport, AgentInstance, provider switch, reconnect,
+  tool-call parsing, permission requests, or ACP subprocess lifecycle; missed
+  protocol rules hang provider sessions.
 ---
 
 # Agentic ACP Protocol Flow
 
-Use this skill for ACP runtime behavior. For schema facts, also load
-`agentic-acp-docs-and-schema`.
+For schema facts, load `agentic-acp-docs-and-schema`.
 
 ## Provider model
 

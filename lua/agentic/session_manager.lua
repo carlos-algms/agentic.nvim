@@ -26,6 +26,7 @@ local Hooks = require("agentic.utils.hooks")
 --- @field permission_manager agentic.ui.PermissionManager
 --- @field status_animation agentic.ui.StatusAnimation
 --- @field file_list agentic.ui.FileList
+--- @field file_picker? agentic.ui.FilePicker
 --- @field code_selection agentic.ui.CodeSelection
 --- @field diagnostics_list agentic.ui.DiagnosticsList
 --- @field config_options agentic.acp.AgentConfigOptions

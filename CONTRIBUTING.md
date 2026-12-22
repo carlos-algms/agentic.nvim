@@ -97,6 +97,6 @@ The PR has your name on it - be ready to defend every line
 2. `make validate` passes cleanly
 3. If you changed `lua/agentic/init.lua`, `config_default.lua`,
    `theme.lua`, or public keymaps in the README, update `doc/agentic.txt`
-   (see `AGENTS.md` for the source-to-vimdoc mapping)
+   (see `.agents/skills/agentic-vimdoc/SKILL.md` for the source-to-vimdoc mapping)
 4. If you added a highlight group, update the README "Customization
    (Ricing)" section and `doc/agentic.txt`

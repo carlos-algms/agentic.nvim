@@ -1,7 +1,9 @@
 # Inheritance pattern
 
 ADR 0005 rejects per-provider
-subclasses of `ACPClient`. Load this file only when you add a subclass.
+adapter modules and keeps one generic `ACPClient`. Add a subclass only when a
+provider cannot be handled inline; the protected `__` methods are the extension
+point. Load this file only when you add a subclass.
 
 **Class setup (module-level):**
 

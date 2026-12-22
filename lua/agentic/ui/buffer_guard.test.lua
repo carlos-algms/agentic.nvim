@@ -441,75 +441,86 @@ describe("BufferGuard", function()
         assert.equal(expected, widget.buf_nrs.chat)
     end)
 
-    it(
-        "does not leak widget window options to the editor window after redirect",
-        function()
-            -- Widget windows hold panel-styled window-local options. A foreign
-            -- buffer briefly cohabiting a widget window must not carry them to
-            -- its target window — what the `vim.wo[winid][0]` `:setlocal`
-            -- sentinel prevents.
-            --
-            -- Non-default globals below make a leak from PANEL defaults
-            -- observable as a divergence on the editor window.
-            vim.o.number = true
-            vim.o.signcolumn = "yes"
-            vim.o.cursorline = true
-            vim.o.list = true
+    describe("preserves editor window options across a redirect", function()
+        it(
+            "does not leak widget window options to the editor window after redirect",
+            function()
+                -- Widget windows hold panel-styled window-local options. A foreign
+                -- buffer briefly cohabiting a widget window must not carry them to
+                -- its target window — what the `vim.wo[winid][0]` `:setlocal`
+                -- sentinel prevents.
+                --
+                -- Non-default globals below make a leak from PANEL defaults
+                -- observable as a divergence on the editor window.
+                vim.o.number = true
+                vim.o.signcolumn = "yes"
+                vim.o.cursorline = true
+                vim.o.list = true
 
-            local editor_win = vim.api.nvim_get_current_win()
-            widget:show({ focus_prompt = false })
+                local editor_win = vim.api.nvim_get_current_win()
+                widget:show({ focus_prompt = false })
 
-            -- Snapshot BEFORE any cohabit cycle
-            local editor_before = {
-                number = vim.wo[editor_win].number,
-                signcolumn = vim.wo[editor_win].signcolumn,
-                cursorline = vim.wo[editor_win].cursorline,
-                list = vim.wo[editor_win].list,
-                winhighlight = vim.wo[editor_win].winhighlight,
-                statuscolumn = vim.wo[editor_win].statuscolumn,
-                fillchars = vim.wo[editor_win].fillchars,
-                scrolloff = vim.wo[editor_win].scrolloff,
-                foldcolumn = vim.wo[editor_win].foldcolumn,
-            }
+                -- Snapshot BEFORE any cohabit cycle
+                local editor_before = {
+                    number = vim.wo[editor_win].number,
+                    signcolumn = vim.wo[editor_win].signcolumn,
+                    cursorline = vim.wo[editor_win].cursorline,
+                    list = vim.wo[editor_win].list,
+                    winhighlight = vim.wo[editor_win].winhighlight,
+                    statuscolumn = vim.wo[editor_win].statuscolumn,
+                    fillchars = vim.wo[editor_win].fillchars,
+                    scrolloff = vim.wo[editor_win].scrolloff,
+                    foldcolumn = vim.wo[editor_win].foldcolumn,
+                }
 
-            -- Triggers BufEnter inside the widget, hence a BufferGuard redirect
-            -- to the editor window.
-            vim.api.nvim_set_current_win(widget.win_nrs.chat)
-            local foreign = vim.api.nvim_create_buf(true, false)
-            cleanup_buffers[#cleanup_buffers + 1] = foreign
-            vim.api.nvim_buf_set_name(foreign, vim.fn.tempname() .. "_leak.txt")
-            vim.api.nvim_win_set_buf(widget.win_nrs.chat, foreign)
+                -- Triggers BufEnter inside the widget, hence a BufferGuard redirect
+                -- to the editor window.
+                vim.api.nvim_set_current_win(widget.win_nrs.chat)
+                local foreign = vim.api.nvim_create_buf(true, false)
+                cleanup_buffers[#cleanup_buffers + 1] = foreign
+                vim.api.nvim_buf_set_name(
+                    foreign,
+                    vim.fn.tempname() .. "_leak.txt"
+                )
+                vim.api.nvim_win_set_buf(widget.win_nrs.chat, foreign)
 
-            -- Foreign buffer lands with ORIGINAL options, not panel-styled.
-            assert.equal(foreign, vim.api.nvim_win_get_buf(editor_win))
-            assert.equal(editor_before.number, vim.wo[editor_win].number)
-            assert.equal(
-                editor_before.signcolumn,
-                vim.wo[editor_win].signcolumn
-            )
-            assert.equal(
-                editor_before.cursorline,
-                vim.wo[editor_win].cursorline
-            )
-            assert.equal(editor_before.list, vim.wo[editor_win].list)
-            assert.equal(
-                editor_before.winhighlight,
-                vim.wo[editor_win].winhighlight
-            )
-            assert.equal(
-                editor_before.statuscolumn,
-                vim.wo[editor_win].statuscolumn
-            )
-            assert.equal(editor_before.fillchars, vim.wo[editor_win].fillchars)
-            assert.equal(editor_before.scrolloff, vim.wo[editor_win].scrolloff)
-            assert.equal(
-                editor_before.foldcolumn,
-                vim.wo[editor_win].foldcolumn
-            )
+                -- Foreign buffer lands with ORIGINAL options, not panel-styled.
+                assert.equal(foreign, vim.api.nvim_win_get_buf(editor_win))
+                assert.equal(editor_before.number, vim.wo[editor_win].number)
+                assert.equal(
+                    editor_before.signcolumn,
+                    vim.wo[editor_win].signcolumn
+                )
+                assert.equal(
+                    editor_before.cursorline,
+                    vim.wo[editor_win].cursorline
+                )
+                assert.equal(editor_before.list, vim.wo[editor_win].list)
+                assert.equal(
+                    editor_before.winhighlight,
+                    vim.wo[editor_win].winhighlight
+                )
+                assert.equal(
+                    editor_before.statuscolumn,
+                    vim.wo[editor_win].statuscolumn
+                )
+                assert.equal(
+                    editor_before.fillchars,
+                    vim.wo[editor_win].fillchars
+                )
+                assert.equal(
+                    editor_before.scrolloff,
+                    vim.wo[editor_win].scrolloff
+                )
+                assert.equal(
+                    editor_before.foldcolumn,
+                    vim.wo[editor_win].foldcolumn
+                )
 
-            WidgetLayout.close(widget.win_nrs)
-        end
-    )
+                WidgetLayout.close(widget.win_nrs)
+            end
+        )
+    end)
 end)
 
 -- Child process: cursor-follow runs in `vim.schedule`, and flushing the event

@@ -46,7 +46,7 @@ describe("diff_preview", function()
         vim.api.nvim_buf_delete(outer_baseline_bufnr, { force = true })
     end)
 
-    describe("show_diff", function()
+    describe("renders inline and split previews", function()
         local read_stub
         local get_winid_spy
         local notify_spy
@@ -339,7 +339,7 @@ describe("diff_preview", function()
             end
         )
 
-        it("should not open a window when diff matching fails", function()
+        it("opens no preview window when diff matching fails", function()
             DiffPreview.show_diff({
                 file_path = "/tmp/test_diff_preview_nomatch.lua",
                 diff = {
@@ -352,648 +352,828 @@ describe("diff_preview", function()
             assert.spy(get_winid_spy).was.called(0)
         end)
 
-        it("creates suggestion buffer with real text for new files", function()
-            -- new file: fs_stat nil from before_each
-            read_stub:invokes(function()
-                return nil
-            end)
+        describe("renders new files in isolated suggestion buffers", function()
+            it(
+                "creates suggestion buffer with real text for new files",
+                function()
+                    -- new file: fs_stat nil from before_each
+                    read_stub:invokes(function()
+                        return nil
+                    end)
 
-            local test_path = "/tmp/test_new_file_suggestion.lua"
-            local new_content = { "local M = {}", "return M" }
+                    local test_path = "/tmp/test_new_file_suggestion.lua"
+                    local new_content = { "local M = {}", "return M" }
 
-            DiffPreview.show_diff({
-                file_path = test_path,
-                diff = {
-                    old = {},
-                    new = new_content,
-                },
-                get_winid = get_winid_spy --[[@as function]],
-            })
+                    DiffPreview.show_diff({
+                        file_path = test_path,
+                        diff = {
+                            old = {},
+                            new = new_content,
+                        },
+                        get_winid = get_winid_spy --[[@as function]],
+                    })
 
-            local bufnr = vim.fn.bufnr(test_path)
-            assert.is_true(bufnr ~= -1)
+                    local bufnr = vim.fn.bufnr(test_path)
+                    assert.is_true(bufnr ~= -1)
 
-            local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-            assert.same(new_content, lines)
+                    local lines =
+                        vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+                    assert.same(new_content, lines)
 
-            assert.is_false(vim.bo[bufnr].buflisted)
+                    assert.is_false(vim.bo[bufnr].buflisted)
 
-            assert.equal(test_path, vim.b[bufnr]._agentic_suggestion_for)
+                    assert.equal(
+                        test_path,
+                        vim.b[bufnr]._agentic_suggestion_for
+                    )
 
-            assert.is_false(vim.bo[bufnr].modifiable)
+                    assert.is_false(vim.bo[bufnr].modifiable)
+                end
+            )
+
+            it(
+                "isolates same-path suggestion previews by session state",
+                function()
+                    read_stub:invokes(function()
+                        return nil
+                    end)
+
+                    local test_path = "/tmp/test_shared_suggestion.lua"
+                    --- @type agentic.ui.DiffState
+                    local state_a = {}
+                    --- @type agentic.ui.DiffState
+                    local state_b = {}
+
+                    local win_a = vim.api.nvim_get_current_win()
+                    vim.cmd("tabnew")
+                    local win_b = vim.api.nvim_get_current_win()
+
+                    local function show_in(winid, state, value)
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = { old = {}, new = { value } },
+                            state = state,
+                            get_winid = function(bufnr)
+                                vim.api.nvim_win_set_buf(winid, bufnr)
+                                return winid
+                            end,
+                        })
+                    end
+
+                    show_in(win_a, state_a, "session a")
+                    show_in(win_b, state_b, "session b")
+
+                    assert.is_not_nil(state_a.preview_bufnr)
+                    assert.is_not_nil(state_b.preview_bufnr)
+                    assert.is_not.equal(
+                        state_a.preview_bufnr,
+                        state_b.preview_bufnr
+                    )
+                    assert.is_not.equal(
+                        vim.api.nvim_buf_get_name(state_a.preview_bufnr),
+                        vim.api.nvim_buf_get_name(state_b.preview_bufnr)
+                    )
+                    assert.is_true(
+                        has_buffer_keymap(
+                            state_a.preview_bufnr,
+                            Config.keymaps.diff_preview.next_hunk
+                        )
+                    )
+                    assert.is_true(
+                        has_buffer_keymap(
+                            state_b.preview_bufnr,
+                            Config.keymaps.diff_preview.next_hunk
+                        )
+                    )
+
+                    local state_b_bufnr = state_b.preview_bufnr
+                    ---@cast state_b_bufnr integer
+                    DiffPreview.clear_diff(test_path, true, state_a)
+
+                    assert.is_nil(state_a.preview_bufnr)
+                    assert.equal(state_b_bufnr, state_b.preview_bufnr)
+                    assert.is_true(vim.api.nvim_buf_is_valid(state_b_bufnr))
+                    assert.equal(
+                        "session b",
+                        vim.api.nvim_buf_get_lines(state_b_bufnr, 0, 1, false)[1]
+                    )
+                    assert.is_true(
+                        has_buffer_keymap(
+                            state_b_bufnr,
+                            Config.keymaps.diff_preview.next_hunk
+                        )
+                    )
+
+                    DiffPreview.clear_diff(test_path, true, state_b)
+                end
+            )
+
+            it(
+                "sets filetype on suggestion buffer for extensionless"
+                    .. " files",
+                function()
+                    -- new file: fs_stat nil from before_each
+                    read_stub:invokes(function()
+                        return nil
+                    end)
+
+                    local test_path = "/tmp/Makefile"
+
+                    DiffPreview.show_diff({
+                        file_path = test_path,
+                        diff = {
+                            old = {},
+                            new = { "all: build" },
+                        },
+                        get_winid = get_winid_spy --[[@as function]],
+                    })
+
+                    local bufnr = vim.fn.bufnr(test_path)
+                    assert.is_true(bufnr ~= -1)
+
+                    -- detected from the real path, not the buffer name
+                    local ft = vim.bo[bufnr].filetype
+                    assert.equal("make", ft)
+                end
+            )
         end)
 
-        it("isolates same-path suggestion previews by session state", function()
-            read_stub:invokes(function()
-                return nil
-            end)
-
-            local test_path = "/tmp/test_shared_suggestion.lua"
-            --- @type agentic.ui.DiffState
-            local state_a = {}
-            --- @type agentic.ui.DiffState
-            local state_b = {}
-
-            local win_a = vim.api.nvim_get_current_win()
-            vim.cmd("tabnew")
-            local win_b = vim.api.nvim_get_current_win()
-
-            local function show_in(winid, state, value)
-                DiffPreview.show_diff({
-                    file_path = test_path,
-                    diff = { old = {}, new = { value } },
-                    state = state,
-                    get_winid = function(bufnr)
-                        vim.api.nvim_win_set_buf(winid, bufnr)
-                        return winid
-                    end,
-                })
-            end
-
-            show_in(win_a, state_a, "session a")
-            show_in(win_b, state_b, "session b")
-
-            assert.is_not_nil(state_a.preview_bufnr)
-            assert.is_not_nil(state_b.preview_bufnr)
-            assert.is_not.equal(state_a.preview_bufnr, state_b.preview_bufnr)
-            assert.is_not.equal(
-                vim.api.nvim_buf_get_name(state_a.preview_bufnr),
-                vim.api.nvim_buf_get_name(state_b.preview_bufnr)
-            )
-            assert.is_true(
-                has_buffer_keymap(
-                    state_a.preview_bufnr,
-                    Config.keymaps.diff_preview.next_hunk
-                )
-            )
-            assert.is_true(
-                has_buffer_keymap(
-                    state_b.preview_bufnr,
-                    Config.keymaps.diff_preview.next_hunk
-                )
-            )
-
-            local state_b_bufnr = state_b.preview_bufnr
-            ---@cast state_b_bufnr integer
-            DiffPreview.clear_diff(test_path, true, state_a)
-
-            assert.is_nil(state_a.preview_bufnr)
-            assert.equal(state_b_bufnr, state_b.preview_bufnr)
-            assert.is_true(vim.api.nvim_buf_is_valid(state_b_bufnr))
-            assert.equal(
-                "session b",
-                vim.api.nvim_buf_get_lines(state_b_bufnr, 0, 1, false)[1]
-            )
-            assert.is_true(
-                has_buffer_keymap(
-                    state_b_bufnr,
-                    Config.keymaps.diff_preview.next_hunk
-                )
-            )
-
-            DiffPreview.clear_diff(test_path, true, state_b)
-        end)
-
-        it("skips a second inline owner for an existing-file buffer", function()
-            local test_path = "/tmp/test_existing_inline_owner.lua"
-            --- @type agentic.ui.DiffState
-            local state_a = {}
-            --- @type agentic.ui.DiffState
-            local state_b = {}
-            local bufnr = show_existing_diff(test_path, state_a, "local x = 2")
-
-            DiffPreview.show_diff({
-                file_path = test_path,
-                diff = {
-                    old = { "local x = 1" },
-                    new = { "local x = 3" },
-                },
-                state = state_b,
-                get_winid = get_winid_spy --[[@as function]],
-            })
-
-            assert.equal(
-                tostring(state_a),
-                vim.b[bufnr]._agentic_inline_diff_owner
-            )
-            assert.is_nil(state_b.preview_bufnr)
-            assert.is_nil(state_b.preview_winid)
-        end)
-
-        it(
-            "preserves the first inline owner's resources after rejection",
+        describe(
+            "keeps existing-file previews on the real file buffer",
             function()
-                local test_path = "/tmp/test_existing_inline_resources.lua"
-                --- @type agentic.ui.DiffState
-                local state_a = {}
-                --- @type agentic.ui.DiffState
-                local state_b = {}
-                local bufnr =
-                    show_existing_diff(test_path, state_a, "local x = 2")
-                local marks_before = vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    -1,
-                    0,
-                    -1,
-                    { details = true }
+                it(
+                    "skips a second inline owner for an existing-file buffer",
+                    function()
+                        local test_path = "/tmp/test_existing_inline_owner.lua"
+                        --- @type agentic.ui.DiffState
+                        local state_a = {}
+                        --- @type agentic.ui.DiffState
+                        local state_b = {}
+                        local bufnr = show_existing_diff(
+                            test_path,
+                            state_a,
+                            "local x = 2"
+                        )
+
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = {
+                                old = { "local x = 1" },
+                                new = { "local x = 3" },
+                            },
+                            state = state_b,
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        assert.equal(
+                            tostring(state_a),
+                            vim.b[bufnr]._agentic_inline_diff_owner
+                        )
+                        assert.is_nil(state_b.preview_bufnr)
+                        assert.is_nil(state_b.preview_winid)
+                    end
                 )
-                local winid = state_a.preview_winid
 
-                DiffPreview.clear_diff(bufnr, false, state_b)
+                it(
+                    "preserves the first inline owner's resources after rejection",
+                    function()
+                        local test_path =
+                            "/tmp/test_existing_inline_resources.lua"
+                        --- @type agentic.ui.DiffState
+                        local state_a = {}
+                        --- @type agentic.ui.DiffState
+                        local state_b = {}
+                        local bufnr = show_existing_diff(
+                            test_path,
+                            state_a,
+                            "local x = 2"
+                        )
+                        local marks_before = vim.api.nvim_buf_get_extmarks(
+                            bufnr,
+                            -1,
+                            0,
+                            -1,
+                            { details = true }
+                        )
+                        local winid = state_a.preview_winid
 
-                assert.equal(
-                    tostring(state_a),
-                    vim.b[bufnr]._agentic_inline_diff_owner
+                        DiffPreview.clear_diff(bufnr, false, state_b)
+
+                        assert.equal(
+                            tostring(state_a),
+                            vim.b[bufnr]._agentic_inline_diff_owner
+                        )
+                        assert.equal(bufnr, state_a.preview_bufnr)
+
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = {
+                                old = { "local x = 1" },
+                                new = { "local x = 3" },
+                            },
+                            state = state_b,
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        assert.same(
+                            marks_before,
+                            vim.api.nvim_buf_get_extmarks(
+                                bufnr,
+                                -1,
+                                0,
+                                -1,
+                                { details = true }
+                            )
+                        )
+                        assert.is_false(vim.bo[bufnr].modifiable)
+                        assert.is_true(
+                            has_buffer_keymap(
+                                bufnr,
+                                Config.keymaps.diff_preview.next_hunk
+                            )
+                        )
+                        assert.equal(bufnr, state_a.preview_bufnr)
+                        assert.equal(winid, state_a.preview_winid)
+
+                        DiffPreview.clear_diff(bufnr, false, state_a)
+
+                        assert.is_nil(vim.b[bufnr]._agentic_inline_diff_owner)
+                        assert.is_true(vim.bo[bufnr].modifiable)
+
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = {
+                                old = { "local x = 1" },
+                                new = { "local x = 3" },
+                            },
+                            state = state_b,
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        assert.equal(
+                            tostring(state_b),
+                            vim.b[bufnr]._agentic_inline_diff_owner
+                        )
+                        assert.equal(bufnr, state_b.preview_bufnr)
+                    end
                 )
-                assert.equal(bufnr, state_a.preview_bufnr)
 
-                DiffPreview.show_diff({
-                    file_path = test_path,
-                    diff = {
-                        old = { "local x = 1" },
-                        new = { "local x = 3" },
-                    },
-                    state = state_b,
-                    get_winid = get_winid_spy --[[@as function]],
-                })
+                it(
+                    "refreshes an existing-file inline diff for the same owner",
+                    function()
+                        local test_path =
+                            "/tmp/test_existing_inline_refresh.lua"
+                        --- @type agentic.ui.DiffState
+                        local state = {}
+                        local bufnr =
+                            show_existing_diff(test_path, state, "local x = 2")
 
-                assert.same(
-                    marks_before,
-                    vim.api.nvim_buf_get_extmarks(
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = {
+                                old = { "local x = 1" },
+                                new = { "local x = 3" },
+                            },
+                            state = state,
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        local marks = vim.api.nvim_buf_get_extmarks(
+                            bufnr,
+                            -1,
+                            0,
+                            -1,
+                            { details = true }
+                        )
+                        local refreshed = false
+                        for _, mark in ipairs(marks) do
+                            local virt_lines = mark[4].virt_lines
+                            if virt_lines and virt_lines[1] then
+                                local segments = {}
+                                for _, segment in ipairs(virt_lines[1]) do
+                                    segments[#segments + 1] = segment[1]
+                                end
+                                refreshed = table.concat(segments)
+                                    == "local x = 3"
+                            end
+                        end
+                        assert.equal(
+                            tostring(state),
+                            vim.b[bufnr]._agentic_inline_diff_owner
+                        )
+                        assert.equal(bufnr, state.preview_bufnr)
+                        assert.is_true(refreshed)
+                    end
+                )
+
+                it(
+                    "does NOT create suggestion buffer when file exists"
+                        .. " (Write tool overwrite)",
+                    function()
+                        fs_stat_stub:returns({ type = "file" })
+
+                        read_stub:invokes(function()
+                            return { "old content" }, nil
+                        end)
+
+                        local test_path = "/tmp/test_existing_overwrite.lua"
+
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = {
+                                old = {},
+                                new = { "new content" },
+                            },
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        -- Buffer may exist via the normal diff path, but not as a
+                        -- suggestion buffer
+                        local bufnr = vim.fn.bufnr(test_path)
+                        if bufnr ~= -1 then
+                            assert.is_nil(vim.b[bufnr]._agentic_suggestion_for)
+                        end
+                    end
+                )
+            end
+        )
+
+        describe(
+            "skips empty new-file previews and keeps missing-state previews inline",
+            function()
+                it(
+                    "silently skips diff when both old and new are empty (new file Write tool)",
+                    function()
+                        -- new file: does not exist
+                        read_stub:invokes(function()
+                            return nil
+                        end)
+
+                        DiffPreview.show_diff({
+                            file_path = "/tmp/test_new_file.md",
+                            diff = {
+                                old = {},
+                                new = { "" },
+                            },
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        assert.spy(get_winid_spy).was.called(0)
+                        -- silently: no warning
+                        assert.spy(notify_spy).was.called(0)
+                    end
+                )
+
+                it(
+                    "skips split layout for the reserved nil-state owner",
+                    function()
+                        Config.diff_preview.layout = "split"
+                        local split_stub =
+                            spy_module.stub(DiffSplitView, "show_split_diff")
+                        local path = "/tmp/test_nil_state_split.lua"
+
+                        DiffPreview.show_diff({
+                            file_path = path,
+                            diff = { old = {}, new = { "return true" } },
+                            get_winid = get_winid_spy --[[@as function]],
+                        })
+
+                        local split_calls = split_stub.call_count
+                        local bufnr = vim.fn.bufnr(path)
+                        local found_navigation = false
+                        for _, keymap in
+                            ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n"))
+                        do
+                            if
+                                keymap.lhs
+                                == Config.keymaps.diff_preview.next_hunk
+                            then
+                                found_navigation = true
+                            end
+                        end
+                        split_stub:revert()
+                        assert.equal(0, split_calls)
+                        assert.is_true(found_navigation)
+                    end
+                )
+            end
+        )
+
+        describe("composes appended diffs on existing-file previews", function()
+            it(
+                "appends a same-file diff without clearing earlier highlights",
+                function()
+                    local test_path = "/tmp/test_append_inline.lua"
+                    --- @type agentic.ui.DiffState
+                    local state = {}
+                    local bufnr =
+                        show_existing_diff(test_path, state, "local x = 2")
+                    local before = vim.api.nvim_buf_get_extmarks(
                         bufnr,
+                        HunkNavigation.NS_DIFF,
+                        0,
                         -1,
+                        {}
+                    )
+
+                    fs_stat_stub:returns({ type = "file" })
+                    read_stub:invokes(function()
+                        return { "local x = 1", "print(x)", "" }, nil
+                    end)
+                    local winid = vim.api.nvim_get_current_win()
+                    DiffPreview.show_diff({
+                        file_path = test_path,
+                        diff = {
+                            old = { "print(x)" },
+                            new = { "print(x + 1)" },
+                        },
+                        state = state,
+                        append = true,
+                        get_winid = function(target)
+                            vim.api.nvim_win_set_buf(winid, target)
+                            return winid
+                        end,
+                    })
+
+                    local after = vim.api.nvim_buf_get_extmarks(
+                        bufnr,
+                        HunkNavigation.NS_DIFF,
+                        0,
+                        -1,
+                        {}
+                    )
+                    assert.is_true(#after > #before)
+                    assert.equal(
+                        tostring(state),
+                        vim.b[bufnr]._agentic_inline_diff_owner
+                    )
+                    assert.is_true(vim.b[bufnr]._agentic_prev_modifiable)
+                    assert.is_false(vim.bo[bufnr].modifiable)
+                end
+            )
+
+            it(
+                "composes inline diffs that depend on earlier inserted text",
+                function()
+                    fs_stat_stub:returns({ type = "file" })
+                    read_stub:invokes(function()
+                        return { "a", "tail" }, nil
+                    end)
+                    local test_path = "/tmp/test_inline_compose.lua"
+                    local state = {}
+                    local bufnr = vim.fn.bufadd(test_path)
+                    vim.fn.bufload(bufnr)
+                    vim.bo[bufnr].modifiable = true
+                    vim.api.nvim_buf_set_lines(
+                        bufnr,
+                        0,
+                        -1,
+                        false,
+                        { "a", "tail" }
+                    )
+                    local winid = vim.api.nvim_get_current_win()
+                    vim.api.nvim_win_set_buf(winid, bufnr)
+                    local function show(diff, append)
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = diff,
+                            state = state,
+                            append = append,
+                            tool_call_id = "t1",
+                            get_winid = function(target)
+                                vim.api.nvim_win_set_buf(winid, target)
+                                return winid
+                            end,
+                        })
+                    end
+
+                    show({ old = { "a" }, new = { "b" } }, false)
+                    show({ old = { "b" }, new = { "c" } }, true)
+
+                    assert.equal(bufnr, state.preview_bufnr)
+                    local marks = vim.api.nvim_buf_get_extmarks(
+                        bufnr,
+                        HunkNavigation.NS_DIFF,
                         0,
                         -1,
                         { details = true }
                     )
-                )
-                assert.is_false(vim.bo[bufnr].modifiable)
-                assert.is_true(
-                    has_buffer_keymap(
+                    local found_c = false
+                    for _, mark in ipairs(marks) do
+                        local virt_lines = mark[4].virt_lines
+                        if virt_lines and virt_lines[1] then
+                            local text = {}
+                            for _, segment in ipairs(virt_lines[1]) do
+                                text[#text + 1] = segment[1]
+                            end
+                            if table.concat(text) == "c" then
+                                found_c = true
+                            end
+                        end
+                    end
+                    assert.is_true(found_c)
+                end
+            )
+
+            it(
+                "warns and keeps a partial inline preview when an append fails",
+                function()
+                    fs_stat_stub:returns({ type = "file" })
+                    read_stub:invokes(function()
+                        return { "a", "tail" }, nil
+                    end)
+                    local test_path = "/tmp/test_inline_partial_append.lua"
+                    local state = {}
+                    local bufnr = vim.fn.bufadd(test_path)
+                    vim.fn.bufload(bufnr)
+                    vim.bo[bufnr].modifiable = true
+                    vim.api.nvim_buf_set_lines(
                         bufnr,
-                        Config.keymaps.diff_preview.next_hunk
-                    )
-                )
-                assert.equal(bufnr, state_a.preview_bufnr)
-                assert.equal(winid, state_a.preview_winid)
-
-                DiffPreview.clear_diff(bufnr, false, state_a)
-
-                assert.is_nil(vim.b[bufnr]._agentic_inline_diff_owner)
-                assert.is_true(vim.bo[bufnr].modifiable)
-
-                DiffPreview.show_diff({
-                    file_path = test_path,
-                    diff = {
-                        old = { "local x = 1" },
-                        new = { "local x = 3" },
-                    },
-                    state = state_b,
-                    get_winid = get_winid_spy --[[@as function]],
-                })
-
-                assert.equal(
-                    tostring(state_b),
-                    vim.b[bufnr]._agentic_inline_diff_owner
-                )
-                assert.equal(bufnr, state_b.preview_bufnr)
-            end
-        )
-
-        it(
-            "refreshes an existing-file inline diff for the same owner",
-            function()
-                local test_path = "/tmp/test_existing_inline_refresh.lua"
-                --- @type agentic.ui.DiffState
-                local state = {}
-                local bufnr =
-                    show_existing_diff(test_path, state, "local x = 2")
-
-                DiffPreview.show_diff({
-                    file_path = test_path,
-                    diff = {
-                        old = { "local x = 1" },
-                        new = { "local x = 3" },
-                    },
-                    state = state,
-                    get_winid = get_winid_spy --[[@as function]],
-                })
-
-                local marks = vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    -1,
-                    0,
-                    -1,
-                    { details = true }
-                )
-                local refreshed = false
-                for _, mark in ipairs(marks) do
-                    local virt_lines = mark[4].virt_lines
-                    if virt_lines and virt_lines[1] then
-                        local segments = {}
-                        for _, segment in ipairs(virt_lines[1]) do
-                            segments[#segments + 1] = segment[1]
-                        end
-                        refreshed = table.concat(segments) == "local x = 3"
-                    end
-                end
-                assert.equal(
-                    tostring(state),
-                    vim.b[bufnr]._agentic_inline_diff_owner
-                )
-                assert.equal(bufnr, state.preview_bufnr)
-                assert.is_true(refreshed)
-            end
-        )
-
-        it(
-            "appends a same-file diff without clearing earlier highlights",
-            function()
-                local test_path = "/tmp/test_append_inline.lua"
-                --- @type agentic.ui.DiffState
-                local state = {}
-                local bufnr =
-                    show_existing_diff(test_path, state, "local x = 2")
-                local before = vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    HunkNavigation.NS_DIFF,
-                    0,
-                    -1,
-                    {}
-                )
-
-                fs_stat_stub:returns({ type = "file" })
-                read_stub:invokes(function()
-                    return { "local x = 1", "print(x)", "" }, nil
-                end)
-                local winid = vim.api.nvim_get_current_win()
-                DiffPreview.show_diff({
-                    file_path = test_path,
-                    diff = {
-                        old = { "print(x)" },
-                        new = { "print(x + 1)" },
-                    },
-                    state = state,
-                    append = true,
-                    get_winid = function(target)
-                        vim.api.nvim_win_set_buf(winid, target)
-                        return winid
-                    end,
-                })
-
-                local after = vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    HunkNavigation.NS_DIFF,
-                    0,
-                    -1,
-                    {}
-                )
-                assert.is_true(#after > #before)
-                assert.equal(
-                    tostring(state),
-                    vim.b[bufnr]._agentic_inline_diff_owner
-                )
-                assert.is_true(vim.b[bufnr]._agentic_prev_modifiable)
-                assert.is_false(vim.bo[bufnr].modifiable)
-            end
-        )
-
-        it(
-            "composes inline diffs that depend on earlier inserted text",
-            function()
-                fs_stat_stub:returns({ type = "file" })
-                read_stub:invokes(function()
-                    return { "a", "tail" }, nil
-                end)
-                local test_path = "/tmp/test_inline_compose.lua"
-                local state = {}
-                local bufnr = vim.fn.bufadd(test_path)
-                vim.fn.bufload(bufnr)
-                vim.bo[bufnr].modifiable = true
-                vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "a", "tail" })
-                local winid = vim.api.nvim_get_current_win()
-                vim.api.nvim_win_set_buf(winid, bufnr)
-                local function show(diff, append)
-                    DiffPreview.show_diff({
-                        file_path = test_path,
-                        diff = diff,
-                        state = state,
-                        append = append,
-                        tool_call_id = "t1",
-                        get_winid = function(target)
-                            vim.api.nvim_win_set_buf(winid, target)
-                            return winid
-                        end,
-                    })
-                end
-
-                show({ old = { "a" }, new = { "b" } }, false)
-                show({ old = { "b" }, new = { "c" } }, true)
-
-                assert.equal(bufnr, state.preview_bufnr)
-                local marks = vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    HunkNavigation.NS_DIFF,
-                    0,
-                    -1,
-                    { details = true }
-                )
-                local found_c = false
-                for _, mark in ipairs(marks) do
-                    local virt_lines = mark[4].virt_lines
-                    if virt_lines and virt_lines[1] then
-                        local text = {}
-                        for _, segment in ipairs(virt_lines[1]) do
-                            text[#text + 1] = segment[1]
-                        end
-                        if table.concat(text) == "c" then
-                            found_c = true
-                        end
-                    end
-                end
-                assert.is_true(found_c)
-            end
-        )
-
-        it(
-            "warns and keeps a partial inline preview when an append fails",
-            function()
-                fs_stat_stub:returns({ type = "file" })
-                read_stub:invokes(function()
-                    return { "a", "tail" }, nil
-                end)
-                local test_path = "/tmp/test_inline_partial_append.lua"
-                local state = {}
-                local bufnr = vim.fn.bufadd(test_path)
-                vim.fn.bufload(bufnr)
-                vim.bo[bufnr].modifiable = true
-                vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "a", "tail" })
-                local winid = vim.api.nvim_get_current_win()
-                vim.api.nvim_win_set_buf(winid, bufnr)
-                local function show(diff, append)
-                    return DiffPreview.show_diff({
-                        file_path = test_path,
-                        diff = diff,
-                        state = state,
-                        append = append,
-                        tool_call_id = "t1",
-                        get_winid = function(target)
-                            vim.api.nvim_win_set_buf(winid, target)
-                            return winid
-                        end,
-                    })
-                end
-
-                show({ old = { "a" }, new = { "b" } }, false)
-                local shown = show({
-                    old = { "missing" },
-                    new = { "c" },
-                }, true)
-
-                assert.is_false(shown)
-                assert.equal(bufnr, state.preview_bufnr)
-                assert.spy(notify_spy).was.called(1)
-                local message = tostring(notify_spy.calls[1][1])
-                assert.is_true(message:find("partial", 1, true) ~= nil)
-            end
-        )
-
-        it(
-            "schedules navigation once when appending same-file diffs",
-            function()
-                local state = {}
-                local test_path = "/tmp/test_append_nav_once.lua"
-                local bufnr =
-                    show_existing_diff(test_path, state, "local x = 2")
-                assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
-                assert.equal(1, schedule_stub.call_count)
-
-                DiffPreview.show_diff({
-                    file_path = test_path,
-                    diff = {
-                        old = { "print(x)" },
-                        new = { "print(x + 1)" },
-                    },
-                    state = state,
-                    append = true,
-                    get_winid = get_winid_spy --[[@as function]],
-                })
-
-                assert.equal(1, schedule_stub.call_count)
-            end
-        )
-
-        it(
-            "retires the preview when composed diffs restore original content",
-            function()
-                fs_stat_stub:returns({ type = "file" })
-                read_stub:invokes(function()
-                    return { "a", "tail" }, nil
-                end)
-                local test_path = "/tmp/test_inline_noop_compose.lua"
-                local state = {}
-                local bufnr = vim.fn.bufadd(test_path)
-                vim.fn.bufload(bufnr)
-                vim.bo[bufnr].modifiable = true
-                vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "a", "tail" })
-                local winid = vim.api.nvim_get_current_win()
-                vim.api.nvim_win_set_buf(winid, bufnr)
-                local function show(diff, append)
-                    DiffPreview.show_diff({
-                        file_path = test_path,
-                        diff = diff,
-                        state = state,
-                        append = append,
-                        tool_call_id = "t1",
-                        get_winid = function(target)
-                            vim.api.nvim_win_set_buf(winid, target)
-                            return winid
-                        end,
-                    })
-                end
-
-                show({ old = { "a" }, new = { "b" } }, false)
-                assert.equal(bufnr, state.preview_bufnr)
-                show({ old = { "b" }, new = { "a" } }, true)
-
-                assert.is_nil(state.preview_bufnr)
-                assert.is_nil(state.preview_tool_call_id)
-                assert.is_nil(vim.b[bufnr]._agentic_inline_diff_owner)
-                assert.is_nil(vim.b[bufnr]._agentic_prev_modifiable)
-                assert.is_true(vim.bo[bufnr].modifiable)
-                local marks = vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    HunkNavigation.NS_DIFF,
-                    0,
-                    -1,
-                    {}
-                )
-                assert.same({}, marks)
-                assert.spy(notify_spy).was.called(0)
-            end
-        )
-
-        it(
-            "keeps a trailing blank line in a composed inline preview",
-            function()
-                fs_stat_stub:returns({ type = "file" })
-                read_stub:invokes(function()
-                    return { "a", "tail" }, nil
-                end)
-                local test_path = "/tmp/test_inline_blank_compose.lua"
-                local state = {}
-                local bufnr = vim.fn.bufadd(test_path)
-                vim.fn.bufload(bufnr)
-                vim.bo[bufnr].modifiable = true
-                vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "a", "tail" })
-                local winid = vim.api.nvim_get_current_win()
-                vim.api.nvim_win_set_buf(winid, bufnr)
-                local function show(diff, append)
-                    DiffPreview.show_diff({
-                        file_path = test_path,
-                        diff = diff,
-                        state = state,
-                        append = append,
-                        tool_call_id = "t1",
-                        get_winid = function(target)
-                            vim.api.nvim_win_set_buf(winid, target)
-                            return winid
-                        end,
-                    })
-                end
-
-                show({ old = { "a" }, new = { "b" } }, false)
-                show({ old = { "tail" }, new = { "tail", "", "" } }, true)
-
-                assert.same({ "b", "tail", "" }, state.preview_lines)
-                local marks = vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    HunkNavigation.NS_DIFF,
-                    0,
-                    -1,
-                    { details = true }
-                )
-                local found_blank = false
-                for _, mark in ipairs(marks) do
-                    for _, virt_line in ipairs(mark[4].virt_lines or {}) do
-                        local text = {}
-                        for _, segment in ipairs(virt_line) do
-                            text[#text + 1] = segment[1]
-                        end
-                        if table.concat(text) == "" then
-                            found_blank = true
-                        end
-                    end
-                end
-                assert.is_true(found_blank)
-            end
-        )
-
-        it(
-            "composes inline diffs after an empty-old full replacement",
-            function()
-                fs_stat_stub:returns({ type = "file" })
-                read_stub:invokes(function()
-                    return { "old" }, nil
-                end)
-                local test_path = "/tmp/test_inline_full_replace_compose.lua"
-                local state = {}
-                local bufnr = vim.fn.bufadd(test_path)
-                vim.fn.bufload(bufnr)
-                vim.bo[bufnr].modifiable = true
-                vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "old" })
-                local winid = vim.api.nvim_get_current_win()
-                vim.api.nvim_win_set_buf(winid, bufnr)
-                local function show(diff, append)
-                    DiffPreview.show_diff({
-                        file_path = test_path,
-                        diff = diff,
-                        state = state,
-                        append = append,
-                        tool_call_id = "t1",
-                        get_winid = function(target)
-                            vim.api.nvim_win_set_buf(winid, target)
-                            return winid
-                        end,
-                    })
-                end
-
-                show({ old = {}, new = { "first" } }, false)
-                show({ old = { "first" }, new = { "second" } }, true)
-
-                assert.equal(bufnr, state.preview_bufnr)
-                assert.same({ "second" }, state.preview_lines)
-                assert.spy(notify_spy).was.called(0)
-            end
-        )
-
-        it(
-            "keeps the existing split when an appended diff fails to match",
-            function()
-                Config.diff_preview.layout = "split"
-                local state = {}
-                local test_path = "/tmp/test_append_keep_split.lua"
-                local bufnr = vim.fn.bufadd(test_path)
-                vim.fn.bufload(bufnr)
-                vim.bo[bufnr].modifiable = true
-                vim.api.nvim_buf_set_lines(
-                    bufnr,
-                    0,
-                    -1,
-                    false,
-                    { "local x = 1", "print(x)", "" }
-                )
-                vim.api.nvim_win_set_buf(0, bufnr)
-                fs_stat_stub:returns({ type = "file" })
-                read_stub:invokes(function()
-                    return { "local x = 1", "print(x)", "" }, nil
-                end)
-
-                DiffPreview.show_diff({
-                    file_path = test_path,
-                    diff = {
-                        old = { "local x = 1" },
-                        new = { "local x = 2" },
-                    },
-                    state = state,
-                    get_winid = get_winid_spy --[[@as function]],
-                })
-
-                local abs_path = FileSystem.to_absolute_path(test_path)
-                local first_split = state.split_state
-                    and state.split_state[abs_path]
-                assert.is_not_nil(first_split)
-                local scratch_bufnr = first_split and first_split.new_bufnr
-
-                local shown, retired = DiffPreview.show_diff({
-                    file_path = test_path,
-                    diff = {
-                        old = { "local x = 1" },
-                        new = { "local x = 3" },
-                    },
-                    state = state,
-                    append = true,
-                    get_winid = get_winid_spy --[[@as function]],
-                })
-
-                assert.is_false(shown)
-                assert.is_nil(retired)
-                local kept_split = state.split_state
-                    and state.split_state[abs_path]
-                assert.is_not_nil(kept_split)
-                if kept_split then
-                    assert.equal(scratch_bufnr, kept_split.new_bufnr)
-                    local lines = vim.api.nvim_buf_get_lines(
-                        kept_split.new_bufnr,
                         0,
                         -1,
-                        false
+                        false,
+                        { "a", "tail" }
                     )
-                    assert.same({ "local x = 2", "print(x)", "" }, lines)
+                    local winid = vim.api.nvim_get_current_win()
+                    vim.api.nvim_win_set_buf(winid, bufnr)
+                    local function show(diff, append)
+                        return DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = diff,
+                            state = state,
+                            append = append,
+                            tool_call_id = "t1",
+                            get_winid = function(target)
+                                vim.api.nvim_win_set_buf(winid, target)
+                                return winid
+                            end,
+                        })
+                    end
+
+                    show({ old = { "a" }, new = { "b" } }, false)
+                    local shown = show({
+                        old = { "missing" },
+                        new = { "c" },
+                    }, true)
+
+                    assert.is_false(shown)
+                    assert.equal(bufnr, state.preview_bufnr)
+                    assert.spy(notify_spy).was.called(1)
+                    local message = tostring(notify_spy.calls[1][1])
+                    assert.is_true(message:find("partial", 1, true) ~= nil)
                 end
-                assert.is_nil(state.preview_bufnr)
-            end
-        )
+            )
+
+            it(
+                "schedules navigation once when appending same-file diffs",
+                function()
+                    local state = {}
+                    local test_path = "/tmp/test_append_nav_once.lua"
+                    local bufnr =
+                        show_existing_diff(test_path, state, "local x = 2")
+                    assert.is_true(vim.api.nvim_buf_is_valid(bufnr))
+                    assert.equal(1, schedule_stub.call_count)
+
+                    DiffPreview.show_diff({
+                        file_path = test_path,
+                        diff = {
+                            old = { "print(x)" },
+                            new = { "print(x + 1)" },
+                        },
+                        state = state,
+                        append = true,
+                        get_winid = get_winid_spy --[[@as function]],
+                    })
+
+                    assert.equal(1, schedule_stub.call_count)
+                end
+            )
+
+            it(
+                "retires the preview when composed diffs restore original content",
+                function()
+                    fs_stat_stub:returns({ type = "file" })
+                    read_stub:invokes(function()
+                        return { "a", "tail" }, nil
+                    end)
+                    local test_path = "/tmp/test_inline_noop_compose.lua"
+                    local state = {}
+                    local bufnr = vim.fn.bufadd(test_path)
+                    vim.fn.bufload(bufnr)
+                    vim.bo[bufnr].modifiable = true
+                    vim.api.nvim_buf_set_lines(
+                        bufnr,
+                        0,
+                        -1,
+                        false,
+                        { "a", "tail" }
+                    )
+                    local winid = vim.api.nvim_get_current_win()
+                    vim.api.nvim_win_set_buf(winid, bufnr)
+                    local function show(diff, append)
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = diff,
+                            state = state,
+                            append = append,
+                            tool_call_id = "t1",
+                            get_winid = function(target)
+                                vim.api.nvim_win_set_buf(winid, target)
+                                return winid
+                            end,
+                        })
+                    end
+
+                    show({ old = { "a" }, new = { "b" } }, false)
+                    assert.equal(bufnr, state.preview_bufnr)
+                    show({ old = { "b" }, new = { "a" } }, true)
+
+                    assert.is_nil(state.preview_bufnr)
+                    assert.is_nil(state.preview_tool_call_id)
+                    assert.is_nil(vim.b[bufnr]._agentic_inline_diff_owner)
+                    assert.is_nil(vim.b[bufnr]._agentic_prev_modifiable)
+                    assert.is_true(vim.bo[bufnr].modifiable)
+                    local marks = vim.api.nvim_buf_get_extmarks(
+                        bufnr,
+                        HunkNavigation.NS_DIFF,
+                        0,
+                        -1,
+                        {}
+                    )
+                    assert.same({}, marks)
+                    assert.spy(notify_spy).was.called(0)
+                end
+            )
+
+            it(
+                "keeps a trailing blank line in a composed inline preview",
+                function()
+                    fs_stat_stub:returns({ type = "file" })
+                    read_stub:invokes(function()
+                        return { "a", "tail" }, nil
+                    end)
+                    local test_path = "/tmp/test_inline_blank_compose.lua"
+                    local state = {}
+                    local bufnr = vim.fn.bufadd(test_path)
+                    vim.fn.bufload(bufnr)
+                    vim.bo[bufnr].modifiable = true
+                    vim.api.nvim_buf_set_lines(
+                        bufnr,
+                        0,
+                        -1,
+                        false,
+                        { "a", "tail" }
+                    )
+                    local winid = vim.api.nvim_get_current_win()
+                    vim.api.nvim_win_set_buf(winid, bufnr)
+                    local function show(diff, append)
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = diff,
+                            state = state,
+                            append = append,
+                            tool_call_id = "t1",
+                            get_winid = function(target)
+                                vim.api.nvim_win_set_buf(winid, target)
+                                return winid
+                            end,
+                        })
+                    end
+
+                    show({ old = { "a" }, new = { "b" } }, false)
+                    show({ old = { "tail" }, new = { "tail", "", "" } }, true)
+
+                    assert.same({ "b", "tail", "" }, state.preview_lines)
+                    local marks = vim.api.nvim_buf_get_extmarks(
+                        bufnr,
+                        HunkNavigation.NS_DIFF,
+                        0,
+                        -1,
+                        { details = true }
+                    )
+                    local found_blank = false
+                    for _, mark in ipairs(marks) do
+                        for _, virt_line in ipairs(mark[4].virt_lines or {}) do
+                            local text = {}
+                            for _, segment in ipairs(virt_line) do
+                                text[#text + 1] = segment[1]
+                            end
+                            if table.concat(text) == "" then
+                                found_blank = true
+                            end
+                        end
+                    end
+                    assert.is_true(found_blank)
+                end
+            )
+
+            it(
+                "composes inline diffs after an empty-old full replacement",
+                function()
+                    fs_stat_stub:returns({ type = "file" })
+                    read_stub:invokes(function()
+                        return { "old" }, nil
+                    end)
+                    local test_path =
+                        "/tmp/test_inline_full_replace_compose.lua"
+                    local state = {}
+                    local bufnr = vim.fn.bufadd(test_path)
+                    vim.fn.bufload(bufnr)
+                    vim.bo[bufnr].modifiable = true
+                    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "old" })
+                    local winid = vim.api.nvim_get_current_win()
+                    vim.api.nvim_win_set_buf(winid, bufnr)
+                    local function show(diff, append)
+                        DiffPreview.show_diff({
+                            file_path = test_path,
+                            diff = diff,
+                            state = state,
+                            append = append,
+                            tool_call_id = "t1",
+                            get_winid = function(target)
+                                vim.api.nvim_win_set_buf(winid, target)
+                                return winid
+                            end,
+                        })
+                    end
+
+                    show({ old = {}, new = { "first" } }, false)
+                    show({ old = { "first" }, new = { "second" } }, true)
+
+                    assert.equal(bufnr, state.preview_bufnr)
+                    assert.same({ "second" }, state.preview_lines)
+                    assert.spy(notify_spy).was.called(0)
+                end
+            )
+
+            it(
+                "keeps the existing split when an appended diff fails to match",
+                function()
+                    Config.diff_preview.layout = "split"
+                    local state = {}
+                    local test_path = "/tmp/test_append_keep_split.lua"
+                    local bufnr = vim.fn.bufadd(test_path)
+                    vim.fn.bufload(bufnr)
+                    vim.bo[bufnr].modifiable = true
+                    vim.api.nvim_buf_set_lines(
+                        bufnr,
+                        0,
+                        -1,
+                        false,
+                        { "local x = 1", "print(x)", "" }
+                    )
+                    vim.api.nvim_win_set_buf(0, bufnr)
+                    fs_stat_stub:returns({ type = "file" })
+                    read_stub:invokes(function()
+                        return { "local x = 1", "print(x)", "" }, nil
+                    end)
+
+                    DiffPreview.show_diff({
+                        file_path = test_path,
+                        diff = {
+                            old = { "local x = 1" },
+                            new = { "local x = 2" },
+                        },
+                        state = state,
+                        get_winid = get_winid_spy --[[@as function]],
+                    })
+
+                    local abs_path = FileSystem.to_absolute_path(test_path)
+                    local first_split = state.split_state
+                        and state.split_state[abs_path]
+                    assert.is_not_nil(first_split)
+                    local scratch_bufnr = first_split and first_split.new_bufnr
+
+                    local shown, retired = DiffPreview.show_diff({
+                        file_path = test_path,
+                        diff = {
+                            old = { "local x = 1" },
+                            new = { "local x = 3" },
+                        },
+                        state = state,
+                        append = true,
+                        get_winid = get_winid_spy --[[@as function]],
+                    })
+
+                    assert.is_false(shown)
+                    assert.is_nil(retired)
+                    local kept_split = state.split_state
+                        and state.split_state[abs_path]
+                    assert.is_not_nil(kept_split)
+                    if kept_split then
+                        assert.equal(scratch_bufnr, kept_split.new_bufnr)
+                        local lines = vim.api.nvim_buf_get_lines(
+                            kept_split.new_bufnr,
+                            0,
+                            -1,
+                            false
+                        )
+                        assert.same({ "local x = 2", "print(x)", "" }, lines)
+                    end
+                    assert.is_nil(state.preview_bufnr)
+                end
+            )
+        end)
 
         it("falls back to inline and warns when split view throws", function()
             Config.diff_preview.layout = "split"
@@ -1043,114 +1223,9 @@ describe("diff_preview", function()
             )
             assert.is_true(#marks > 0)
         end)
-
-        it(
-            "does NOT create suggestion buffer when file exists"
-                .. " (Write tool overwrite)",
-            function()
-                fs_stat_stub:returns({ type = "file" })
-
-                read_stub:invokes(function()
-                    return { "old content" }, nil
-                end)
-
-                local test_path = "/tmp/test_existing_overwrite.lua"
-
-                DiffPreview.show_diff({
-                    file_path = test_path,
-                    diff = {
-                        old = {},
-                        new = { "new content" },
-                    },
-                    get_winid = get_winid_spy --[[@as function]],
-                })
-
-                -- Buffer may exist via the normal diff path, but not as a
-                -- suggestion buffer
-                local bufnr = vim.fn.bufnr(test_path)
-                if bufnr ~= -1 then
-                    assert.is_nil(vim.b[bufnr]._agentic_suggestion_for)
-                end
-            end
-        )
-
-        it(
-            "sets filetype on suggestion buffer for extensionless" .. " files",
-            function()
-                -- new file: fs_stat nil from before_each
-                read_stub:invokes(function()
-                    return nil
-                end)
-
-                local test_path = "/tmp/Makefile"
-
-                DiffPreview.show_diff({
-                    file_path = test_path,
-                    diff = {
-                        old = {},
-                        new = { "all: build" },
-                    },
-                    get_winid = get_winid_spy --[[@as function]],
-                })
-
-                local bufnr = vim.fn.bufnr(test_path)
-                assert.is_true(bufnr ~= -1)
-
-                -- detected from the real path, not the buffer name
-                local ft = vim.bo[bufnr].filetype
-                assert.equal("make", ft)
-            end
-        )
-
-        it(
-            "silently skips diff when both old and new are empty (new file Write tool)",
-            function()
-                -- new file: does not exist
-                read_stub:invokes(function()
-                    return nil
-                end)
-
-                DiffPreview.show_diff({
-                    file_path = "/tmp/test_new_file.md",
-                    diff = {
-                        old = {},
-                        new = { "" },
-                    },
-                    get_winid = get_winid_spy --[[@as function]],
-                })
-
-                assert.spy(get_winid_spy).was.called(0)
-                -- silently: no warning
-                assert.spy(notify_spy).was.called(0)
-            end
-        )
-
-        it("skips split layout for the reserved nil-state owner", function()
-            Config.diff_preview.layout = "split"
-            local split_stub = spy_module.stub(DiffSplitView, "show_split_diff")
-            local path = "/tmp/test_nil_state_split.lua"
-
-            DiffPreview.show_diff({
-                file_path = path,
-                diff = { old = {}, new = { "return true" } },
-                get_winid = get_winid_spy --[[@as function]],
-            })
-
-            local split_calls = split_stub.call_count
-            local bufnr = vim.fn.bufnr(path)
-            local found_navigation = false
-            for _, keymap in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
-                if keymap.lhs == Config.keymaps.diff_preview.next_hunk then
-                    found_navigation = true
-                end
-            end
-            split_stub:revert()
-            assert.equal(0, split_calls)
-            assert.is_true(found_navigation)
-        end)
     end)
 
-    describe("clear_diff", function()
+    describe("clears previews and suggestion buffers", function()
         --- @type integer[]
         local created_wins
         --- @type integer[]

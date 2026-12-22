@@ -10,7 +10,7 @@ local assert = require("tests.helpers.assert")
 -- transport. This file *tests* the transport itself, so spawning a real
 -- subprocess is the whole point. No provider binary is spawned; only /bin/sh.
 
-describe("ACPTransport process lifecycle", function()
+describe("spawns a detached process group so stop kills descendants", function()
     local child
 
     before_each(function()
@@ -101,7 +101,7 @@ describe("ACPTransport process lifecycle", function()
     )
 end)
 
-describe("ACPTransport reconnect-in-place", function()
+describe("reusing a transport after stop yields a fresh live child", function()
     local child
 
     before_each(function()
@@ -169,7 +169,7 @@ describe("ACPTransport reconnect-in-place", function()
     )
 end)
 
-describe("ACPTransport.decode_line", function()
+describe("decodes JSON lines without vim.NIL sentinels", function()
     local Transport = require("agentic.acp.acp_transport")
 
     it("decodes JSON null as nil, not vim.NIL", function()

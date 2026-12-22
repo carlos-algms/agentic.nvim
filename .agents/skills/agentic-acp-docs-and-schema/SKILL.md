@@ -8,13 +8,13 @@ description: >
 
 # ACP documentation and schema
 
-The ACP documentation can be found at:
+Official docs:
 
 - Complete Schema: https://agentclientprotocol.com/protocol/schema.md
 - Overview: https://agentclientprotocol.com/protocol/overview.md
 - Initialization: https://agentclientprotocol.com/protocol/initialization.md
 - Session Setup: https://agentclientprotocol.com/protocol/session-setup.md
-- https://agentclientprotocol.com/protocol/session-config-options.md
+- Config Options: https://agentclientprotocol.com/protocol/session-config-options.md
 - Prompt Turn: https://agentclientprotocol.com/protocol/prompt-turn.md
 - Content: https://agentclientprotocol.com/protocol/content.md
 - Tool Calls: https://agentclientprotocol.com/protocol/tool-calls
@@ -26,15 +26,10 @@ The ACP documentation can be found at:
 - Extensibility: https://agentclientprotocol.com/protocol/extensibility.md
 - Transports: https://agentclientprotocol.com/protocol/transports.md
 
-## ACP architectural limitations:
+## No partial file acceptance
 
-- **No partial acceptance of file changes:** Users must accept or reject the
-  entire file's changes as a unit. The ACP protocol is async and transactional
-  (all-or-nothing tool calls). Implementing partial acceptance would require
-  complex workarounds (e.g., auto-accepting then partially reverting) which adds
-  significant complexity. This feature is deferred/out of scope.
-
-## Message flow and tool call lifecycle
-
-Required reading for working on adapters, `MessageWriter`, `SessionManager`, or
-`PermissionManager`.
+Partial file acceptance is out of scope for this plugin. It is a design decision
+and an ACP limitation: ACP is asynchronous and transactional (all-or-nothing
+tool calls). Other editors handle edits outside ACP; Zed, for example, is an
+open-source Rust editor (https://github.com/zed-industries/zed) that tracks agent
+edits for review and undo.

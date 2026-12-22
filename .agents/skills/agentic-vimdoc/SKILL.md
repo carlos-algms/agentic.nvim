@@ -9,6 +9,9 @@ description: >
 # Vimdoc (`doc/agentic.txt`)
 
 Manually written, NOT auto-generated.
+`doc/agentic.txt` and `README.md` are user-facing. Describe behavior,
+configuration, keymaps, and public APIs. Do not add implementation details,
+internal module names, or agent workflow rules.
 
 ## When vimdoc MUST be updated
 

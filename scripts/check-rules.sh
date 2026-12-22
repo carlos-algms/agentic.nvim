@@ -153,7 +153,7 @@ out=$(check_async $tests)
 [ -n "$out" ] && { echo "$out"; status=1; }
 
 if git ls-files --error-unmatch rules-report.md >/dev/null 2>&1; then
-    echo "rules-report.md is committed. It is local-only (root AGENTS.md)."
+    echo "rules-report.md is committed. It is local-only (see .agents/skills/agentic-pr-workflow/SKILL.md)."
     status=1
 fi
 
