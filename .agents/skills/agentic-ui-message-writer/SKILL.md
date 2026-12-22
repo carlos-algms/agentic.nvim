@@ -29,7 +29,7 @@ floats, and buffer redirection, see `lua/agentic/ui/AGENTS.md` and skill
 - Use manual folds only. Never `foldexpr`; read ADR 0001 before proposing
   foldexpr workarounds. Gate fold creation by rendered screen-row count, counting
   wrapped rows rather than buffer lines.
-- Treat `tracker.rendered_button_count` as render-path-only state.
+- Treat the block's `rendered_button_count` as render-path-only state.
 
 ## Tool-call layout
 
@@ -115,8 +115,17 @@ clear thinking state first or the next thought extends the wrong extmark.
 
 - `vim.schedule` between mutation and `G0zb`: redraw can run with stale topline.
 - Replacing the whole tool-call range: the manual fold dies.
-- Re-rendering a tool-call body after `tracker.diff` exists: preview consistency
-  breaks. Once a diff exists, refresh only header and status.
+- Re-rendering a tool-call body after its rendered diffs exist: preview
+  consistency breaks. Once a diff exists, later ordinary updates refresh only
+  header and status; the first permission update refreshes rendered diffs from
+  the effective latest state.
+- Freeze rendered state, never provider state. Keep rendered diffs separate from
+  latest provider diffs and paths used by hooks, history, and cleanup. A
+  permission update refreshes rendered diffs; ordinary updates keep them frozen.
+  Provider path rules: skill `agentic-acp-protocol-flow`, reference
+  `references/tool-calls-permissions.md`. Preview composition, ownership, and
+  suggestion cleanup: skill `agentic-ui-widget-lifecycle`, reference
+  `references/diff-preview.md`.
 - Overwriting status/button rows while permission is pending: buttons disappear
   until the next focus repaint. Use `_render_permission_section`.
 - Restarting the spinner without bumping `StatusAnimation._epoch`: `vim.defer_fn`

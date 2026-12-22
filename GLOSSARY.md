@@ -152,8 +152,9 @@ Owns its buffer; renders into the header via `on_change`.
 **CodeSelection**: Per-ChatWidget holder for code ranges attached to the prompt
 (`agentic.Selection[]`). Sibling of FileList.
 
-**DiffPreview**: Inline or split diff rendered in the real file buffer, not the
-chat buffer. Distinct from ToolCallDiff (in chat).
+**DiffPreview**: Inline or split preview of the first path group in a real file
+buffer, not the chat buffer. Every diff from the tool call still renders in the
+chat Tool Call Block. Distinct from ToolCallDiff (in chat).
 
 **Focus**: Bare "focus" means Neovim window focus. "Permission focus" or
 "focused block" means PermissionManager's notion: which Tool Call Block has
@@ -175,7 +176,10 @@ discussing rendering. The last row is the status row; avoid "status footer".
 lines. See ADR 0001.
 
 **ToolCallDiff**: Diff extracted from a Tool Call and rendered inside the chat
-buffer's Tool Call Block. Immutable once rendered.
+buffer's Tool Call Block. A Tool Call can carry several, each with its own
+`path`; a nil path falls back to the block's `file_path`. Latest provider diffs
+drive completion hooks; rendered diffs freeze after render until the first
+permission update refreshes them.
 
 **ToolBlockBorder**: `╭ │ ╰` glyphs drawn via `statuscolumn` to fence each Tool
 Call Block. See ADR 0002.
@@ -186,7 +190,7 @@ buffer.
 ## Permissions and chunks
 
 **Permission Request**: Provider-initiated `session/request_permission` event
-tied to a specific Tool Call id. May carry a diff.
+tied to a specific Tool Call id. May carry one or more diffs.
 
 **PermissionManager**: Per-SessionManager owner of pending Permission Requests,
 focus state, and per-block keymaps. Renders buttons inside the focused Tool
@@ -236,7 +240,8 @@ cannot change what is sent to the Provider:
 - `on_session_update`: fires for live non-tool-call `session/update`
   notifications; skipped during restore
 - `on_file_edit`: fires when a file-mutating Tool Call completes (kinds `edit`,
-  `create`, `write`, `delete`, `move`); skipped during restore
+  `create`, `write`, `delete`, `move`), once per file the Tool Call touched;
+  skipped during restore
 - `on_request_permission`: fires for each pending Permission Request
 
 `before_first_prompt` is the only value-returning hook. It runs synchronously

@@ -3,6 +3,7 @@ local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 local spy = require("tests.helpers.spy")
 local Config = require("agentic.config")
+local ToolCallDiff = require("agentic.ui.tool_call_diff")
 
 describe("ACPClient", function()
     --- @type agentic.acp.ACPClient
@@ -1725,6 +1726,33 @@ describe("ACPClient", function()
             }, sent[1].result)
         end)
 
+        it("marks permission tool-call updates as permission-origin", function()
+            local client = create_ready_client()
+            capture_sent()
+            local queue = queue_schedules()
+            local origins = {}
+
+            --- @type agentic.acp.ClientHandlers
+            local handlers = {
+                on_session_update = function() end,
+                on_error = function() end,
+                on_tool_call = function() end,
+                on_tool_call_update = function(_, from_permission_request)
+                    origins[#origins + 1] = from_permission_request
+                end,
+                on_request_permission = function(_, callback)
+                    callback("allow_once")
+                end,
+            }
+
+            client.subscribers["s1"] = handlers
+            --- @diagnostic disable-next-line: invisible
+            client:__handle_request_permission(11, REQUEST)
+            drain(queue)
+
+            assert.same({ true }, origins)
+        end)
+
         describe(
             "answers once when dispatch throws or payload is malformed",
             function()
@@ -2396,8 +2424,316 @@ describe("ACPClient", function()
             })
             ---@diagnostic enable: invisible, assign-type-mismatch
 
-            assert.is_true(message.diff ~= nil)
+            assert.is_not_nil(message.diffs)
+            assert.equal(1, #message.diffs)
+            assert.equal(false, message.diffs[1].all)
             assert.equal(nil, message.body)
+        end)
+
+        it("keeps every content diff entry", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                content = {
+                    {
+                        type = "diff",
+                        path = "/tmp/a.lua",
+                        oldText = "old a",
+                        newText = "new a",
+                    },
+                    {
+                        type = "diff",
+                        path = "/tmp/b.lua",
+                        oldText = "old b",
+                        newText = "new b",
+                    },
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.same({
+                {
+                    path = "/tmp/a.lua",
+                    old = { "old a" },
+                    new = { "new a" },
+                    all = false,
+                },
+                {
+                    path = "/tmp/b.lua",
+                    old = { "old b" },
+                    new = { "new b" },
+                    all = false,
+                },
+            }, message.diffs)
+            assert.equal("/tmp/a.lua", message.file_path)
+        end)
+
+        it("resolves a content diff path from the location path", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch, missing-fields
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                locations = { { path = "/tmp/loc.lua" } },
+                content = {
+                    {
+                        type = "diff",
+                        oldText = "old",
+                        newText = "new",
+                    },
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal(1, #message.diffs)
+            assert.equal("/tmp/loc.lua", message.file_path)
+            assert.equal(
+                "/tmp/loc.lua",
+                ToolCallDiff.resolve_path(message.diffs[1], message)
+            )
+        end)
+
+        it("resolves a rawInput diff path from file_path", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                rawInput = {
+                    filePath = "/tmp/raw.lua",
+                    oldString = "old",
+                    newString = "new",
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal(1, #message.diffs)
+            assert.same({ "old" }, message.diffs[1].old)
+            assert.same({ "new" }, message.diffs[1].new)
+            assert.equal("/tmp/raw.lua", message.file_path)
+            assert.equal(
+                "/tmp/raw.lua",
+                ToolCallDiff.resolve_path(message.diffs[1], message)
+            )
+        end)
+
+        it("maps rawInput replace_all to the diff all flag", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                rawInput = {
+                    file_path = "/tmp/raw.lua",
+                    old_string = "raw old",
+                    new_string = "raw new",
+                    replace_all = true,
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal(1, #message.diffs)
+            assert.equal(true, message.diffs[1].all)
+            assert.same({ "raw old" }, message.diffs[1].old)
+            assert.same({ "raw new" }, message.diffs[1].new)
+            assert.equal(
+                "/tmp/raw.lua",
+                ToolCallDiff.resolve_path(message.diffs[1], message)
+            )
+        end)
+
+        it("prefers content diffs over the rawInput fallback", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                rawInput = {
+                    file_path = "/tmp/raw.lua",
+                    old_string = "raw old",
+                    new_string = "raw new",
+                    replace_all = true,
+                },
+                content = {
+                    {
+                        type = "diff",
+                        path = "/tmp/content.lua",
+                        oldText = "content old",
+                        newText = "content new",
+                    },
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal(1, #message.diffs)
+            assert.equal("/tmp/content.lua", message.diffs[1].path)
+            assert.equal(false, message.diffs[1].all)
+        end)
+
+        it("emits empty diffs when content replaces diffs with none", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                content = {
+                    {
+                        type = "content",
+                        content = { type = "text", text = "done" },
+                    },
+                },
+                locations = { { path = "/tmp/location.lua" } },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.same({}, message.diffs)
+            assert.equal("/tmp/location.lua", message.file_path)
+        end)
+
+        it("uses rawInput diff when content has no diff entries", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                content = {
+                    {
+                        type = "content",
+                        content = { type = "text", text = "done" },
+                    },
+                },
+                rawInput = {
+                    file_path = "/tmp/raw.lua",
+                    old_string = "raw old",
+                    new_string = "raw new",
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal(1, #message.diffs)
+            assert.same({ "raw old" }, message.diffs[1].old)
+            assert.same({ "raw new" }, message.diffs[1].new)
+            assert.equal("/tmp/raw.lua", message.file_path)
+        end)
+
+        it("uses rawInput body when content has no diffs", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "execute",
+                title = "bash",
+                content = {},
+                rawInput = {
+                    command = "ls -la",
+                    description = "List files",
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.same({}, message.diffs)
+            assert.equal("ls -la", message.argument)
+            assert.same({ "List files" }, message.body)
+        end)
+
+        it("keeps all location paths for hooks", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                locations = {
+                    { path = "/tmp/first.lua" },
+                    { path = "/tmp/second.lua" },
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal("/tmp/first.lua", message.file_path)
+            assert.same(
+                { "/tmp/first.lua", "/tmp/second.lua" },
+                message.file_paths
+            )
+        end)
+
+        it("keeps rawInput file_path and location paths", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                locations = { { path = "/tmp/location.lua" } },
+                rawInput = { file_path = "/tmp/raw.lua" },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal("/tmp/raw.lua", message.file_path)
+            assert.same({ "/tmp/location.lua" }, message.file_paths)
+        end)
+
+        it("keeps explicit diff path over rawInput file_path", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                rawInput = { file_path = "/tmp/raw.lua" },
+                content = {
+                    {
+                        type = "diff",
+                        path = "/tmp/explicit.lua",
+                        oldText = "a",
+                        newText = "b",
+                    },
+                },
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.equal("/tmp/explicit.lua", message.file_path)
+        end)
+
+        it(
+            "emits empty location paths when locations is explicitly empty",
+            function()
+                local client = create_ready_client()
+
+                ---@diagnostic disable: invisible, assign-type-mismatch
+                local message = client:__build_tool_call_message({
+                    toolCallId = "tc-x",
+                    kind = "edit",
+                    locations = {},
+                })
+                ---@diagnostic enable: invisible, assign-type-mismatch
+
+                assert.same({}, message.file_paths)
+            end
+        )
+
+        it("omits diffs when content is absent", function()
+            local client = create_ready_client()
+
+            ---@diagnostic disable: invisible, assign-type-mismatch
+            local message = client:__build_tool_call_message({
+                toolCallId = "tc-x",
+                kind = "edit",
+                status = "completed",
+            })
+            ---@diagnostic enable: invisible, assign-type-mismatch
+
+            assert.is_nil(message.diffs)
         end)
     end)
 

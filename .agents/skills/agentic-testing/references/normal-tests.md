@@ -26,7 +26,19 @@ Reverting after an assertion never runs when the assertion fails and leaks the
 stub into later tests. Prefer `after_each`.
 
 Never ignore a `pcall` result in a test. Binding and asserting it catches the
-failure the test exists to catch.
+failure the test exists to catch. Teardown is not exempt: do not wrap each
+cleanup call in a bare `pcall`. Collect failures, finish cleanup and restore
+config, then assert once:
+
+```lua
+local cleanup_errors = {}
+local ok, err = pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+if not ok then
+    cleanup_errors[#cleanup_errors + 1] = tostring(err)
+end
+-- ...remaining cleanup and restore config...
+assert.same({}, cleanup_errors)
+```
 
 Teardown compares handle sets, never counts. Capture baseline handles (tabpages,
 windows, buffers) in `before_each`. In `after_each`, close only handles not in

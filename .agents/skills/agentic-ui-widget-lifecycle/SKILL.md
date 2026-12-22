@@ -4,13 +4,20 @@ description: >
   Rules for ChatWidget window lifecycle. Use before editing ChatWidget
   show/hide/destroy, WidgetLayout, WidgetRegistry, WindowDecoration,
   BufferGuard, SessionRegistry.show_session, the hidden chat float, fallback
-  windows, Fold.setup_window, ConfigOptionsModal, DiffSplitView, DiffPreview, or
-  any programmatic window close.
+  windows, Fold.setup_window, ConfigOptionsModal, DiffCoordinator, DiffSplitView,
+  DiffPreview, or any programmatic window close.
 ---
 
 # ChatWidget lifecycle
 
 Widget windows are disposable; buffers persist.
+
+## Diff preview
+
+Load `references/diff-preview.md` before changing diff preview selection,
+ownership, or composition. Preview only the first path group in both layouts;
+render every diff in the chat Tool Call Block. Keep ownership per session and
+displayed path.
 
 ## State machine
 

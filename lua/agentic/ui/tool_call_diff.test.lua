@@ -203,6 +203,31 @@ describe("tool_call_diff", function()
             )
             assert.same({}, block.new_lines)
         end)
+
+        it(
+            "keeps a trailing blank line when extraction inputs are normalized",
+            function()
+                read_stub:returns({ "a", "tail" })
+
+                local blocks = ToolCallDiff.extract_diff_blocks({
+                    path = "/test.lua",
+                    old_text = { "a", "tail" },
+                    new_text = { "b", "tail", "" },
+                    normalized = true,
+                    strict = true,
+                })
+
+                local found_blank = false
+                for _, block in ipairs(blocks) do
+                    for _, line in ipairs(block.new_lines) do
+                        if line == "" then
+                            found_blank = true
+                        end
+                    end
+                end
+                assert.is_true(found_blank)
+            end
+        )
     end)
 
     describe("filter_unchanged_lines", function()
@@ -279,6 +304,20 @@ describe("tool_call_diff", function()
             assert.is_nil(filtered.pairs[1].old_line)
             assert.equal("test=true", filtered.pairs[1].new_line)
         end)
+
+        it(
+            "keeps a trailing blank line when filtering unchanged lines",
+            function()
+                local filtered = ToolCallDiff.filter_unchanged_lines(
+                    { "a" },
+                    { "b", "" }
+                )
+
+                assert.same({ "a" }, filtered.old_lines)
+                assert.same({ "b", "" }, filtered.new_lines)
+                assert.equal("", filtered.pairs[2].new_line)
+            end
+        )
     end)
 
     describe("minimize_diff_blocks", function()
@@ -386,6 +425,47 @@ describe("tool_call_diff", function()
             assert.equal(1, #min_del)
             assert.same({ "deleted" }, min_del[1].old_lines)
             assert.equal(0, #min_del[1].new_lines)
+        end)
+    end)
+
+    describe("resolve_paths", function()
+        it("dedupes diff paths and skips empty fallbacks", function()
+            local paths = ToolCallDiff.resolve_paths({
+                tool_call_id = "tc-x",
+                file_path = "/tmp/fallback.lua",
+                diffs = {
+                    {
+                        path = "/tmp/dup.lua",
+                        old = { "a" },
+                        new = { "b" },
+                    },
+                    {
+                        path = "/tmp/dup.lua",
+                        old = { "c" },
+                        new = { "d" },
+                    },
+                    {
+                        path = "",
+                        old = { "e" },
+                        new = { "f" },
+                    },
+                    {
+                        old = { "g" },
+                        new = { "h" },
+                    },
+                },
+            })
+
+            assert.same({ "/tmp/dup.lua", "/tmp/fallback.lua" }, paths)
+        end)
+
+        it("keeps the scalar path alongside locations without diffs", function()
+            local paths = ToolCallDiff.resolve_paths({
+                file_path = "/tmp/raw.lua",
+                file_paths = { "/tmp/location.lua" },
+            })
+
+            assert.same({ "/tmp/raw.lua", "/tmp/location.lua" }, paths)
         end)
     end)
 end)

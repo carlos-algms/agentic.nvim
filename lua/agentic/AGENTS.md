@@ -57,6 +57,10 @@ when `Config.debug` is set.
 ## Detail references
 
 - Resolving a session: skill `agentic-session-lifecycle`
+- Tool-call diff and permission state: skill `agentic-acp-protocol-flow`,
+  reference `references/tool-calls-permissions.md`
+- Diff preview lifecycle and composition: skill `agentic-ui-widget-lifecycle`,
+  reference `references/diff-preview.md`
 - Neovim API facts: skill `agentic-neovim-documentation`, reference
   `references/neovim-api-facts.md`
 - Banned calls and reasons: skill `agentic-lua-class`, reference

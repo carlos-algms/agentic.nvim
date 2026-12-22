@@ -44,6 +44,10 @@ local function copy_transcript(messages)
             message.has_fold = nil
             message.permission = nil
             message.rendered_button_count = nil
+            message.latest_diffs = nil
+            message.latest_file_path = nil
+            message.latest_paths = nil
+            message.file_paths = nil
         end
     end
 

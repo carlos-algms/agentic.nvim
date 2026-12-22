@@ -30,7 +30,8 @@ for every changed file.
 3. **Async.** No assertion inside a `vim.schedule`, `vim.defer_fn`, timer, or
    coroutine callback. Store the value, assert in the `it()` body
 4. **Cleanup.** Stubs reverted before assertions or in `after_each`; no
-   discarded `pcall` result; teardown compares handle sets, not counts
+   discarded `pcall` result (collect teardown failures, finish cleanup, then
+   assert once); teardown compares handle sets, not counts
 5. **Rule sweep.** For each changed file, open every doc its loading table row names.
    Check every rule in those docs against the diff, not only the rules you
    remember. Include test mocks: they follow the same rules as production code
@@ -42,7 +43,8 @@ for every changed file.
    paths in the same function and its callers (`rg` the symbol). Does the
    change's premise make any unchanged line wrong? A `pcall` in a callee hides
    a violation: no error, no failing test. Do not treat a caught error as
-   handled until you know what it hid
+   handled until you know what it hid, including partial editor state a failed
+   call already changed
 8. **Transitive context.** For code that runs in a libuv callback, follow every
    call it makes. The fast-event ban applies to the whole call chain
 9. **Docs drift.** For each symbol or behavior the diff changes, `rg` it across

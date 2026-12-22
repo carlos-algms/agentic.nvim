@@ -25,6 +25,12 @@ calls; reasons are in skill `agentic-lua-class`, reference
 `Hooks.invoke` payloads carry the raw ACP response (`data.response`) next to the
 normalized fields (`session_id`, `session_key`, ...). Keep both.
 
+`Hooks.invoke` accepts a data factory resolved inside the scheduled callback for
+live editor state. `on_file_edit` captures the buffer handle, path, and session
+identity at completion, then validates at execution that the same handle is
+still valid, loaded, and bound to that path. Otherwise it passes `nil`; never
+resolve a later buffer.
+
 `Hooks.invoke` is fire-and-forget: it defers through `vim.schedule` and drops
 the return value. `Hooks.invoke_sync` waits and returns its value; use it only
 for hooks typed in `Hooks.SyncName`. Calling `invoke` on a sync hook returns
