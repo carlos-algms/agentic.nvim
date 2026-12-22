@@ -9,7 +9,8 @@ Add a provider as an `acp_providers` entry in
 
 ## Protocol contracts
 
-- Pass `ConfigOption.id` to `set_config_option(session_id, config_id, ...)`,
+- Pass `ConfigOption.id` as `configId` in
+  `set_config_option({ sessionId = ..., configId = ..., value = ... }, callback)`,
   never the category string (`"mode"`, `"model"`). `id` and `category` are
   different fields.
 - Double-nest the `session/request_permission` response per the ACP spec:

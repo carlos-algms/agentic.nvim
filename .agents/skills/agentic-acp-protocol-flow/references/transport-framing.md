@@ -31,10 +31,10 @@ content/locations, plan entries, availableCommands, configOptions, and modes.
 
 ## Subprocess lifecycle
 
-- Spawn ACP children with `uv.spawn({ detached = true })`.
+- Spawn ACP children with `detached = true` on POSIX; Windows stays attached
+  (`detached = false`).
 - On POSIX, `transport:stop` signals the process group with `uv.kill(-pid, 15)`
   and then `uv.kill(-pid, 9)`.
-- On Windows, use `process:kill`; libuv maps detached to `DETACHED_PROCESS` and
-  process groups behave differently.
+- On Windows, use `process:kill`; process groups behave differently.
 - Group kill reaps wrappers that do not forward signals. Descendants can outlive
   a hard `kill -9` of nvim.

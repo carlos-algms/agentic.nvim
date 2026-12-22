@@ -73,10 +73,11 @@ session` choice.
     excludes windows showing a registered widget buffer; after unregistering,
     the widget's own chat window looks like a valid fallback and gets handed
     back.
-- `destroy` is the one programmatic close exempt from `_avoid_auto_close_cmd`.
-  It deletes the `AgenticWinClosed_<chat bufnr>` augroup before closing, so no
-  listener reads `self._closing`. Any new close path that runs while that augroup
-  exists MUST wrap.
+- `destroy` closes `win_nrs` without `_avoid_auto_close_cmd`: it deletes the
+  `AgenticWinClosed_<chat bufnr>` augroup before closing, so no listener reads
+  `self._closing`. `_close_hidden_chat_window` is also exempt because its handle
+  is not tracked by the WinClosed watcher. Any other close path that runs while
+  the augroup exists MUST wrap.
 
 ## Widget buffers and windows
 

@@ -7,8 +7,7 @@ every caller: grep for the symbol and read each call site before changing it.
 
 `lua/agentic/utils/buf_helpers.lua` wraps Neovim calls that differ between
 versions or that are unsafe on stale handles. Root `AGENTS.md` bans the raw
-calls; reasons are in skill `agentic-lua-class`, reference
-`references/runtime-bans.md`.
+calls; reasons are in `docs/reference/runtime-bans.md`.
 
 - `keymap_set` / `keymap_del` pick `buf` or `buffer` per Neovim version.
 - `keymap_del` already wraps `vim.keymap.del` in `pcall`. Do not add another
@@ -22,8 +21,11 @@ calls; reasons are in skill `agentic-lua-class`, reference
 
 ## Hooks
 
-`Hooks.invoke` payloads carry the raw ACP response (`data.response`) next to the
-normalized fields (`session_id`, `session_key`, ...). Keep both.
+`Hooks.invoke` payloads carry normalized session fields (`session_id`,
+`session_key`, ...). `on_create_session_response` also carries the raw ACP
+response as `data.response`; `on_session_update` and `on_request_permission`
+carry their raw object as `data.update` and `data.request`. Keep the raw object
+next to the normalized fields.
 
 `Hooks.invoke` accepts a data factory resolved inside the scheduled callback for
 live editor state. `on_file_edit` captures the buffer handle, path, and session

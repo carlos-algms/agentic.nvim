@@ -3,9 +3,9 @@
 Rules for `lua/agentic/ui/`. Read the code before changing behavior.
 
 Ownership: `SessionManager`'s `@class` fields list what each session owns.
-`ChatWidget` owns only the buffers and windows (`buf_nrs`, `win_nrs`).
-`WidgetLayout`, `BufferGuard`, and `WindowDecoration` are modules that
-`ChatWidget` calls, not objects it holds.
+`ChatWidget` owns its buffers, windows, `headers`, `size`, `current_position`,
+`_hidden_chat_winid`, and `session_state`; `WidgetLayout`, `BufferGuard`, and
+`WindowDecoration` are modules that `ChatWidget` calls, not objects it holds.
 
 Window lifecycle, layout, fold, decoration, config-options, and diff-preview
 traps: skill `agentic-ui-widget-lifecycle`.
@@ -14,7 +14,8 @@ status-animation traps: skill `agentic-ui-message-writer`.
 
 `MessageWriter` (one per chat buffer) owns chat-buffer content. Its parts:
 
-- `ToolCallFold`: manual folds and anchor pads. ADR 0001
+- `ToolCallFold`: fold threshold, setup, and close. Anchor pads belong to
+  `MessageWriter`'s block layout. ADR 0001
 - `ToolCallDiff`: diff extraction and minimization
 - `ToolBlockBorder`: fence glyphs via statuscolumn. ADR 0002
 - `PermissionManager`: pending permissions and focus state. Button and status

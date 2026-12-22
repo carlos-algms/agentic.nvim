@@ -61,7 +61,5 @@ when `Config.debug` is set.
   reference `references/tool-calls-permissions.md`
 - Diff preview lifecycle and composition: skill `agentic-ui-widget-lifecycle`,
   reference `references/diff-preview.md`
-- Neovim API facts: skill `agentic-neovim-documentation`, reference
-  `references/neovim-api-facts.md`
-- Banned calls and reasons: skill `agentic-lua-class`, reference
-  `references/runtime-bans.md`
+- Neovim API facts: skill `agentic-neovim-documentation`
+- Banned calls and reasons: `docs/reference/runtime-bans.md`

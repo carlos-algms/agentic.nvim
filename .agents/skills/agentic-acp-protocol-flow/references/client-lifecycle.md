@@ -16,8 +16,6 @@ stateDiagram-v2
     any --> error: transport error
 ```
 
-Connect path and reconnect have no test; add one before changing either.
-
 ## Invariants
 
 - Run `_drain_pending_callbacks` on every transition to `disconnected` or

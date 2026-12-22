@@ -12,7 +12,8 @@ Procedure: skill `agentic-testing`. Detail: references `normal-tests.md`,
 Tests run on mini.test with Busted emulation (`describe`, `it`, `before_each`,
 `after_each`). Do not use luassert or Busted APIs from memory. Read the helper
 source before calling it: `tests/helpers/assert.lua`, `tests/helpers/spy.lua`,
-`tests/helpers/child.lua`. Do not duplicate helper APIs in docs.
+`tests/helpers/child.lua`. The signature contract lives in skill
+`agentic-testing`; do not duplicate helper internals in docs.
 
 Group related tests under `describe()` blocks named after the invariant they
 protect. Rename or split a group you touch when its name no longer covers its
@@ -47,11 +48,3 @@ clean up every created handle. Stub subprocess or network calls in ACP and
 transport tests. Tests share one Neovim process unless they use
 `tests.helpers.child`. CI is Linux-only. Full rules: skill `agentic-testing`,
 reference `references/normal-tests.md`.
-
-## Commands
-
-```bash
-make test-file FILE=<path>
-```
-
-Use `make test-file` for the red/green loop. It runs one file in seconds.

@@ -43,6 +43,8 @@ knowledge_base:
       - files: ".agents/skills/agentic-docs-authoring/SKILL.md"
         applyTo: "docs/adr/**"
       - files: ".agents/skills/agentic-docs-authoring/SKILL.md"
+        applyTo: "docs/reference/**"
+      - files: ".agents/skills/agentic-docs-authoring/SKILL.md"
         applyTo: ".agents/skills/**"
       - files: ".agents/skills/agentic-docs-authoring/SKILL.md"
         applyTo: ".coderabbit.yaml"

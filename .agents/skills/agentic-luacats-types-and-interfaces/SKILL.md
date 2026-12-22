@@ -1,4 +1,14 @@
-# LuaCATS annotations
+---
+name: agentic-luacats-types-and-interfaces
+description: >
+  LuaCATS annotations, types, optional types, and interfaces. Use when writing
+  new Lua code or adding or editing LuaCATS annotations, types, or interfaces.
+---
+
+# LuaCATS, types, and interfaces
+
+Space after `---` for descriptions and annotations. Do NOT write param/return
+descriptions unless requested. Group related annotations together.
 
 ## Return format
 

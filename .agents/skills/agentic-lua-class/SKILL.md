@@ -2,8 +2,8 @@
 name: agentic-lua-class
 description: >
   Enforced Lua style: class pattern, visibility prefixes (_private,
-  __protected), optional-type syntax, LuaCATS annotations. Use before editing
-  any .lua file; skipping it causes luals and selene failures.
+  __protected), Lua 5.1 traps, and inheritance. Use before editing any .lua
+  file; skipping it causes luals and selene failures.
 ---
 
 # Lua in agentic.nvim
@@ -11,8 +11,6 @@ description: >
 Load references only when needed:
 
 - `references/inheritance.md`: extending a class or adding inheritance
-- `references/luacats.md`: return format, optional types, typed variables, typed-array appends
-- `references/runtime-bans.md`: reason for each banned call
 
 ## Class shape
 
@@ -126,8 +124,3 @@ is wrong.
 local Counter = {}
 Counter.__index = Counter
 ```
-
-## LuaCATS annotation syntax
-
-Space after `---` for descriptions and annotations. Do NOT write param/return
-descriptions unless requested. Group related annotations together.

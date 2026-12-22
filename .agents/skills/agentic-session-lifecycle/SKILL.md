@@ -1,7 +1,7 @@
 ---
 name: agentic-session-lifecycle
 description: >
-  Session resolution entry points on SessionRegistry. Use before editing
+  Session resolution entry points on SessionRegistry. Use before editing or debugging
   session_registry, session_manager, session_starter, session_navigation,
   session_restore, or any code that resolves or creates a session.
 ---

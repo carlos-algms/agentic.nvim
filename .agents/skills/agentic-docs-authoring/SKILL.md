@@ -3,7 +3,8 @@ name: agentic-docs-authoring
 description: >
   Rules for writing agent docs: anti-staleness, rule tests, loading table and
   .coderabbit.yaml sync, ADR template, glossary. Use before editing AGENTS.md,
-  GLOSSARY.md, docs/adr/**, .agents/skills/**, or .coderabbit.yaml.
+  GLOSSARY.md, docs/adr/**, docs/reference/**, .agents/skills/**, or
+  .coderabbit.yaml.
 ---
 
 # Writing agent docs
@@ -21,16 +22,18 @@ if you do not. Add an example only when the trap is not obvious.
 
 ## Where a rule goes
 
-- Root `AGENTS.md` holds repo identity, the loading table, and rules that apply
-  to every edit (`No assumptions`, `Banned everywhere`)
+- Root `AGENTS.md` holds repo identity, the loading table, repo-wide commands,
+  and rules that apply to every edit (`No assumptions`, `Banned everywhere`)
 - Route by file or action using the loading table in root `AGENTS.md`
 - Put a subsystem rule in that folder's `AGENTS.md` or the skill the loading
   table points to for those files
 - Put procedure (steps to follow) in a skill. Put rules (what must or must not
   be true) in `AGENTS.md` or the routed skill
-- Put long detail, failure examples, and API facts in a skill's `references/`
-  file and link it from the skill. Keep `SKILL.md` to triggers, short rules, and
-  links
+- Put long detail, failure examples, and long API-fact lists in a skill's
+  `references/` file and link it from the skill. Keep `SKILL.md` to triggers,
+  short rules, short facts, and links
+- Put cross-cutting reference docs linked from root rules in `docs/reference/`
+  so readers do not load a skill just to read the reason for a root ban
 
 ## Loading table and `.coderabbit.yaml` stay in sync
 

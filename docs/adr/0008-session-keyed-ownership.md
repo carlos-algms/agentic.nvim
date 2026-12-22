@@ -1,7 +1,7 @@
 # 0008. Session-keyed ownership
 
 - Status: accepted
-- Last updated: 2026-12-10
+- Last updated: 2026-12-15
 - Related: PR #283, PR #261, issue #282, issue #302
 
 ## Context
@@ -113,7 +113,8 @@ and checked _inside_ every handler and scheduled callback;
 `ACPClient:__with_subscriber` re-resolves `subscribers[session_id]` inside its
 scheduled callback, closing the whole class at one site; `SessionStarter` owns
 startup cancellation and late-response cleanup; `StatusAnimation._epoch`
-invalidates a frame callback that fired before `stop`.
+(bumped by `start`) invalidates a frame queued before a restart, while `stop`
+clears `_state` so a queued frame returns without rescheduling.
 
 `on_request_permission` cannot simply return: it owes a JSON-RPC response, and
 the provider subprocess is shared across sessions (ADR 0004), so an unanswered
@@ -135,10 +136,12 @@ hands one back.
 life. `tab_page_id` survives as placement only, nil for a background session;
 `on_response_complete` resolves it inside its deferred callback, so it reports
 completion-time placement. Buffer names gain the key suffix once more than one
-session exists, but only as each widget's headers re-render through
-`WindowDecoration.render_header` — already-open widgets keep unsuffixed names
-until their next header render. `ChatHistory.title` is written from the first
-prompt to label `select_session` rows.
+session exists, through `WindowDecoration.render_header` and
+`WindowDecoration.refresh_buffer_names` (scheduled from
+`SessionRegistry.destroy`). `name_suffixed` latches on the widget, so a
+surviving widget keeps its suffix after other sessions are destroyed.
+`ChatHistory.title` is written from the first prompt to label `select_session`
+rows.
 
 ## Consequences
 

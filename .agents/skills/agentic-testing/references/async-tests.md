@@ -6,7 +6,11 @@ Read before writing or changing async tests.
 
 mini.test runs each `it()` body inside `pcall`. A callback passed to
 `vim.schedule`, `vim.defer_fn`, a `vim.uv` timer, or a coroutine runs after that
-`pcall` returns. An assertion that fails there is lost and the test stays green.
+`pcall` returns. Helper assertions in `vim.schedule` or `vim.defer_fn`
+callbacks queued during a case fail the run through
+`tests/helpers/deferred_guard.lua`; bare Lua `assert`, `vim.uv` timer callbacks,
+coroutines, and `vim.defer_fn` callbacks firing after the last case can still
+fail silently and show green.
 
 Store the value in the callback, then assert in the `it()` body after the
 callback has run.

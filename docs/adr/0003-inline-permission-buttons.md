@@ -39,9 +39,9 @@ Layout: See skill `agentic-ui-message-writer`, section "Tool-call layout". The b
 rows `M+1..M+K` are real text, outside the fold; buttons sit on odd offsets,
 spacers on even offsets.
 
-Render pipeline: `PermissionManager:repaint_status_row` callers ->
-`MessageWriter:repaint_status_row` -> `MessageWriter:_build_permission_section`
--> `MessageWriter:_render_permission_section`.
+Render pipeline: `PermissionManager` -> `MessageWriter:repaint_status_row` ->
+`MessageWriter:_build_permission_section` ->
+`MessageWriter:_render_permission_section`.
 
 ```mermaid
 flowchart TD
@@ -80,7 +80,7 @@ many buttons are currently rendered.
 
 ### Render bookkeeping
 
-`tracker._rendered_button_count` (written only by
+`tracker.rendered_button_count` (written only by
 `MessageWriter:_render_permission_section`) tracks the K rendered rows
 (buttons + spacers) for the next repaint. Despite the field name it counts
 rows, not buttons; `K = 2 * N`.
@@ -116,8 +116,8 @@ layout.
 
 Motion / submit keymaps use `expr = true`. On-row they fire the action and
 return `""`; off-row they return the original key (replayed via `noremap`).
-Gating in `PermissionManager:_cursor_on_focused_row` covers
-`[get_button_row(id, 1) .. end_row + 1]`.
+Gating in `PermissionManager:_cursor_on_focused_row` covers the focused block's
+button rows and status row; spacer rows fall through to default motion.
 
 Digit keys `1`..`4` are NOT row-gated: direct dispatch from anywhere in the
 chat buffer.
@@ -134,9 +134,10 @@ cycle would scroll buttons out of view.
 
 `MessageWriter:_check_auto_scroll` stops following new output when the cursor
 sits on a permission-button row OR on a pending block's status row. Dual
-check: button rows carry `NS_STATUS` button-hl extmarks; the status row of a
-pending block does not, so we additionally scan trackers (short-circuiting on
-`tracker.permission`).
+check: button rows carry `NS_STATUS` button-hl extmarks; permission spacer and
+status rows do not, so we additionally scan trackers, short-circuiting when
+`tracker.rendered_button_count == 0`. Any row in
+`[end_row - rendered_button_count .. end_row]` suppresses follow mode.
 
 ### Highlight groups
 
@@ -168,7 +169,7 @@ special-case needed. ADR 0001's contract is unchanged.
   cursor lands at `(row + 1, 0)`.
 - `_check_auto_scroll` cost: O(N_blocks) in the worst case (one extmark
   lookup per pending block). The tracker scan short-circuits when no
-  permission rows are rendered (`_rendered_button_count == 0`), so resolved
+  permission rows are rendered (`rendered_button_count == 0`), so resolved
   blocks cost nothing; typically only one block is pending at any time.
 - Wrap behaviour: long labels wrap to multiple visual rows within their own
   buffer line. No truncation. If a single provider label is genuinely too

@@ -8,8 +8,7 @@ description: >
 
 # Agentic ACP Protocol Flow
 
-Use this skill for ACP runtime behavior. For schema facts, also load
-`agentic-acp-docs-and-schema`.
+For schema facts, load `agentic-acp-docs-and-schema`.
 
 ## Provider model
 

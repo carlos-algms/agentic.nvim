@@ -28,6 +28,7 @@ Official docs:
 
 ## No partial file acceptance
 
-Users accept or reject a file's changes as a unit. ACP is async and transactional
-(all-or-nothing tool calls). Partial acceptance requires workarounds such as
-auto-accept followed by partial revert; it is out of scope.
+Partial file acceptance is out of scope for this plugin. It is a design decision
+and an ACP limitation: ACP is asynchronous and transactional (all-or-nothing
+tool calls). Other editors, such as Zed, accept all edits automatically and keep
+track of them so users can undo changes.

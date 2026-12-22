@@ -1,14 +1,11 @@
 ---
 name: agentic-turn-completion
 description: >
-  End-of-turn checklist after changing any file. Use before ending a turn that
+  End-of-turn checklist after changing any file. Use ALWAYS before ending a turn that
   created, edited, or deleted files in this repo.
 ---
 
 # Turn completion
-
-Applies when you changed any file. Your turn is not complete until every item
-is done.
 
 **Deduplication rule**: if a sub-agent or an earlier step already completed an
 item and no file changed after it, do NOT do it again. Do it again only after a

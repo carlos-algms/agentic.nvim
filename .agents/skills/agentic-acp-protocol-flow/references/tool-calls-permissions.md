@@ -40,8 +40,8 @@ Layer 2: `SessionManager:_on_session_update`:
    collections when present. Append body chunks with changed text using
    separators; read block position from range extmarks; after a diff renders,
    ordinary updates refresh only header and status.
-3. Terminal update: set status to `completed` or `failed`; failed status removes
-   pending permission requests.
+3. Terminal update: set status to `completed` or `failed`; terminal status
+   removes pending permission requests.
 
 ## Design rules
 
@@ -76,7 +76,8 @@ Layer 2: `SessionManager:_on_session_update`:
 - Route missing tracker requests through first render.
 - Default missing fields to `other(Pending)` and `pending`.
 - Classify rejection by the selected option's `kind` (`reject_once` /
-  `reject_always`), never the option ID.
+  `reject_always`). Fall back to matching option IDs only when
+  `request.options` is missing or the selected option is unmatched.
 - Store pending requests in `PermissionManager:add_request` by `tool_call_id`,
   preserving insertion order.
 - Ignore a pending duplicate permission request before block, history, or

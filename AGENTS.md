@@ -14,6 +14,7 @@ Read every matching row before acting.
 | You are changing or doing                                                                                                                                                                        | Read first                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
 | any `.lua` file                                                                                                                                                                                  | skill `agentic-lua-class`                                      |
+| writing new Lua code, or editing LuaCATS annotations, types, or interfaces                                                                                                                       | skill `agentic-luacats-types-and-interfaces`                   |
 | any test: `*.test.lua`, `tests/**`                                                                                                                                                               | `tests/AGENTS.md`, skill `agentic-testing`                     |
 | any file under `lua/agentic/`                                                                                                                                                                    | `lua/agentic/AGENTS.md`                                        |
 | `lua/agentic/ui/**`                                                                                                                                                                              | `lua/agentic/ui/AGENTS.md`                                     |
@@ -23,11 +24,10 @@ Read every matching row before acting.
 | `lua/agentic/utils/**`                                                                                                                                                                           | `lua/agentic/utils/AGENTS.md`                                  |
 | `lua/agentic/session_{manager,navigation,registry,restore,starter}.lua`                                                                                                                          | skill `agentic-session-lifecycle`                              |
 | `lua/agentic/{init,config_default,theme}.lua`, `README.md`, `doc/agentic.txt`                                                                                                                    | skill `agentic-vimdoc`                                         |
-| any `AGENTS.md`, `GLOSSARY.md`, `docs/adr/**`, `.agents/skills/**`, `.coderabbit.yaml`                                                                                                           | skill `agentic-docs-authoring`                                 |
+| any `AGENTS.md`, `GLOSSARY.md`, `docs/adr/**`, `docs/reference/**`, `.agents/skills/**`, `.coderabbit.yaml`                                                                                      | skill `agentic-docs-authoring`                                 |
 | opening a PR, branching, committing, staging, or handling a review round                                                                                                                         | skill `agentic-pr-workflow`                                    |
 | reviewing a diff (yours, a subagent's, or a plan review loop)                                                                                                                                    | skill `agentic-self-review`                                    |
 | `rules-report.md` has entries, or you met a rule gap                                                                                                                                             | skill `agentic-learn`                                          |
-| running tests, checks, validation, or CI commands                                                                                                                                                | skill `agentic-commands`                                       |
 | changed any file and are about to end your turn                                                                                                                                                  | skill `agentic-turn-completion`                                |
 | ambiguous domain term (Session, Agent, Provider, Tool Call, Diff, Close)                                                                                                                         | grep `GLOSSARY.md`; read only on a match                       |
 | "Why is it done this way?" or "why not X?"                                                                                                                                                       | grep `docs/adr/`; read only on a match                         |
@@ -50,7 +50,7 @@ suggest a partial implementation that the user must finish.
 
 ## Banned everywhere
 
-Reasons are in skill `agentic-lua-class`, reference `references/runtime-bans.md`.
+Reasons are in `docs/reference/runtime-bans.md`.
 
 - `vim.notify` -> `Logger.notify`
 - any `nvim_*` call from a libuv callback -> `vim.schedule`, then resolve live
@@ -73,3 +73,18 @@ Reasons are in skill `agentic-lua-class`, reference `references/runtime-bans.md`
 - an unbounded `nvim --headless` -> a `timeout` prefix in the shell, or the
   `timeout` option of `vim.system`. A failing `-c` command never reaches
   `qa!`, and the process hangs
+
+## Commands
+
+- `make test-file FILE=<path>`: one test file, for the red/green loop
+- `make test`: the full suite
+- `make rules`: `scripts/check-rules.sh`. Banned calls in production code,
+  assertions inside deferred callbacks in tests, a committed `rules-report.md`
+- `make validate`: `format`, `luals`, `selene`, `test`, `rules`. Each prints
+  `{task}: {exit_code}`. Never redirect its output; it writes its own logs to
+  `.local/agentic_{format,luals,selene,test,rules}_output.log`. On failure, read
+  a log with `tail -n 10` or `rg "error|warning|fail"`, never in full
+- CI (`.github/workflows/pr-check.yml`) runs the same checks only when a PR
+  touches `lua/`, `tests/`, `scripts/check-rules.sh`, tool configs, or
+  `rules-report.md`; docs-only PRs skip CI
+- More targets: `Makefile`

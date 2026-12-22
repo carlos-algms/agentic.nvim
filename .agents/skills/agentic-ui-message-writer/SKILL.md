@@ -9,8 +9,8 @@ description: >
 
 # Agentic UI Message Writer
 
-Chat-buffer content state. For widget windows, layout, fallback windows, hidden
-floats, and buffer redirection, see `lua/agentic/ui/AGENTS.md` and skill
+For widget windows, layout, fallback windows, hidden floats, and buffer
+redirection, see `lua/agentic/ui/AGENTS.md` and skill
 `agentic-ui-widget-lifecycle`.
 
 ## Hard rules
@@ -19,7 +19,7 @@ floats, and buffer redirection, see `lua/agentic/ui/AGENTS.md` and skill
 - Position the cursor with `G0zb`, not `G$zb`.
 - Keep the cursor on the trailing `""` line below the last block, never inside a
   tool-call block.
-- Set `scrolloff = 4` on chat to leave room for spinner virt_lines above the
+- Set `scrolloff = 4` on chat to leave room for spinner virt_lines below the
   cursor.
 - Capture auto-scroll state before a mutation and apply it after the mutation in
   the same tick. No `vim.schedule` between them. A mutation that keeps the line
@@ -85,7 +85,8 @@ Use only the normal write path outside these cases.
 ## Sender classification
 
 `MessageWriter:_maybe_write_sender_header` maps `update.sessionUpdate` to sender.
-Classify new ACP update types here or they get no header.
+Classify new ACP update types here; unlisted types fall back to `agent`. Only
+`plan` writes no header.
 
 ```text
 user_message_chunk     -> user
@@ -97,8 +98,6 @@ plan                   -> no header
 
 Deduplicate consecutive same-sender writes.
 
-`agent_thought_chunk` has no dedicated test; add one before changing it.
-
 Thinking blocks reuse one extmark in `NS_THINKING`. Any non-thought write must
 clear thinking state first or the next thought extends the wrong extmark.
 
@@ -108,8 +107,9 @@ clear thinking state first or the next thought extends the wrong extmark.
 - It opens after diagnostics in `WidgetLayout`.
 - It is gated by `Config.windows.todos.display`.
 - It stays hidden until the first Plan event.
-- It auto-closes when all tasks complete.
-- It has no keymaps.
+- It closes on the next prompt submit via `close_if_all_completed`; `/new`
+  bypasses it.
+- It adds no TodoList-specific keymaps; shared widget and diff keymaps apply.
 
 ## Traps
 
