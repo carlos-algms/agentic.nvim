@@ -628,11 +628,15 @@ agentic.stop_generation()
 
                                              *agentic.restore_session()*
 agentic.restore_session()
-  Show the provider's session picker to restore a previous
-  session. Sessions are interchangeable between Neovim and the
-  terminal. When a current session exists, choose whether to keep it
-  running in the background or destroy it. Selecting its already-current
-  ACP session is a no-op; the current session is never destroyed.
+  Resume a saved conversation from the current provider, filtered by the
+  current working directory. Choose whether to keep or destroy the chat
+  visible in the current tab.
+
+                                    *agentic.restore_session_across_providers()*
+agentic.restore_session_across_providers()
+  Toggle the providers to include, then choose Show chats. Only selected
+  providers are queried for saved conversations in the current working
+  directory. Live chats appear first, followed by saved chats newest first.
 
                                              *agentic.restore_session_by_id()*
 agentic.restore_session_by_id({session_id})
@@ -870,16 +874,16 @@ Then press `<localleader>p` in the Prompt buffer to paste the image.
 
 Session restoration ~
                                             *agentic-session-restore*
-Sessions are interchangeable between Neovim and the terminal. Call
-|agentic.restore_session()| to see previous sessions from your
-provider.
+Sessions are interchangeable between Neovim and the terminal.
+|agentic.restore_session()| lists saved conversations from the current
+provider. Use |agentic.restore_session_across_providers()| to browse live
+chats and saved conversations from providers you select.
 
-When a current session exists, restoration asks whether to keep it
-running in the background or destroy it. The current chat stays visible
-while restoration runs. A successful restore shows the target and keeps
-the source alive unless destruction was selected. A failed or cancelled
-restore leaves the source unchanged. Selecting the ACP session already
-owned by the current session is a no-op and never destroys it.
+Selecting a live chat opens it directly. When restoring saved history,
+the current tab's chat stays visible while the selected conversation
+loads. A successful restore shows the target and keeps the source alive
+unless destruction was selected. A failed or cancelled restore leaves
+the source in place.
 
 System information ~
                                              *agentic-system-context*

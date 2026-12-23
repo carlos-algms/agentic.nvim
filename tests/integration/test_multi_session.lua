@@ -943,6 +943,71 @@ end)()
         end)
 
         it(
+            "opens a saved chat in the tab where the picker selected it",
+            function()
+                stub_restore()
+                stub_new_sessions()
+                child.lua([[
+                local config = require("agentic.config")
+                config.acp_providers = {
+                    [config.provider] = config.acp_providers[config.provider],
+                }
+                require("agentic.acp.acp_health").is_command_available = function()
+                    return true
+                end
+                local client = require("agentic.acp.acp_client")
+                client.agent_capabilities.sessionCapabilities = { list = true }
+                client.list_sessions = function(_, cwd, done)
+                    done({ sessions = { { sessionId = "saved-id", cwd = cwd } } })
+                end
+                local original_load = client.load_session
+                client.load_session = function(...)
+                    local args = { ... }
+                    _G.finish_restore = function()
+                        original_load(unpack(args))
+                    end
+                end
+                local selected_provider = false
+                vim.ui.select = function(items, opts, choose)
+                    if opts.prompt == "Choose providers to list:" then
+                        choose(selected_provider and items[#items] or items[1])
+                        selected_provider = true
+                        return
+                    end
+                    for _, item in ipairs(items) do
+                        if item.kind == "saved" then
+                            choose(item)
+                            return
+                        end
+                    end
+                end
+                require("agentic").open({ auto_add_to_context = false })
+            ]])
+                child.flush()
+                local other_tab = child.api.nvim_get_current_tabpage()
+
+                child.cmd("tabnew")
+                local restore_tab = child.api.nvim_get_current_tabpage()
+                child.lua(
+                    [[ require("agentic").restore_session_across_providers() ]]
+                )
+                child.flush()
+
+                assert.equal(2, session_count())
+                assert.equal(-1, session_tab(2))
+                assert.equal(other_tab, session_tab(1))
+
+                child.api.nvim_set_current_tabpage(other_tab)
+                child.lua([[ _G.finish_restore() ]])
+                child.flush()
+
+                assert.equal(other_tab, child.api.nvim_get_current_tabpage())
+                assert.equal(other_tab, session_tab(1))
+                assert.equal(restore_tab, session_tab(2))
+            end
+        )
+
+        it(
             "inherits the resized width of the session it restores over",
             function()
                 stub_restore()

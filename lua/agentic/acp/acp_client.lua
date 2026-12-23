@@ -77,6 +77,7 @@ end
 
 --- @class agentic.acp.ACPClient : agentic.acp.ACPClientData
 --- @field _on_ready fun(client: agentic.acp.ACPClient)
+--- @field _stopped? boolean
 --- @field _on_restart? fun(client: agentic.acp.ACPClient)
 local ACPClient = {}
 ACPClient.__index = ACPClient
@@ -249,7 +250,7 @@ function ACPClient:_setup_transport()
                 self:_handle_message(message)
             end,
             on_reconnect = function()
-                if self.state == "disconnected" then
+                if not self._stopped and self.state == "disconnected" then
                     self:_connect()
                 end
             end,
@@ -889,6 +890,7 @@ function ACPClient:__handle_request_permission(message_id, request)
 end
 
 function ACPClient:stop()
+    self._stopped = true
     self.transport:stop()
 end
 
@@ -906,7 +908,13 @@ end
 --- @param method string
 --- @param params table
 --- @param callback fun(result: table|nil, err: agentic.acp.ACPError|nil)
-function ACPClient:_send_handshake_request(method, params, callback)
+--- @param report_disconnect boolean|nil
+function ACPClient:_send_timed_request(
+    method,
+    params,
+    callback,
+    report_disconnect
+)
     local callbacks = self.callbacks
     local timer
     local id = self:_send_request(method, params, function(result, err)
@@ -914,7 +922,7 @@ function ACPClient:_send_handshake_request(method, params, callback)
             timer:close()
         end
         -- Disconnect replaces the callback table before queued failures run.
-        if self.callbacks == callbacks then
+        if report_disconnect or self.callbacks == callbacks then
             callback(result, err)
         end
     end)
@@ -923,9 +931,9 @@ function ACPClient:_send_handshake_request(method, params, callback)
     end
 
     timer = vim.defer_fn(function()
-        local pending = self.callbacks[id]
+        local pending = self.callbacks == callbacks and callbacks[id]
         if pending then
-            self.callbacks[id] = nil
+            callbacks[id] = nil
             pending(
                 nil,
                 self:__create_error(
@@ -961,51 +969,47 @@ function ACPClient:_connect()
         clientCapabilities = self.capabilities,
     }
 
-    self:_send_handshake_request(
-        "initialize",
-        init_params,
-        function(result, err)
-            if not result or err then
-                self:_set_state("error")
-                Logger.notify(
-                    "Failed to initialize\n\n" .. vim.inspect(err),
-                    vim.log.levels.ERROR
-                )
-                return
-            end
-
-            --- @cast result agentic.acp.InitializeResponse
-            self.protocol_version = result.protocolVersion
-            self.agent_capabilities = result.agentCapabilities
-            self.agent_info = result.agentInfo
-
-            local auth_methods = result.authMethods
-            if type(auth_methods) ~= "table" or auth_methods == vim.NIL then
-                auth_methods = {}
-            end
-            self.auth_methods = auth_methods
-
-            local auth_method = self.provider_config.auth_method
-
-            -- FIXIT: auth_method should be validated against available methods from the agent message
-            -- Claude reports auth methods but it returns no-implemented error when trying to authenticate with any method
-            if auth_method then
-                Logger.debug("Authenticating with method ", auth_method)
-                self:_authenticate(auth_method)
-            else
-                Logger.debug("No authentication method found or specified")
-                self:_set_state("ready")
-                self._on_ready(self)
-            end
+    self:_send_timed_request("initialize", init_params, function(result, err)
+        if not result or err then
+            self:_set_state("error")
+            Logger.notify(
+                "Failed to initialize\n\n" .. vim.inspect(err),
+                vim.log.levels.ERROR
+            )
+            return
         end
-    )
+
+        --- @cast result agentic.acp.InitializeResponse
+        self.protocol_version = result.protocolVersion
+        self.agent_capabilities = result.agentCapabilities
+        self.agent_info = result.agentInfo
+
+        local auth_methods = result.authMethods
+        if type(auth_methods) ~= "table" or auth_methods == vim.NIL then
+            auth_methods = {}
+        end
+        self.auth_methods = auth_methods
+
+        local auth_method = self.provider_config.auth_method
+
+        -- FIXIT: auth_method should be validated against available methods from the agent message
+        -- Claude reports auth methods but it returns no-implemented error when trying to authenticate with any method
+        if auth_method then
+            Logger.debug("Authenticating with method ", auth_method)
+            self:_authenticate(auth_method)
+        else
+            Logger.debug("No authentication method found or specified")
+            self:_set_state("ready")
+            self._on_ready(self)
+        end
+    end)
 end
 
 --- TODO: Authentication is NOT implemented properly yet by the ACP providers, revisit this later
 ---
 --- @param method_id string
 function ACPClient:_authenticate(method_id)
-    self:_send_handshake_request("authenticate", {
+    self:_send_timed_request("authenticate", {
         methodId = method_id,
     }, function(_, err)
         if
@@ -1123,7 +1127,9 @@ end
 
 --- @param cwd string
 --- @param callback fun(result: agentic.acp.SessionListResponse|nil, err: agentic.acp.ACPError|nil)
-function ACPClient:list_sessions(cwd, callback)
+--- @param cursor string|nil
+--- @param bounded boolean|nil
+function ACPClient:list_sessions(cwd, callback, cursor, bounded)
     local caps = self.agent_capabilities
     if
         not caps
@@ -1140,15 +1146,19 @@ function ACPClient:list_sessions(cwd, callback)
         return
     end
 
-    self:_send_request("session/list", {
+    local params = {
         cwd = cwd,
-    }, function(result, err)
+        cursor = cursor,
+    }
+    --- @param result table|nil
+    --- @param err agentic.acp.ACPError|nil
+    local function on_response(result, err)
         if err then
             callback(nil, err)
             return
         end
 
-        if type(result) ~= "table" or not result.sessions then
+        if type(result) ~= "table" or not vim.islist(result.sessions) then
             callback(
                 nil,
                 self:__create_error(
@@ -1161,7 +1171,13 @@ function ACPClient:list_sessions(cwd, callback)
 
         --- @cast result agentic.acp.SessionListResponse
         callback(result, nil)
-    end)
+    end
+
+    if bounded then
+        self:_send_timed_request("session/list", params, on_response, true)
+    else
+        self:_send_request("session/list", params, on_response)
+    end
 end
 
 --- @param session_id string

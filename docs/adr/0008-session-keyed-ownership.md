@@ -87,10 +87,12 @@ Hidden replacements stay hidden. Without a source, the ready target is shown
 directly. Existing targets are reused, not reloaded or owned by the new
 transaction.
 
-**Restore creates no placeholder.** `SessionRestore` resolves the current
-manager's client or asks `AgentInstance` directly. Listing creates nothing.
-Selection loads one target unless that client already claims the ID. Title and
-timestamp are optional local metadata.
+**Restore creates no placeholder.** The cross-provider picker requests listings after provider selection.
+`AgentInstance` stops a client started solely for listing after its last listing finishes, unless a regular caller has acquired it.
+A saved row keeps its provider name and ACP session ID because different providers can return the same ID and a listing client can be released before selection.
+Selecting a live chat opens its existing widget.
+Selecting saved history loads one target unless its client already claims the ID.
+Title and timestamp are optional local metadata.
 
 **State lives public on its owning instance.** `ChatWidget.headers` and
 `DiffCoordinator.diff_state` are mutated in place. `.luarc.json` sets

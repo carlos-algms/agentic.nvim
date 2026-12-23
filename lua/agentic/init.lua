@@ -235,9 +235,14 @@ function Agentic.stop_generation()
     session:stop_generation()
 end
 
---- show a selector to restore a previous session
+--- Show saved sessions for the current provider.
 function Agentic.restore_session()
     SessionRestore.show_picker()
+end
+
+--- Choose providers and browse live chats and their saved sessions.
+function Agentic.restore_session_across_providers()
+    SessionRestore.show_across_providers()
 end
 
 --- Recover from an unresponsive agent: respawn the current session's agent

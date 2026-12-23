@@ -535,6 +535,14 @@ describe("ACPClient", function()
             assert.equal("/tmp", decoded.params.cwd)
         end)
 
+        it("sends an opaque cursor with the project filter", function()
+            local client = create_ready_client(LIST_CAPS)
+
+            client:list_sessions("/tmp", function() end, "next-page")
+            local sent = vim.json.decode(transport_send_stub.calls[1][2])
+            assert.same({ cwd = "/tmp", cursor = "next-page" }, sent.params)
+        end)
+
         it("callback receives SessionListResponse on success", function()
             local client = create_ready_client(LIST_CAPS)
 
@@ -2899,6 +2907,26 @@ describe("ACPClient", function()
                 select_stub.calls[1][3]("Yes")
 
                 assert.spy(restart_spy).was.called(0)
+            end
+        )
+
+        it(
+            "completes a bounded session listing when the provider disconnects",
+            function()
+                local queue = queue_schedules()
+                local on_list = spy.new()
+                client:list_sessions("/tmp", on_list, nil, true)
+
+                disconnect()
+                defer_stub.calls[1][1]()
+                drain(queue)
+
+                assert.spy(on_list).was.called(1)
+                assert.is_nil(on_list.calls[1][1])
+                assert.equal(
+                    ACPClient.ERROR_CODES.TRANSPORT_ERROR,
+                    on_list.calls[1][2].code
+                )
             end
         )
 
