@@ -628,11 +628,15 @@ agentic.stop_generation()
 
                                              *agentic.restore_session()*
 agentic.restore_session()
-  Open a live chat or resume a saved conversation across providers.
-  Saved history comes from installed providers that support session
-  listing, filtered by the current working directory. When restoring
-  saved history, choose whether to keep or destroy the chat visible in
-  the current tab.
+  Resume a saved conversation from the current provider, filtered by the
+  current working directory. Choose whether to keep or destroy the chat
+  visible in the current tab.
+
+                                    *agentic.restore_session_across_providers()*
+agentic.restore_session_across_providers()
+  Toggle the providers to include, then choose Show chats. Only selected
+  providers are queried for saved conversations in the current working
+  directory. Live chats appear first, followed by saved chats newest first.
 
                                              *agentic.restore_session_by_id()*
 agentic.restore_session_by_id({session_id})
@@ -871,8 +875,9 @@ Then press `<localleader>p` in the Prompt buffer to paste the image.
 Session restoration ~
                                             *agentic-session-restore*
 Sessions are interchangeable between Neovim and the terminal.
-|agentic.restore_session()| lists live chats and saved conversations
-from installed providers that support session listing.
+|agentic.restore_session()| lists saved conversations from the current
+provider. Use |agentic.restore_session_across_providers()| to browse live
+chats and saved conversations from providers you select.
 
 Selecting a live chat opens it directly. When restoring saved history,
 the current tab's chat stays visible while the selected conversation

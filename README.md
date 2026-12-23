@@ -660,7 +660,8 @@ Negative values are clamped to 0. Diff tool calls keep full header-only titles.
 | `:lua require("agentic").prev_session()`                     | Open the previous session, wrapping at the start                  |
 | `:lua require("agentic").new_session_with_provider()`        | Pick a provider, then start a new session with it                 |
 | `:lua require("agentic").stop_generation()`                  | Stop current generation or tool execution (session stays active)  |
-| `:lua require("agentic").restore_session()`                  | Open a live chat or restore saved history across providers        |
+| `:lua require("agentic").restore_session()`                  | Restore saved history from the current provider                   |
+| `:lua require("agentic").restore_session_across_providers()` | Browse live chats and saved history from selected providers       |
 | `:lua require("agentic").restore_session_by_id(session_id)`  | Restore a session by its ID                                       |
 | `:lua require("agentic").reconnect()`                        | Respawn a hung agent and reload all its sessions in place         |
 | `:lua require("agentic").switch_provider()`                  | Switch ACP provider mid-session (shows picker, preserves history) |
@@ -1003,9 +1004,11 @@ conversation in your terminal CLI, then load it in Neovim — or the other way
 around. Your ACP provider manages sessions natively, so they're available
 everywhere the provider runs.
 
-Call `require("agentic").restore_session()` to open a live chat or resume a saved conversation.
-The picker labels each entry with its provider.
-It queries installed providers that support session listing for saved conversations in the current working directory, including conversations started in the terminal.
+Call `require("agentic").restore_session()` to resume a saved conversation from the current provider.
+Call `require("agentic").restore_session_across_providers()` to open a live chat or browse saved conversations across providers.
+Toggle the providers to include, then choose **Show chats**.
+Only the selected providers are queried for saved conversations in the current working directory.
+Live chats appear first, followed by saved conversations sorted newest first.
 
 If you know the session ID, call
 `require("agentic").restore_session_by_id(session_id)` to restore a specific

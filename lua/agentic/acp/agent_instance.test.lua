@@ -2,13 +2,15 @@
 local assert = require("tests.helpers.assert")
 local spy = require("tests.helpers.spy")
 
-describe("agentic.acp.AgentInstance", function()
+describe("Provider client ownership", function()
     --- @type agentic.acp.AgentInstance
     local AgentInstance
     --- @type TestSpy
     local health_spy
     --- @type TestSpy
     local client_new_spy
+    --- @type TestSpy
+    local client_stop_spy
 
     local health_results = {}
     local absent = {}
@@ -52,8 +54,9 @@ describe("agentic.acp.AgentInstance", function()
             check_configured_provider = health_spy,
         }
 
+        client_stop_spy = spy.new()
         client_new_spy = spy.new(function(_self, config, on_ready)
-            local client = { provider_config = config }
+            local client = { provider_config = config, stop = client_stop_spy }
             on_ready(client)
             return client
         end)
@@ -135,4 +138,34 @@ describe("agentic.acp.AgentInstance", function()
         assert.is_not_nil(client)
         assert.equal("function", type(client_new_spy.calls[1][3]))
     end)
+    it(
+        "stops a listing-only client when the last listing releases it",
+        function()
+            local client, release =
+                AgentInstance.acquire_for_listing("codex-acp")
+            local shared, release_shared =
+                AgentInstance.acquire_for_listing("codex-acp")
+
+            assert.equal(client, shared)
+            release()
+            assert.spy(client_stop_spy).was.called(0)
+            release_shared()
+            assert.spy(client_stop_spy).was.called(1)
+            assert.spy(client_new_spy).was.called(1)
+            assert.is_true(client ~= AgentInstance.get_instance("codex-acp"))
+        end
+    )
+
+    it(
+        "keeps the same client alive when a chat acquires it during listing",
+        function()
+            local client, release =
+                AgentInstance.acquire_for_listing("codex-acp")
+
+            assert.equal(client, AgentInstance.get_instance("codex-acp"))
+            release()
+            assert.spy(client_stop_spy).was.called(0)
+            assert.spy(client_new_spy).was.called(1)
+        end
+    )
 end)

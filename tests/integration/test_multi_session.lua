@@ -967,7 +967,13 @@ end)()
                         original_load(unpack(args))
                     end
                 end
-                vim.ui.select = function(items, _, choose)
+                local selected_provider = false
+                vim.ui.select = function(items, opts, choose)
+                    if opts.prompt == "Choose providers to list:" then
+                        choose(selected_provider and items[#items] or items[1])
+                        selected_provider = true
+                        return
+                    end
                     for _, item in ipairs(items) do
                         if item.kind == "saved" then
                             choose(item)
@@ -982,7 +988,9 @@ end)()
 
                 child.cmd("tabnew")
                 local restore_tab = child.api.nvim_get_current_tabpage()
-                child.lua([[ require("agentic").restore_session() ]])
+                child.lua(
+                    [[ require("agentic").restore_session_across_providers() ]]
+                )
                 child.flush()
 
                 assert.equal(2, session_count())
