@@ -54,13 +54,14 @@ describe("SessionStarter", function()
 
         function agent:load_session(
             session_id,
-            _cwd,
+            cwd,
             _servers,
             _handlers,
             callback
         )
             self.load_calls = self.load_calls + 1
             self.load_session_id = session_id
+            self.load_cwd = cwd
             self.load_callback = callback
         end
 
@@ -137,6 +138,26 @@ describe("SessionStarter", function()
             drain()
             assert.equal(case.kind, result.kind)
             assert.equal(case.expected_id, result.session_id)
+        end)
+    end
+
+    for _, case in ipairs({
+        { name = "loads in the listed session CWD", cwd = "/saved" },
+        { name = "leaves an unknown load CWD to the client" },
+    }) do
+        it(case.name, function()
+            local agent = new_agent()
+
+            SessionStarter.start(
+                agent,
+                { kind = "load", session_id = "load-id", cwd = case.cwd },
+                prepare(NOOP_HANDLERS),
+                function() end
+            )
+            agent.ready_callback(agent)
+
+            assert.equal(1, agent.load_calls)
+            assert.equal(case.cwd, agent.load_cwd)
         end)
     end
 

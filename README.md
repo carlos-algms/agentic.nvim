@@ -716,8 +716,8 @@ require("agentic").add_files_to_context({
 `restore_session_by_id(session_id)` accepts a **session_id** argument with the
 ID of the session you want to restore. Session IDs come from your provider's
 session storage (e.g. provider logs, project metadata, or scripts that track
-them). Unlike `restore_session()`, this does not require the provider to support
-listing sessions.
+them). Unlike `restore_session()`, it does not require session listing; when
+listing is available, it resolves the session's original directory first.
 
 ```lua
 -- Restore a session by ID
@@ -765,8 +765,9 @@ require("agentic").new_session({
 
 The callback receives Neovim's current CWD and must return an absolute path or
 `nil`. A per-call callback overrides the global default. Invalid results fall
-back to the global callback, then Neovim's current CWD. This affects new ACP
-sessions only.
+back to the global callback, then Neovim's current CWD. The global callback
+also picks the directory for listing saved sessions, and a restored session
+loads in the directory the provider listed for it.
 
 `destroy_session(opts)` takes a **session** field naming the key to destroy.
 Without it, the command acts only on the session visible in the current tab.
@@ -1013,8 +1014,8 @@ Call `require("agentic").restore_session()` to:
 
 If you know the session ID, call
 `require("agentic").restore_session_by_id(session_id)` to restore a specific
-session directly. This skips listing sessions, so it also works with providers
-that don't support session listing.
+session directly. It resolves the session's original directory when listing is
+available and still works with providers that don't support session listing.
 
 With a current session present, restoration uses the same lifecycle choice as
 `new_session()`: keep the current session running in the background or destroy

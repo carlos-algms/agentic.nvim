@@ -1024,17 +1024,22 @@ function ACPClient:_authenticate(method_id)
     end)
 end
 
+--- Per-call callback, then `acp_configs.session_cwd`, then Neovim's CWD.
+--- @param cwd_callback agentic.UserConfig.SessionCwdFn|nil
+--- @return string cwd
+function ACPClient:_resolve_cwd(cwd_callback)
+    local current_cwd = vim.fn.getcwd()
+    return try_session_cwd(cwd_callback, current_cwd)
+        or try_session_cwd(Config.acp_configs.session_cwd, current_cwd)
+        or current_cwd
+end
+
 --- @param handlers agentic.acp.ClientHandlers
 --- @param callback fun(result: agentic.acp.SessionCreationResponse|nil, err: agentic.acp.ACPError|nil)
 --- @param cwd_callback agentic.UserConfig.SessionCwdFn|nil
 function ACPClient:create_session(handlers, callback, cwd_callback)
-    local current_cwd = vim.fn.getcwd()
-    local cwd = try_session_cwd(cwd_callback, current_cwd)
-        or try_session_cwd(Config.acp_configs.session_cwd, current_cwd)
-        or current_cwd
-
     self:_send_request("session/new", {
-        cwd = cwd,
+        cwd = self:_resolve_cwd(cwd_callback),
         mcpServers = {},
     }, function(result, err)
         if err then
@@ -1069,7 +1074,7 @@ function ACPClient:create_session(handlers, callback, cwd_callback)
 end
 
 --- @param session_id string
---- @param cwd string
+--- @param cwd string|nil
 --- @param mcp_servers table[]|nil
 --- @param handlers agentic.acp.ClientHandlers
 --- @param on_load_complete fun(result: agentic.acp.LoadSessionResponse|nil, err: agentic.acp.ACPError|nil)|nil
@@ -1100,7 +1105,7 @@ function ACPClient:load_session(
 
     self:_send_request("session/load", {
         sessionId = session_id,
-        cwd = cwd,
+        cwd = cwd or self:_resolve_cwd(nil),
         mcpServers = mcp_servers or {},
     }, function(result, err)
         if not result and not err then
@@ -1121,9 +1126,10 @@ function ACPClient:load_session(
     end)
 end
 
---- @param cwd string
+--- @param cwd string|nil
 --- @param callback fun(result: agentic.acp.SessionListResponse|nil, err: agentic.acp.ACPError|nil)
-function ACPClient:list_sessions(cwd, callback)
+--- @param all_cwds boolean|nil
+function ACPClient:list_sessions(cwd, callback, all_cwds)
     local caps = self.agent_capabilities
     if
         not caps
@@ -1140,9 +1146,13 @@ function ACPClient:list_sessions(cwd, callback)
         return
     end
 
-    self:_send_request("session/list", {
-        cwd = cwd,
-    }, function(result, err)
+    -- `cwd` filters the result, so an ID lookup across directories omits it.
+    local params = vim.empty_dict()
+    if not all_cwds then
+        params.cwd = cwd or self:_resolve_cwd(nil)
+    end
+
+    self:_send_request("session/list", params, function(result, err)
         if err then
             callback(nil, err)
             return

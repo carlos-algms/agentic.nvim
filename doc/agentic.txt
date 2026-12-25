@@ -349,12 +349,14 @@ provider_switcher ~
 acp_configs ~
   Type: `table`
 
-  `session_cwd`  Global callback for new ACP sessions. Receives Neovim's
+  `session_cwd`  Global callback for the ACP session CWD. Receives Neovim's
                        current CWD and must return an absolute path or nil.
                        The per-call `cwd` callback takes precedence. If it
                        returns no valid path, Agentic tries this global
-                       callback, then falls back to Neovim's current CWD.
-                       Default: `nil`.
+                       callback, then falls back to Neovim's current CWD. It
+                       also picks the directory for listing saved sessions,
+                       and a restored session loads in the directory its
+                       provider listed. Default: `nil`.
 
                                           *agentic-config-hooks*
 hooks ~
@@ -636,7 +638,10 @@ agentic.restore_session()
 
                                              *agentic.restore_session_by_id()*
 agentic.restore_session_by_id({session_id})
-  Restore a previous session by its ID. When a current session
+  Restore a previous session by its ID. When the provider supports
+  listing sessions, it loads in the session's original directory.
+  Otherwise, or when the ID is not listed, it loads in the
+  directory resolved from `session_cwd`. When a current session
   exists, choose whether to keep it running in the background or
   destroy it. Selecting its already-current ACP session is a no-op;
   the current session is never destroyed.

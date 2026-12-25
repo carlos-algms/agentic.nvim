@@ -31,8 +31,10 @@ describe("SessionRestore", function()
             self.failure_callback = on_failure
         end
 
-        function agent:list_sessions(_cwd, callback)
+        function agent:list_sessions(cwd, callback, all_cwds)
             self.list_calls = self.list_calls + 1
+            self.list_cwd = cwd
+            self.list_all_cwds = all_cwds
             callback(self.list_result or { sessions = {} }, self.list_error)
         end
 
@@ -496,6 +498,103 @@ describe("SessionRestore", function()
         )
         assert.equal("source widget", source.widget)
         assert.equal("source title", source.chat_history.title)
+    end)
+
+    it("restores a listed session in the CWD the provider reported", function()
+        local agent = new_agent()
+        agent.list_result = {
+            sessions = {
+                { sessionId = "one", cwd = "/workspace", title = "One" },
+            },
+        }
+        select_stub:invokes(function(values, _opts, callback)
+            callback(values[1])
+        end)
+
+        use_context(agent, nil)
+        SessionRestore.show_picker()
+        agent.ready_callback(agent)
+
+        assert.is_nil(agent.list_cwd)
+        assert.equal("/workspace", replace_stub.calls[1][3].cwd)
+    end)
+
+    it("restores by ID in the CWD the provider reported", function()
+        local agent = new_agent()
+        agent.list_result = {
+            sessions = {
+                { sessionId = "other", cwd = "/other" },
+                { sessionId = "one", cwd = "/workspace" },
+            },
+        }
+
+        use_context(agent, nil)
+        SessionRestore.restore_by_id("one")
+        agent.ready_callback(agent)
+
+        assert.is_true(agent.list_all_cwds)
+        assert.equal("/workspace", replace_stub.calls[1][3].cwd)
+    end)
+
+    it("restores by ID without a CWD when the ID is not listed", function()
+        local agent = new_agent()
+        agent.list_result = {
+            sessions = { { sessionId = "other", cwd = "/other" } },
+        }
+
+        use_context(agent, nil)
+        SessionRestore.restore_by_id("one")
+        agent.ready_callback(agent)
+
+        assert.equal(1, agent.list_calls)
+        assert.spy(replace_stub).was.called(1)
+        assert.is_nil(replace_stub.calls[1][3].cwd)
+    end)
+
+    it("restores by ID without a CWD when listing fails", function()
+        local agent = new_agent()
+        agent.list_error = { code = -32000, message = "boom" }
+
+        use_context(agent, nil)
+        SessionRestore.restore_by_id("one")
+        agent.ready_callback(agent)
+
+        assert
+            .spy(notify_stub).was
+            .called_with("Failed to list sessions: boom", vim.log.levels.WARN)
+        assert.spy(replace_stub).was.called(1)
+        assert.is_nil(replace_stub.calls[1][3].cwd)
+    end)
+
+    it("restores by ID silently when listing is unsupported", function()
+        local agent = new_agent()
+        agent.agent_capabilities.sessionCapabilities = nil
+
+        use_context(agent, nil)
+        SessionRestore.restore_by_id("one")
+        agent.ready_callback(agent)
+
+        assert.equal(0, agent.list_calls)
+        assert.spy(notify_stub).was.called(0)
+        assert.spy(replace_stub).was.called(1)
+        assert.is_nil(replace_stub.calls[1][3].cwd)
+    end)
+
+    it("leaves the list callback before restoring by ID", function()
+        local agent = new_agent()
+        local scheduled = function() end
+        schedule_stub:invokes(function(callback)
+            scheduled = callback
+        end)
+
+        use_context(agent, nil)
+        SessionRestore.restore_by_id("one")
+        agent.ready_callback(agent)
+        local calls_before = lifecycle_stub.call_count
+        scheduled()
+
+        assert.equal(0, calls_before)
+        assert.equal(1, lifecycle_stub.call_count)
     end)
 
     it(

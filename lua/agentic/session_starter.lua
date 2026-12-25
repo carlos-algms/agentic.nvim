@@ -101,6 +101,11 @@ function SessionStartAttempt:start(spec, handlers, callback)
 
         self._request_sent = true
         if spec.kind == "new" then
+            local spec_cwd = spec.cwd
+            local cwd
+            if type(spec_cwd) == "function" then
+                cwd = spec_cwd
+            end
             self._agent:create_session(handlers, function(response, err)
                 if self._cancelled then
                     self:_cancel_provider_session(
@@ -123,12 +128,17 @@ function SessionStartAttempt:start(spec, handlers, callback)
                     response = response,
                 }
                 self:complete(result, nil)
-            end, spec.cwd)
+            end, cwd)
         else
             self._replaying = true
+            local spec_cwd = spec.cwd
+            local cwd
+            if type(spec_cwd) == "string" then
+                cwd = spec_cwd
+            end
             self._agent:load_session(
                 spec.session_id,
-                vim.fn.getcwd(),
+                cwd,
                 {},
                 handlers,
                 function(response, err)
