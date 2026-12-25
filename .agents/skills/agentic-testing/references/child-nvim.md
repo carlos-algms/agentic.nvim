@@ -1,7 +1,8 @@
 # Child Neovim Tests
 
 Use `tests.helpers.child` for isolated integration tests and for code that uses
-`vim.schedule`.
+`vim.schedule`. Read `tests/helpers/child.lua` for the repo wrapper's `setup()`
+and `flush()` behavior; MiniTest provides the rest of the child API.
 
 ```lua
 local assert = require("tests.helpers.assert")

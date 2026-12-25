@@ -48,6 +48,57 @@ local function remember_most_recent(session)
     SessionRegistry._most_recent = session
 end
 
+--- @param session_key integer
+--- @return integer|nil tabpage
+local function find_remembered_session(session_key)
+    local tabs = vim.api.nvim_list_tabpages()
+    for _, tabpage in ipairs(tabs) do
+        if vim.t[tabpage].agentic_last_session_key == session_key then
+            return tabpage
+        end
+    end
+end
+
+--- @param session agentic.SessionManager
+--- @return integer|nil key
+local function startup_fallback(session)
+    local key = session.startup_fallback_key
+    local fallback = key and SessionRegistry.get(key)
+    if
+        key
+        and fallback
+        and not fallback.widget:get_visible_tab_id()
+        and not find_remembered_session(key)
+    then
+        return key
+    end
+end
+
+--- @param session agentic.SessionManager
+--- @param session_key integer
+local function bypass_startup_fallback(session, session_key)
+    -- A start attempt can finish before its scheduled failure handler runs.
+    for _, candidate in pairs(SessionRegistry.sessions) do
+        if candidate.startup_fallback_key == session_key then
+            candidate.startup_fallback_key = session.startup_fallback_key
+        end
+    end
+end
+
+--- @return agentic.SessionManager|nil session
+local function session_in_current_tab()
+    local visible = SessionRegistry.visible_here()
+    if visible then
+        return visible
+    end
+
+    local key = vim.t.agentic_last_session_key
+    local remembered = key and SessionRegistry.get(key)
+    if remembered and not remembered.widget:get_visible_tab_id() then
+        return remembered
+    end
+end
+
 --- @type fun(source: agentic.SessionManager|nil, target: agentic.SessionManager, opts: agentic.SessionReplacementOpts, destroy_target_on_rollback: boolean): boolean
 local commit_replacement
 
@@ -101,10 +152,19 @@ function SessionRegistry.create(provider_name, start_spec, agent)
     SessionRegistry.sessions[session_key] = session
     session.widget.session_key = session_key
 
-    session:on_session_ready(function() end, function()
-        if SessionRegistry.sessions[session_key] == session then
-            SessionRegistry.destroy(session_key)
+    session:on_session_ready(function()
+        session.startup_fallback_key = nil
+    end, function()
+        if SessionRegistry.sessions[session_key] ~= session then
+            return
         end
+
+        local tabpage = find_remembered_session(session_key)
+        if tabpage then
+            vim.t[tabpage].agentic_last_session_key = startup_fallback(session)
+        end
+        bypass_startup_fallback(session, session_key)
+        SessionRegistry.destroy(session_key)
     end)
     local attempt
     local spec = start_spec or { kind = "new" }
@@ -178,6 +238,7 @@ end
 --- @field prepare? fun(source: agentic.SessionManager, target: agentic.SessionManager): boolean?
 --- @field retain_source? boolean
 --- @field show_opts? agentic.ui.ChatWidget.ShowOpts
+--- @field fallback_tabpage? integer
 
 --- @param source agentic.SessionManager|nil
 --- @param provider_name agentic.UserConfig.ProviderName
@@ -218,6 +279,135 @@ function SessionRegistry.replace(source, provider_name, start_spec, opts)
     await_replacement(source, target, opts, true)
 
     return target
+end
+
+--- Load a stale manager's conversation on the respawned process and swap the
+--- new manager in once its session is ready.
+--- @param source agentic.SessionManager
+local function replace_after_reconnect(source)
+    local session_key = source.session_key
+    if not session_key or SessionRegistry.get(session_key) ~= source then
+        return
+    end
+
+    local session_id = source.chat_history.session_id
+    local caps = source.agent.agent_capabilities
+    --- @type agentic.SessionStartSpec
+    local spec = { kind = "new" }
+    if session_id and caps and caps.loadSession then
+        spec = {
+            kind = "load",
+            session_id = session_id,
+            title = source.chat_history.title,
+            timestamp = source.chat_history.timestamp,
+        }
+    end
+
+    local existing = spec.kind == "load"
+            and SessionRegistry.find_by_acp_session_id(
+                spec.session_id,
+                source.agent
+            )
+        or nil
+    local target = existing
+        or SessionRegistry.create(source.provider_name, spec, source.agent)
+    if not target then
+        source.reconnecting = false
+        return
+    end
+    target.reconnect_source_key = session_key
+    if not existing and spec.kind == "load" then
+        target.config_options:restore_snapshot(source.config_options:snapshot())
+    end
+    local function finish()
+        source.reconnecting = false
+        target.reconnect_source_key = nil
+    end
+    target:on_session_ready(finish, finish)
+    await_replacement(source, target, {}, existing == nil)
+end
+
+--- Respawn the provider of the given session and replace every manager on
+--- that provider, since all of them lose their ACP session with the process.
+--- @param session_key integer
+function SessionRegistry.reconnect(session_key)
+    local requested = SessionRegistry.get(session_key)
+    if not requested then
+        return
+    end
+    SessionRegistry.reconnect_agent(requested.agent)
+end
+
+--- @param agent agentic.acp.ACPClient
+--- @param interrupt_startups boolean|nil
+function SessionRegistry.reconnect_agent(agent, interrupt_startups)
+    --- @type agentic.SessionManager[]
+    local sources = {}
+    --- @type table<agentic.SessionManager, agentic.SessionStartAttempt>
+    local pending = {}
+    --- @type table<integer, boolean>
+    local pending_reloads = {}
+    for _, session in pairs(SessionRegistry.sessions) do
+        if session.agent == agent then
+            local attempt = SessionRegistry._start_attempts[session]
+            if not interrupt_startups and (attempt or session.reconnecting) then
+                agent:probe_liveness()
+                return
+            end
+            if attempt then
+                pending[session] = attempt
+                if session.reconnect_source_key then
+                    pending_reloads[session.reconnect_source_key] = true
+                end
+            else
+                sources[#sources + 1] = session
+            end
+        end
+    end
+    for _, source in ipairs(sources) do
+        if source.reconnecting and not pending_reloads[source.session_key] then
+            return
+        end
+    end
+    for session, attempt in pairs(pending) do
+        if session.reconnect_source_key and session.session_key then
+            SessionRegistry.destroy(session.session_key)
+        else
+            attempt:cancel()
+        end
+    end
+    table.sort(sources, function(a, b)
+        return (a.session_key or 0) < (b.session_key or 0)
+    end)
+
+    for _, source in ipairs(sources) do
+        source.reconnecting = true
+        source.is_generating = false
+        source.status_animation:stop()
+        source.permission_manager:clear()
+
+        -- The old process owns this ID. Keep it in history for recovery/retry,
+        -- but relinquish the live claim before a new manager subscribes to the
+        -- same ID. Otherwise destroying the source cancels the replacement's
+        -- subscriber.
+        source.session_id = nil
+    end
+
+    Logger.notify("Reconnecting to agent…", vim.log.levels.INFO)
+    agent:reconnect()
+    agent:when_ready(function()
+        for _, source in ipairs(sources) do
+            replace_after_reconnect(source)
+        end
+    end, function(err)
+        for _, source in ipairs(sources) do
+            source.reconnecting = false
+        end
+        Logger.notify(
+            "Failed to reconnect: " .. err.message,
+            vim.log.levels.ERROR
+        )
+    end)
 end
 
 --- @param source agentic.SessionManager|nil
@@ -317,6 +507,21 @@ commit_replacement = function(source, target, opts, destroy_target_on_rollback)
         end
     else
         SessionRegistry.set_most_recent(target_key)
+        if not find_remembered_session(target_key) then
+            local tabpage = find_remembered_session(source_key)
+            local fallback_tabpage = opts.fallback_tabpage
+            if
+                not tabpage
+                and fallback_tabpage
+                and vim.api.nvim_tabpage_is_valid(fallback_tabpage)
+                and not vim.t[fallback_tabpage].agentic_last_session_key
+            then
+                tabpage = fallback_tabpage
+            end
+            if tabpage then
+                vim.t[tabpage].agentic_last_session_key = target_key
+            end
+        end
     end
 
     if
@@ -384,12 +589,23 @@ function SessionRegistry.current()
         or registered(SessionRegistry._most_recent)
 end
 
---- `current`, else a NEW session plus a provider subprocess.
+--- Resolve a session, creating one if needed.
 --- @param callback fun(session: agentic.SessionManager)|nil
 --- @return agentic.SessionManager|nil
 function SessionRegistry.resolve_or_create(callback)
-    local instance = SessionRegistry.current()
-        or SessionRegistry.create(nil, { kind = "new" })
+    local instance
+    local per_tab = Config.settings.new_session_per_tab
+    if per_tab then
+        instance = session_in_current_tab()
+    else
+        instance = SessionRegistry.current()
+    end
+    if not instance then
+        instance = SessionRegistry.create(nil, { kind = "new" })
+        if instance and per_tab then
+            vim.t.agentic_last_session_key = instance.session_key
+        end
+    end
 
     -- Not done in `create`, which must leave `_most_recent` on the previous
     -- session while the new widget reads its size.
@@ -441,7 +657,7 @@ function SessionRegistry.create_with_current_session_guard(
     provider_name,
     cwd_callback
 )
-    local current = SessionRegistry.current()
+    local current = session_in_current_tab()
 
     --- @param destroy_current boolean
     local function create(destroy_current)
@@ -477,7 +693,18 @@ function SessionRegistry.destroy(session_key)
         return
     end
 
+    local recovery_source = session.reconnect_source_key
+        and SessionRegistry.get(session.reconnect_source_key)
+    if recovery_source then
+        recovery_source.reconnecting = false
+    end
+
     SessionRegistry.sessions[session_key] = nil
+
+    local tabpage = find_remembered_session(session_key)
+    if tabpage then
+        vim.t[tabpage].agentic_last_session_key = nil
+    end
 
     if SessionRegistry._most_recent == session then
         remember_most_recent(SessionRegistry.list()[1])
@@ -506,9 +733,9 @@ function SessionRegistry.destroy(session_key)
     require("agentic.ui.window_decoration").refresh_buffer_names()
 end
 
---- Destroys the visible session in this tab, else the most recently visible one.
+--- Destroys the session visible in this tab.
 function SessionRegistry.destroy_current()
-    local session = SessionRegistry.current()
+    local session = SessionRegistry.visible_here()
     local session_key = session and session.session_key
 
     if session_key then
@@ -559,7 +786,9 @@ end
 function SessionRegistry.show_session(session_key, opts)
     local target = SessionRegistry.sessions[session_key]
 
-    if not target then
+    if
+        not target or (target.session_creation_failed and not target.session_id)
+    then
         return
     end
 
@@ -583,6 +812,25 @@ function SessionRegistry.show_session(session_key, opts)
 
     remember_most_recent(target)
     target.widget:show(opts)
+
+    if target.widget:get_visible_tab_id() == current_tab then
+        local previous_tab = find_remembered_session(session_key)
+        if previous_tab and previous_tab ~= current_tab then
+            vim.t[previous_tab].agentic_last_session_key =
+                startup_fallback(target)
+        end
+
+        local tab_state = vim.t[current_tab]
+        local previous_key = tab_state.agentic_last_session_key
+        if
+            previous_key ~= session_key
+            and SessionRegistry._start_attempts[target]
+        then
+            bypass_startup_fallback(target, session_key)
+            target.startup_fallback_key = previous_key
+        end
+        tab_state.agentic_last_session_key = session_key
+    end
 end
 
 --- Points `_most_recent` at a session WITHOUT showing it.

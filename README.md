@@ -644,7 +644,7 @@ Negative values are clamped to 0. Diff tool calls keep full header-only titles.
 
 | Function                                                     | Description                                                       |
 | ------------------------------------------------------------ | ----------------------------------------------------------------- |
-| `:lua require("agentic").toggle()`                           | Toggle chat sidebar                                               |
+| `:lua require("agentic").toggle()`                           | Toggle the current tab's chat sidebar                             |
 | `:lua require("agentic").open(opts)`                         | Open chat sidebar (keep open if already visible)                  |
 | `:lua require("agentic").close()`                            | Hide chat sidebar (session keeps running; nothing is destroyed)   |
 | `:lua require("agentic").add_selection()`                    | Add visual selection to context                                   |
@@ -662,6 +662,7 @@ Negative values are clamped to 0. Diff tool calls keep full header-only titles.
 | `:lua require("agentic").stop_generation()`                  | Stop current generation or tool execution (session stays active)  |
 | `:lua require("agentic").restore_session()`                  | Show provider's session picker to restore a previous session      |
 | `:lua require("agentic").restore_session_by_id(session_id)`  | Restore a session by its ID                                       |
+| `:lua require("agentic").reconnect()`                        | Respawn a hung agent and reload all its sessions in place         |
 | `:lua require("agentic").switch_provider()`                  | Switch ACP provider mid-session (shows picker, preserves history) |
 | `:lua require("agentic").rotate_layout()`                    | Rotate window position through layouts (right → bottom → left)    |
 
@@ -734,8 +735,10 @@ assigned at creation and stable for its whole life.
   any other tab. At most one session is visible per tab
 - Use `destroy_session()` to end a session directly
 
-With a current session present, `new_session()` asks whether to keep it running in
-the background or destroy it after the new target session is ready.
+With `settings.new_session_per_tab = true` (the default), `open()`, `toggle()`, and context commands reopen the current tab's remembered chat or start a new one.
+Set it to `false` to reuse the most recent chat when the current tab has none visible.
+
+If the current tab has a chat, `new_session()` asks whether to keep it running in the background or destroy it after the new session is ready.
 
 Choose one callback location for a new ACP session. Use the global callback
 for a default:
@@ -767,8 +770,7 @@ also picks the directory for listing saved sessions, and a restored session
 loads in the directory the provider listed for it.
 
 `destroy_session(opts)` takes a **session** field naming the key to destroy.
-Without it, it destroys the session visible in the current tab, falling back to
-the most recently opened one.
+Without it, the command acts only on the session visible in the current tab.
 
 ```lua
 -- Destroy session 2 without opening it
@@ -927,6 +929,10 @@ before you accept or reject them. You can configure the diff preview layout:
 
 - `"split"` (default) - Side-by-side diff view
 - `"inline"` - Unified diff view in a single buffer
+
+**Multiple files:** A tool call with diffs for several files renders every diff
+in the chat block under its file path. The file-buffer preview shows only the
+first file's diffs, combined, in both layouts.
 
 **Navigation:**
 
@@ -1151,7 +1157,7 @@ return {
           end
       end,
 
-      -- Called after Agentic writes to a file (file-mutating tool call completed).
+      -- Called once per file touched when a file-mutating tool call completes.
       -- Note: mutating the file here (e.g. formatters that save) can cause the
       -- agent to re-read or retry edits on its next action.
       on_file_edit = function(data)

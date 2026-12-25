@@ -57,7 +57,9 @@ describe("agentic.ProviderSwitcher", function()
                 tool_call_id = "tool-1",
                 status = "completed",
                 body = { "result" },
-                diff = { old = { "before" }, new = { "after" } },
+                diffs = {
+                    { old = { "before" }, new = { "after" } },
+                },
                 extmark_id = 41,
                 has_fold = true,
                 permission = {
@@ -327,8 +329,8 @@ describe("agentic.ProviderSwitcher", function()
         local stored_tool_call = target.chat_history.messages[2]
         assert.same({ "result" }, stored_tool_call.body)
         assert.same(
-            { old = { "before" }, new = { "after" } },
-            stored_tool_call.diff
+            { { old = { "before" }, new = { "after" } } },
+            stored_tool_call.diffs
         )
         assert.is_nil(stored_tool_call.extmark_id)
         assert.is_nil(stored_tool_call.has_fold)
@@ -342,6 +344,25 @@ describe("agentic.ProviderSwitcher", function()
             false
         )
         assert.same({ "draft prompt", "second line" }, target_input)
+    end)
+
+    it("strips inherited hook state from copied tool calls", function()
+        local stored = source.chat_history.messages[2] ---@type table
+        stored.latest_diffs = {
+            { path = "/tmp/old.lua", old = { "a" }, new = { "b" } },
+        }
+        stored.latest_file_path = "/tmp/old.lua"
+        stored.latest_paths = { "/tmp/old.lua", "/tmp/other.lua" }
+        stored.file_paths = { "/tmp/old.lua" }
+
+        switch_provider()
+        replacement_opts.prepare(source, target)
+
+        local copied = target.chat_history.messages[2] ---@type table
+        assert.is_nil(copied.latest_diffs)
+        assert.is_nil(copied.latest_file_path)
+        assert.is_nil(copied.latest_paths)
+        assert.is_nil(copied.file_paths)
     end)
 
     it("does not transfer prior-provider or manager-owned state", function()

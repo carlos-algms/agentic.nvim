@@ -221,116 +221,125 @@ describe("agentic.ui.MessageWriter", function()
         )
     end
 
-    describe("_check_auto_scroll", function()
-        it(
-            "returns true when cursor is within threshold of buffer end",
-            function()
-                setup_buffer(20, 15)
-                assert.is_true(writer:_check_auto_scroll(bufnr))
-            end
-        )
+    describe(
+        "auto-scroll follows only activity near the visible buffer end",
+        function()
+            it(
+                "returns true when cursor is within threshold of buffer end",
+                function()
+                    setup_buffer(20, 15)
+                    assert.is_true(writer:_check_auto_scroll(bufnr))
+                end
+            )
 
-        it("returns false when cursor is far from buffer end", function()
-            setup_buffer(50, 1)
-            assert.is_false(writer:_check_auto_scroll(bufnr))
-        end)
+            it("returns false when cursor is far from buffer end", function()
+                setup_buffer(50, 1)
+                assert.is_false(writer:_check_auto_scroll(bufnr))
+            end)
 
-        it("returns false when threshold is disabled (zero or nil)", function()
-            setup_buffer(1, 1)
+            it(
+                "returns false when threshold is disabled (zero or nil)",
+                function()
+                    setup_buffer(1, 1)
 
-            Config.auto_scroll = { threshold = 0 }
-            assert.is_false(writer:_check_auto_scroll(bufnr))
+                    Config.auto_scroll = { threshold = 0 }
+                    assert.is_false(writer:_check_auto_scroll(bufnr))
 
-            Config.auto_scroll = nil
-            assert.is_false(writer:_check_auto_scroll(bufnr))
-        end)
+                    Config.auto_scroll = nil
+                    assert.is_false(writer:_check_auto_scroll(bufnr))
+                end
+            )
 
-        it("returns true when window is not visible", function()
-            local hidden_buf = vim.api.nvim_create_buf(false, true)
-            local hidden_writer = MessageWriter:new(hidden_buf)
-            assert.is_true(hidden_writer:_check_auto_scroll(hidden_buf))
-            vim.api.nvim_buf_delete(hidden_buf, { force = true })
-        end)
+            it("returns true when window is not visible", function()
+                local hidden_buf = vim.api.nvim_create_buf(false, true)
+                local hidden_writer = MessageWriter:new(hidden_buf)
+                assert.is_true(hidden_writer:_check_auto_scroll(hidden_buf))
+                vim.api.nvim_buf_delete(hidden_buf, { force = true })
+            end)
 
-        it("uses win_findbuf to check cursor across tabpages", function()
-            setup_buffer(50, 1)
+            it("uses win_findbuf to check cursor across tabpages", function()
+                setup_buffer(50, 1)
 
-            vim.cmd("tabnew")
-            local tab2 = vim.api.nvim_get_current_tabpage()
-
-            assert.is_false(writer:_check_auto_scroll(bufnr))
-
-            vim.api.nvim_set_current_tabpage(tab2)
-            vim.cmd("tabclose")
-        end)
-
-        it(
-            "returns false when cursor is on any permission row (button or status)",
-            function()
-                setup_permission_block("auto-scroll-permission-row", {
-                    is_focused = false,
-                })
-                local tracker =
-                    writer.tool_call_blocks["auto-scroll-permission-row"]
-                --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
-                local k = tracker.rendered_button_count or 0
-                assert.is_true(k > 0)
-                local end_row = block_end_row("auto-scroll-permission-row")
-                local first_button_row = end_row - k
-                -- Park cursor on the first button row (1-indexed for the API).
-                vim.api.nvim_win_set_cursor(winid, {
-                    first_button_row + 1,
-                    0,
-                })
+                vim.cmd("tabnew")
+                local tab2 = vim.api.nvim_get_current_tabpage()
 
                 assert.is_false(writer:_check_auto_scroll(bufnr))
 
-                -- Status row sits at the upper bound of the rendered button
-                -- range scan in _cursor_on_permission_button_row, so parking
-                -- there must also exempt from auto-scroll.
-                vim.api.nvim_win_set_cursor(winid, { end_row + 1, 0 })
-                assert.is_false(writer:_check_auto_scroll(bufnr))
-            end
-        )
+                vim.api.nvim_set_current_tabpage(tab2)
+                vim.cmd("tabclose")
+            end)
 
-        it(
-            "returns true when cursor sits above the permission rows in the block body",
-            function()
-                setup_permission_block("auto-scroll-above-perm", {
-                    is_focused = false,
-                })
-                local tracker =
-                    writer.tool_call_blocks["auto-scroll-above-perm"]
-                --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
-                local k = tracker.rendered_button_count or 0
-                local end_row = block_end_row("auto-scroll-above-perm")
-                local bottom_pad_row = end_row - k - 1
-                -- Park cursor on the body row above the bottom_pad row
-                -- (0-indexed bottom_pad_row - 1 -> 1-indexed bottom_pad_row
-                -- for the cursor API). Outside the rendered button range
-                -- and still within the auto-scroll threshold of the
-                -- buffer end.
-                vim.api.nvim_win_set_cursor(winid, { bottom_pad_row, 0 })
+            it(
+                "returns false when cursor is on any permission row (button or status)",
+                function()
+                    setup_permission_block("auto-scroll-permission-row", {
+                        is_focused = false,
+                    })
+                    local tracker =
+                        writer.tool_call_blocks["auto-scroll-permission-row"]
+                    --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
+                    local k = tracker.rendered_button_count or 0
+                    assert.is_true(k > 0)
+                    local end_row = block_end_row("auto-scroll-permission-row")
+                    local first_button_row = end_row - k
+                    -- Park cursor on the first button row (1-indexed for the API).
+                    vim.api.nvim_win_set_cursor(winid, {
+                        first_button_row + 1,
+                        0,
+                    })
 
-                assert.is_true(writer:_check_auto_scroll(bufnr))
-            end
-        )
+                    assert.is_false(writer:_check_auto_scroll(bufnr))
 
-        it(
-            "still auto-scrolls when cursor is on a non-permission status row",
-            function()
-                writer:write_tool_call_block(
-                    make_tool_call_block("auto-scroll-status-row", "pending")
-                )
-                vim.api.nvim_win_set_cursor(winid, {
-                    block_end_row("auto-scroll-status-row") + 1,
-                    0,
-                })
+                    -- Status row sits at the upper bound of the rendered button
+                    -- range scan in _cursor_on_permission_button_row, so parking
+                    -- there must also exempt from auto-scroll.
+                    vim.api.nvim_win_set_cursor(winid, { end_row + 1, 0 })
+                    assert.is_false(writer:_check_auto_scroll(bufnr))
+                end
+            )
 
-                assert.is_true(writer:_check_auto_scroll(bufnr))
-            end
-        )
-    end)
+            it(
+                "returns true when cursor sits above the permission rows in the block body",
+                function()
+                    setup_permission_block("auto-scroll-above-perm", {
+                        is_focused = false,
+                    })
+                    local tracker =
+                        writer.tool_call_blocks["auto-scroll-above-perm"]
+                    --- @cast tracker agentic.ui.MessageWriter.ToolCallBlock
+                    local k = tracker.rendered_button_count or 0
+                    local end_row = block_end_row("auto-scroll-above-perm")
+                    local bottom_pad_row = end_row - k - 1
+                    -- Park cursor on the body row above the bottom_pad row
+                    -- (0-indexed bottom_pad_row - 1 -> 1-indexed bottom_pad_row
+                    -- for the cursor API). Outside the rendered button range
+                    -- and still within the auto-scroll threshold of the
+                    -- buffer end.
+                    vim.api.nvim_win_set_cursor(winid, { bottom_pad_row, 0 })
+
+                    assert.is_true(writer:_check_auto_scroll(bufnr))
+                end
+            )
+
+            it(
+                "still auto-scrolls when cursor is on a non-permission status row",
+                function()
+                    writer:write_tool_call_block(
+                        make_tool_call_block(
+                            "auto-scroll-status-row",
+                            "pending"
+                        )
+                    )
+                    vim.api.nvim_win_set_cursor(winid, {
+                        block_end_row("auto-scroll-status-row") + 1,
+                        0,
+                    })
+
+                    assert.is_true(writer:_check_auto_scroll(bufnr))
+                end
+            )
+        end
+    )
 
     describe("status row", function()
         --- @param tool_call_id string
@@ -372,25 +381,27 @@ describe("agentic.ui.MessageWriter", function()
             return count
         end
 
-        it(
-            "writes the status word as real text at row N for non-pending blocks",
-            function()
-                writer:write_tool_call_block(
-                    make_tool_call_block("row-n-completed", "completed")
-                )
+        describe("renders status rows as real text below the block", function()
+            it(
+                "writes the status word as real text at row N for non-pending blocks",
+                function()
+                    writer:write_tool_call_block(
+                        make_tool_call_block("row-n-completed", "completed")
+                    )
 
-                local text = status_row_text("row-n-completed")
-                assert.truthy(text:find("completed"))
-                assert.is_true(#text > 0)
-            end
-        )
-
-        it("writes pending status word as real text at row N", function()
-            writer:write_tool_call_block(
-                make_tool_call_block("row-n-pending", "pending")
+                    local text = status_row_text("row-n-completed")
+                    assert.truthy(text:find("completed"))
+                    assert.is_true(#text > 0)
+                end
             )
 
-            assert.truthy(status_row_text("row-n-pending"):find("pending"))
+            it("writes pending status word as real text at row N", function()
+                writer:write_tool_call_block(
+                    make_tool_call_block("row-n-pending", "pending")
+                )
+
+                assert.truthy(status_row_text("row-n-pending"):find("pending"))
+            end)
         end)
 
         it("defaults missing initial tool call fields before render", function()
@@ -1371,6 +1382,17 @@ describe("agentic.ui.MessageWriter", function()
         local read_stub
         local path_stub
 
+        --- @param tool_call_id string
+        --- @param overrides table|nil
+        --- @return agentic.ui.ChatHistory.ToolCall
+        local function make_diff_block(tool_call_id, overrides)
+            return vim.tbl_deep_extend("force", {
+                tool_call_id = tool_call_id,
+                status = "pending",
+                kind = "edit",
+            }, overrides or {}) --[[@as agentic.ui.ChatHistory.ToolCall]]
+        end
+
         before_each(function()
             FileSystem = require("agentic.utils.file_system")
             read_stub = spy.stub(FileSystem, "read_from_buffer_or_disk")
@@ -1395,9 +1417,11 @@ describe("agentic.ui.MessageWriter", function()
                 kind = "edit",
                 argument = "/test.lua",
                 file_path = "/test.lua",
-                diff = {
-                    old = { "line1", "line2", "line3" },
-                    new = { "line1", "inserted", "line2", "line3" },
+                diffs = {
+                    {
+                        old = { "line1", "line2", "line3" },
+                        new = { "line1", "inserted", "line2", "line3" },
+                    },
                 },
             }
 
@@ -1436,9 +1460,11 @@ describe("agentic.ui.MessageWriter", function()
                     kind = "edit",
                     argument = "README.md",
                     file_path = "README.md",
-                    diff = {
-                        old = { "old line" },
-                        new = { "new line", "```", "still new" },
+                    diffs = {
+                        {
+                            old = { "old line" },
+                            new = { "new line", "```", "still new" },
+                        },
                     },
                 }
 
@@ -1460,6 +1486,620 @@ describe("agentic.ui.MessageWriter", function()
                 assert.is_not_nil(inner_idx)
                 assert.is_true(open_idx < inner_idx)
                 assert.is_true(inner_idx < close_idx)
+            end
+        )
+
+        it("renders every diff in the block", function()
+            read_stub:invokes(function(path)
+                if path == "/one.lua" then
+                    return { "one old" }
+                end
+                return { "two old" }
+            end)
+
+            --- @type agentic.ui.MessageWriter.ToolCallBlock
+            local block = {
+                tool_call_id = "test-multi-diff",
+                status = "pending",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    {
+                        path = "/one.lua",
+                        old = { "one old" },
+                        new = { "one new" },
+                    },
+                    {
+                        path = "/two.lua",
+                        old = { "two old" },
+                        new = { "two new" },
+                    },
+                },
+            }
+
+            local lines, highlight_ranges = writer:_prepare_block_lines(block)
+            local joined = table.concat(lines, "\n")
+
+            assert.truthy(joined:find("one new", 1, true))
+            assert.truthy(joined:find("two new", 1, true))
+            local one_idx, two_idx
+            local fence_count = 0
+            for i, line in ipairs(lines) do
+                if line == "/one.lua" then
+                    one_idx = i
+                end
+                if line == "/two.lua" then
+                    two_idx = i
+                end
+                if line == "`````lua" or line == "`````" then
+                    fence_count = fence_count + 1
+                end
+            end
+            assert.is_not_nil(one_idx)
+            assert.is_not_nil(two_idx)
+            assert.is_true(one_idx < two_idx)
+            assert.equal(4, fence_count)
+            local function has_comment_highlight(line_index)
+                for _, range in ipairs(highlight_ranges) do
+                    if range.line_index == line_index - 1 then
+                        return range.type == "comment"
+                    end
+                end
+                return false
+            end
+            assert.is_true(has_comment_highlight(one_idx))
+            assert.is_true(has_comment_highlight(two_idx))
+        end)
+
+        it("does not print a path line for a single diff", function()
+            read_stub:returns({ "old" })
+
+            --- @type agentic.ui.MessageWriter.ToolCallBlock
+            local block = {
+                tool_call_id = "test-single-diff-path",
+                status = "pending",
+                kind = "edit",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    {
+                        path = "/one.lua",
+                        old = { "old" },
+                        new = { "new" },
+                    },
+                },
+            }
+
+            local lines = writer:_prepare_block_lines(block)
+
+            for _, line in ipairs(lines) do
+                assert.is_not.equal("/one.lua", line)
+            end
+        end)
+
+        it("initializes latest provider fields when writing a block", function()
+            read_stub:returns({ "old" })
+
+            writer:write_tool_call_block(make_diff_block("write-latest", {
+                argument = "/x.lua",
+                file_path = "/x.lua",
+                diffs = {
+                    { old = { "old" }, new = { "new" } },
+                },
+            }))
+
+            local tracker = writer.tool_call_blocks["write-latest"]
+            assert.same(tracker.diffs, tracker.latest_diffs)
+            assert.equal("/x.lua", tracker.latest_file_path)
+            assert.same({ "/x.lua" }, tracker.latest_paths)
+        end)
+
+        it("refreshes rendered diffs for the first permission scope", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block(make_diff_block("permission-scope", {
+                status = "in_progress",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            }))
+
+            writer:update_tool_call_block({
+                tool_call_id = "permission-scope",
+                status = "in_progress",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                    { path = "/two.lua", old = { "x" }, new = { "y" } },
+                },
+            }, { refresh_diff_scope = true })
+
+            local tracker = writer.tool_call_blocks["permission-scope"]
+            assert.same({
+                { path = "/one.lua", old = { "old" }, new = { "new" } },
+                { path = "/two.lua", old = { "x" }, new = { "y" } },
+            }, tracker.diffs)
+            assert.same(tracker.diffs, tracker.latest_diffs)
+            local lines = vim.api.nvim_buf_get_lines(writer.bufnr, 0, -1, false)
+            local found_two = false
+            for _, line in ipairs(lines) do
+                if line == "/two.lua" then
+                    found_two = true
+                    break
+                end
+            end
+            assert.is_true(found_two)
+        end)
+
+        it(
+            "refreshes permission scope from retained latest diffs when update omits them",
+            function()
+                read_stub:returns({ "old" })
+                writer:write_tool_call_block(
+                    make_diff_block("permission-omitted", {
+                        status = "in_progress",
+                        argument = "/one.lua",
+                        file_path = "/one.lua",
+                        diffs = {
+                            {
+                                path = "/one.lua",
+                                old = { "old" },
+                                new = { "new" },
+                            },
+                        },
+                    })
+                )
+                writer:update_tool_call_block({
+                    tool_call_id = "permission-omitted",
+                    status = "in_progress",
+                    diffs = {
+                        {
+                            path = "/one.lua",
+                            old = { "old" },
+                            new = { "new" },
+                        },
+                        {
+                            path = "/two.lua",
+                            old = { "x" },
+                            new = { "y" },
+                        },
+                    },
+                })
+                assert.equal(
+                    1,
+                    #writer.tool_call_blocks["permission-omitted"].diffs
+                )
+
+                writer:update_tool_call_block({
+                    tool_call_id = "permission-omitted",
+                    status = "in_progress",
+                }, { refresh_diff_scope = true })
+
+                local tracker = writer.tool_call_blocks["permission-omitted"]
+                assert.same({
+                    {
+                        path = "/one.lua",
+                        old = { "old" },
+                        new = { "new" },
+                    },
+                    {
+                        path = "/two.lua",
+                        old = { "x" },
+                        new = { "y" },
+                    },
+                }, tracker.diffs)
+                local lines =
+                    vim.api.nvim_buf_get_lines(writer.bufnr, 0, -1, false)
+                local found_two = false
+                for _, line in ipairs(lines) do
+                    if line == "/two.lua" then
+                        found_two = true
+                        break
+                    end
+                end
+                assert.is_true(found_two)
+            end
+        )
+
+        it(
+            "accepts a later resolved file_path when earlier is missing",
+            function()
+                read_stub:returns({ "old" })
+
+                writer:write_tool_call_block(make_diff_block("late-path", {
+                    argument = "/one.lua",
+                    diffs = { { old = { "old" }, new = { "new" } } },
+                }))
+
+                writer:update_tool_call_block({
+                    tool_call_id = "late-path",
+                    status = "in_progress",
+                    file_path = "/two.lua",
+                })
+
+                local tracker = writer.tool_call_blocks["late-path"]
+                assert.equal("/two.lua", tracker.file_path)
+                assert.equal("/two.lua", tracker.latest_file_path)
+            end
+        )
+
+        it("keeps latest provider data when an update omits it", function()
+            read_stub:returns({ "old" })
+
+            writer:write_tool_call_block(make_diff_block("keep-latest", {
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            }))
+
+            writer:update_tool_call_block({
+                tool_call_id = "keep-latest",
+                status = "in_progress",
+                file_path = "/two.lua",
+                diffs = {
+                    { path = "/two.lua", old = { "x" }, new = { "y" } },
+                },
+            })
+            writer:update_tool_call_block({
+                tool_call_id = "keep-latest",
+                status = "completed",
+            })
+
+            local tracker = writer.tool_call_blocks["keep-latest"]
+            assert.same({
+                { path = "/one.lua", old = { "old" }, new = { "new" } },
+            }, tracker.diffs)
+            assert.equal("/one.lua", tracker.file_path)
+            assert.same({
+                { path = "/two.lua", old = { "x" }, new = { "y" } },
+            }, tracker.latest_diffs)
+            assert.equal("/two.lua", tracker.latest_file_path)
+        end)
+
+        it("replaces latest diffs with an explicit empty list", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block(make_diff_block("clear-latest", {
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            }))
+
+            writer:update_tool_call_block({
+                tool_call_id = "clear-latest",
+                status = "completed",
+                file_path = "/two.lua",
+                diffs = {},
+            })
+
+            local tracker = writer.tool_call_blocks["clear-latest"]
+            assert.same({
+                { path = "/one.lua", old = { "old" }, new = { "new" } },
+            }, tracker.diffs)
+            assert.equal("/one.lua", tracker.file_path)
+            assert.same({}, tracker.latest_diffs)
+            assert.equal("/two.lua", tracker.latest_file_path)
+            assert.same({ "/two.lua" }, tracker.latest_paths)
+        end)
+
+        it("keeps all latest paths when a clear omits paths", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block(make_diff_block("keep-paths", {
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "a" }, new = { "b" } },
+                    { path = "/two.lua", old = { "c" }, new = { "d" } },
+                },
+            }))
+
+            writer:update_tool_call_block({
+                tool_call_id = "keep-paths",
+                status = "completed",
+                diffs = {},
+            })
+
+            local tracker = writer.tool_call_blocks["keep-paths"]
+            assert.same({}, tracker.latest_diffs)
+            assert.same({ "/one.lua", "/two.lua" }, tracker.latest_paths)
+        end)
+
+        it(
+            "keeps latest paths on a location-only update without retargeting diffs",
+            function()
+                read_stub:returns({ "old" })
+                writer:write_tool_call_block(make_diff_block("location-only", {
+                    status = "in_progress",
+                    argument = "/one.lua",
+                    file_path = "/one.lua",
+                    diffs = {
+                        {
+                            path = "/one.lua",
+                            old = { "old" },
+                            new = { "new" },
+                        },
+                    },
+                }))
+
+                writer:update_tool_call_block({
+                    tool_call_id = "location-only",
+                    status = "completed",
+                    file_path = "/two.lua",
+                })
+
+                local tracker = writer.tool_call_blocks["location-only"]
+                assert.same({
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                }, tracker.diffs)
+                assert.equal("/one.lua", tracker.file_path)
+                assert.equal("/two.lua", tracker.latest_file_path)
+                assert.same({ "/one.lua" }, tracker.latest_paths)
+            end
+        )
+
+        it("resolves all location paths when diffs are absent", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block(make_diff_block("locations-only", {
+                status = "in_progress",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                file_paths = { "/one.lua", "/two.lua" },
+            }))
+
+            local tracker = writer.tool_call_blocks["locations-only"]
+            assert.same({ "/one.lua", "/two.lua" }, tracker.latest_paths)
+        end)
+
+        it("keeps the scalar path alongside different locations", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block(make_diff_block("raw-location-paths", {
+                status = "in_progress",
+                argument = "/raw.lua",
+                file_path = "/raw.lua",
+                file_paths = { "/location.lua" },
+            }))
+
+            local tracker = writer.tool_call_blocks["raw-location-paths"]
+            assert.same({ "/raw.lua", "/location.lua" }, tracker.latest_paths)
+        end)
+
+        it(
+            "clears location paths when an explicit empty list replaces them",
+            function()
+                read_stub:returns({ "old" })
+                writer:write_tool_call_block(
+                    make_diff_block("clear-locations", {
+                        status = "in_progress",
+                        argument = "/one.lua",
+                        file_path = "/one.lua",
+                        file_paths = { "/one.lua", "/two.lua" },
+                    })
+                )
+
+                writer:update_tool_call_block({
+                    tool_call_id = "clear-locations",
+                    status = "completed",
+                    file_paths = {},
+                })
+
+                local tracker = writer.tool_call_blocks["clear-locations"]
+                assert.same({}, tracker.file_paths)
+                assert.same({ "/one.lua" }, tracker.latest_paths)
+            end
+        )
+
+        it(
+            "preserves diff paths when an explicit empty location list clears locations",
+            function()
+                read_stub:returns({ "a" })
+                writer:write_tool_call_block(
+                    make_diff_block("clear-locations-with-diffs", {
+                        status = "in_progress",
+                        argument = "/diff.lua",
+                        file_path = "/diff.lua",
+                        file_paths = { "/diff.lua", "/extra.lua" },
+                        diffs = {
+                            {
+                                path = "/diff.lua",
+                                old = { "a" },
+                                new = { "b" },
+                            },
+                        },
+                    })
+                )
+
+                writer:update_tool_call_block({
+                    tool_call_id = "clear-locations-with-diffs",
+                    status = "completed",
+                    file_paths = {},
+                })
+
+                local tracker =
+                    writer.tool_call_blocks["clear-locations-with-diffs"]
+                assert.same({}, tracker.file_paths)
+                assert.same({
+                    { path = "/diff.lua", old = { "a" }, new = { "b" } },
+                }, tracker.latest_diffs)
+                assert.same({ "/diff.lua" }, tracker.latest_paths)
+            end
+        )
+
+        it("includes location paths alongside diff paths", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block(make_diff_block("mixed-paths", {
+                status = "in_progress",
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                file_paths = { "/one.lua", "/two.lua" },
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            }))
+
+            local tracker = writer.tool_call_blocks["mixed-paths"]
+            assert.same({ "/one.lua", "/two.lua" }, tracker.latest_paths)
+        end)
+
+        it(
+            "keeps a retained pathless diff path when empty locations clear",
+            function()
+                read_stub:returns({ "a" })
+                writer:write_tool_call_block(make_diff_block("rawinput-clear", {
+                    status = "in_progress",
+                    argument = "/raw.lua",
+                    file_path = "/raw.lua",
+                    diffs = {
+                        { old = { "a" }, new = { "b" } },
+                    },
+                }))
+
+                writer:update_tool_call_block({
+                    tool_call_id = "rawinput-clear",
+                    status = "completed",
+                    file_paths = {},
+                })
+
+                local tracker = writer.tool_call_blocks["rawinput-clear"]
+                assert.same({}, tracker.file_paths)
+                assert.same({ "/raw.lua" }, tracker.latest_paths)
+            end
+        )
+
+        it(
+            "keeps diff paths when a location update names another path",
+            function()
+                read_stub:returns({ "old" })
+                writer:write_tool_call_block(
+                    make_diff_block("stored-locations", {
+                        status = "in_progress",
+                        argument = "/a.lua",
+                        file_path = "/a.lua",
+                        file_paths = { "/a.lua", "/b.lua" },
+                        diffs = {
+                            { path = "/a.lua", old = { "a1" }, new = { "a2" } },
+                        },
+                    })
+                )
+
+                writer:update_tool_call_block({
+                    tool_call_id = "stored-locations",
+                    status = "in_progress",
+                    file_path = "/b.lua",
+                })
+
+                local tracker = writer.tool_call_blocks["stored-locations"]
+                assert.same({
+                    { path = "/a.lua", old = { "a1" }, new = { "a2" } },
+                }, tracker.latest_diffs)
+                assert.equal("/b.lua", tracker.latest_file_path)
+                assert.same({ "/a.lua", "/b.lua" }, tracker.latest_paths)
+            end
+        )
+
+        it(
+            "preserves per-file diff paths on a multi-file location-only update",
+            function()
+                read_stub:returns({ "old" })
+                writer:write_tool_call_block(make_diff_block("multi-location", {
+                    status = "in_progress",
+                    argument = "/a.lua",
+                    file_path = "/a.lua",
+                    diffs = {
+                        { path = "/a.lua", old = { "a1" }, new = { "a2" } },
+                        { path = "/b.lua", old = { "b1" }, new = { "b2" } },
+                    },
+                }))
+
+                writer:update_tool_call_block({
+                    tool_call_id = "multi-location",
+                    status = "completed",
+                    file_path = "/a.lua",
+                })
+
+                local tracker = writer.tool_call_blocks["multi-location"]
+                assert.same({
+                    { path = "/a.lua", old = { "a1" }, new = { "a2" } },
+                    { path = "/b.lua", old = { "b1" }, new = { "b2" } },
+                }, tracker.latest_diffs)
+                assert.same({ "/a.lua", "/b.lua" }, tracker.latest_paths)
+            end
+        )
+
+        it("replaces latest diffs without deep-merging list entries", function()
+            read_stub:returns({ "old" })
+            writer:write_tool_call_block(make_diff_block("replace-list", {
+                argument = "/one.lua",
+                file_path = "/one.lua",
+                diffs = {
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                },
+            }))
+            writer:update_tool_call_block({
+                tool_call_id = "replace-list",
+                status = "in_progress",
+                diffs = {
+                    { path = "/two.lua", old = { "a" }, new = { "b" } },
+                    { path = "/three.lua", old = { "c" }, new = { "d" } },
+                },
+            })
+
+            writer:update_tool_call_block({
+                tool_call_id = "replace-list",
+                status = "completed",
+                diffs = {
+                    { path = "/four.lua", old = { "e" }, new = { "f" } },
+                },
+            })
+
+            local tracker = writer.tool_call_blocks["replace-list"]
+            assert.same({
+                { path = "/four.lua", old = { "e" }, new = { "f" } },
+            }, tracker.latest_diffs)
+        end)
+
+        it(
+            "keeps supplied latest metadata and rendered fields on replay",
+            function()
+                read_stub:returns({ "old" })
+                writer:replay_history_messages({
+                    make_diff_block("replay-latest", {
+                        type = "tool_call",
+                        status = "completed",
+                        file_path = "/one.lua",
+                        diffs = {
+                            {
+                                path = "/one.lua",
+                                old = { "old" },
+                                new = { "new" },
+                            },
+                        },
+                        latest_file_path = "/two.lua",
+                        latest_diffs = {
+                            {
+                                path = "/two.lua",
+                                old = { "x" },
+                                new = { "y" },
+                            },
+                        },
+                        provider_name = "Claude",
+                    }),
+                })
+
+                local tracker = writer.tool_call_blocks["replay-latest"]
+                assert.same({
+                    { path = "/one.lua", old = { "old" }, new = { "new" } },
+                }, tracker.diffs)
+                assert.equal("/one.lua", tracker.file_path)
+                assert.same({
+                    { path = "/two.lua", old = { "x" }, new = { "y" } },
+                }, tracker.latest_diffs)
+                assert.equal("/two.lua", tracker.latest_file_path)
+                assert.same({ "/two.lua" }, tracker.latest_paths)
             end
         )
     end)
@@ -1584,7 +2224,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
     end)
 
-    describe("sender header tracking", function()
+    describe("classifies updates into one sender header per run", function()
         --- @type TestStub
         local schedule_stub
 
@@ -2407,27 +3047,36 @@ describe("agentic.ui.MessageWriter", function()
             assert_fold_closed("fold-title")
         end)
 
-        it("emits anchor pad lines around the body in every block", function()
-            writer:write_tool_call_block({
-                tool_call_id = "anchors",
-                status = "pending",
-                kind = "execute",
-                argument = "ls",
-                body = { "B1", "B2" },
-            })
+        describe("keeps stable anchor pads around tool-call bodies", function()
+            it(
+                "emits anchor pad lines around the body in every block",
+                function()
+                    writer:write_tool_call_block({
+                        tool_call_id = "anchors",
+                        status = "pending",
+                        kind = "execute",
+                        argument = "ls",
+                        body = { "B1", "B2" },
+                    })
 
-            local start_row, top_pad_row, bottom_pad_row, end_row =
-                block_layout("anchors")
-            local lines =
-                vim.api.nvim_buf_get_lines(bufnr, start_row, end_row + 1, false)
-            -- Layout: header, top_pad, B1, B2, bottom_pad, trailing
-            assert.equal(#lines, 6)
-            assert.equal(lines[2], "")
-            assert.equal(lines[3], "B1")
-            assert.equal(lines[4], "B2")
-            assert.equal(lines[5], "")
-            assert.equal(top_pad_row, start_row + 1)
-            assert.equal(bottom_pad_row, end_row - 1)
+                    local start_row, top_pad_row, bottom_pad_row, end_row =
+                        block_layout("anchors")
+                    local lines = vim.api.nvim_buf_get_lines(
+                        bufnr,
+                        start_row,
+                        end_row + 1,
+                        false
+                    )
+                    -- Layout: header, top_pad, B1, B2, bottom_pad, trailing
+                    assert.equal(#lines, 6)
+                    assert.equal(lines[2], "")
+                    assert.equal(lines[3], "B1")
+                    assert.equal(lines[4], "B2")
+                    assert.equal(lines[5], "")
+                    assert.equal(top_pad_row, start_row + 1)
+                    assert.equal(bottom_pad_row, end_row - 1)
+                end
+            )
         end)
     end)
 

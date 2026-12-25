@@ -1,37 +1,66 @@
-# Async Test Traps
+# Async test rules
 
-mini.test wraps each `it()` body in `pcall`. Assertions inside `vim.schedule`,
-coroutine callbacks, or other deferred functions run after that `pcall` returns.
+Read before writing or changing async tests.
 
-Failure mode:
+## Never assert inside a deferred callback
 
-- Assertion failures are lost. `tests/helpers/deferred_guard.lua` turns an
-  assertion in a `vim.schedule` / `vim.defer_fn` callback into a failure.
-- Callback errors do not register as test failures.
+mini.test runs each `it()` body inside `pcall`. A callback passed to
+`vim.schedule`, `vim.defer_fn`, a `vim.uv` timer, or a coroutine runs after that
+`pcall` returns. Helper assertions in `vim.schedule` or `vim.defer_fn`
+callbacks queued during a case fail the run through
+`tests/helpers/deferred_guard.lua`; bare Lua `assert`, `vim.uv` timer callbacks,
+coroutines, and `vim.defer_fn` callbacks firing after the last case can still
+fail silently and show green.
 
-Rules:
+Store the value in the callback, then assert in the `it()` body after the
+callback has run.
 
-- Never put `assert.*` or `expect.*` inside scheduled/deferred callbacks.
-- Store async results, wait/flush safely, then assert synchronously.
-- Make deferred work run before the assertion: a synchronous `vim.schedule`
-  stub, or a child Neovim. When to use which: `tests/AGENTS.md`.
+Make deferred work run before the assertion. Pick the first that fits:
 
-Same-process caveats:
+- The test only needs the callback to have run: stub `vim.schedule` to run
+  inline with `spy.stub(vim, "schedule"):invokes(function(fn) fn() end)`, then
+  revert it in `after_each`
+- The test needs a real event loop, a `vim.uv` timer, `vim.defer_fn` timing,
+  or a fast event context: run the code in a child Neovim
+  (`tests.helpers.child`)
 
-- `vim.uv.sleep()` does not flush `vim.schedule`.
-- `vim.wait()` runs scheduled callbacks, but the test still runs in the same
-  process. Use a synchronous stub or a child Neovim instead.
+Never rely on same-process scheduling without a stub: scheduled work may not run
+before the assertion and the test passes falsely. Exempt tests of the test
+harness, which must exercise the real `vim.schedule`.
 
-Correct child-process pattern:
+Two checks enforce this. At runtime, every `MiniTest.expect` call and every
+`tests.helpers.assert` call fails the run when run inside a callback queued by
+`vim.schedule` or `vim.defer_fn`, or queued by such a callback
+(`tests/helpers/deferred_guard.lua`). Statically, `make rules` flags `assert.`,
+`assert(` and `expect.` inside a `vim.schedule(function` or
+`vim.defer_fn(function` block.
+
+Neither check catches: bare Lua `assert(...)` in a callback the static scan
+misses, a `vim.uv` timer callback, or a `vim.defer_fn` callback that fires after
+the last test finished.
 
 ```lua
-it("tests async in child", function()
-    child.lua([[
-        vim.schedule(function()
-            vim.g.test_result = "done"
-        end)
-    ]])
-    child.api.nvim_eval("1")
-    assert.equal(child.g.test_result, "done")
+-- Bad: the failure is silently lost
+it("updates the title", function()
+    vim.schedule(function()
+        assert.equal(widget.title, "new")
+    end)
+end)
+
+-- Good: run in a child Neovim, flush, then assert in the it() body
+it("updates the title", function()
+    child.lua([[ require("x").update_title_async("new") ]])
+    child.flush()
+    assert.equal(child.lua_get([[ require("x").title ]]), "new")
 end)
 ```
+
+Same-process traps:
+
+- `vim.uv.sleep()` does not run scheduled callbacks
+- `assert.has_no_errors` cannot see an error raised later, in a deferred
+  callback or across child RPC
+- `vim.wait()` runs scheduled callbacks, but the test still runs in the same
+  process. Use a synchronous stub or a child Neovim instead
+
+More patterns: `references/child-nvim.md`.

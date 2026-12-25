@@ -4,30 +4,31 @@
 
 `provider_switcher.lua::apply_provider_switch`:
 
-1. Creates a replacement `SessionManager` through the target provider's shared
-   `AgentInstance` and begins ACP session creation.
-2. Waits for `on_session_ready`. The old session stays registered until then,
-   so a subprocess failure does not discard the transcript.
-3. Destroys the old `SessionManager` and swaps `Config.provider`.
-4. Transfers chat history, staged files, and code selections to the replacement
-   session.
-5. Calls `MessageWriter:replay_history_messages` to repaint the chat buffer from
-   prior UI history.
+1. Create a replacement `SessionManager` through the target provider's shared
+   `AgentInstance` and begin ACP session creation.
+2. Wait for `on_session_ready`. Keep the old session registered until then so a
+   subprocess failure does not discard the transcript.
+3. When the replacement becomes ready, run `prepare`: copy continuity from the
+   source to the target, including chat history, title, staged files, code
+   selections, diagnostics, nonblank input, and `history_to_send`.
+   `MessageWriter:replay_history_messages` repaints the chat buffer from the
+   copied transcript.
+4. Commit the replacement and destroy the old `SessionManager`.
+5. The configured default provider is not changed.
 
-The new provider receives zero prior LLM context:
-
-- no `send_prompt` re-injection
-- no bulk history payload
-
-Do not add lazy history resend without explicit user opt-in; it can double-bill
-tokens and change perceived behavior.
+The new provider receives prior conversation context lazily: `history_to_send`
+is prepended to the next submitted prompt through
+`ChatHistory.prepend_restored_messages`. Nothing is sent during the switch. Do
+not add another resend without explicit user opt-in; it can double-bill tokens
+and change perceived behavior.
 
 ## Modes, models, thought level
 
-`SessionManager:new_session` dispatches on `SessionCreationResponse`:
+`SessionManager:complete_start` applies start metadata through
+`_apply_start_metadata` and dispatches on `SessionCreationResponse`:
 
-- `response.configOptions` present: handled by
-  `AgentConfigOptions:_handle_new_config_options`
+- `response.configOptions` present: `SessionManager:_handle_new_config_options`
+  delegates to `AgentConfigOptions:set_options`
 - otherwise legacy path: `response.modes` populates `AgentModes`, and
   `response.models` populates `AgentModels`
 

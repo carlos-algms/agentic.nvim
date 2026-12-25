@@ -456,9 +456,7 @@ end
 ---
 --- When an owner exists, only its usable chat window is eligible. Falling back to a
 --- foreign copy while the owner is hidden scrolls a different session's placement.
---- Ownerless buffers retain the legacy visible-window lookup. Regressions:
---- `permission_manager.test.lua::"moves the cursor in the owning widget's window, not a copy in another tab"`.
---- `permission_manager.test.lua::"does not use a foreign visible copy when the owning widget is hidden"`.
+--- Ownerless buffers retain the legacy visible-window lookup.
 --- @return integer|nil winid
 --- @protected
 function PermissionManager:_find_visible_chat_winid()

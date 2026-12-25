@@ -31,6 +31,7 @@ local TITLE_FENCE = "`````"
 --- @field new_line? string Modified line content (for diff types)
 
 --- @class agentic.ui.MessageWriter.ToolCallDiff
+--- @field path? string File this diff targets; nil falls back to the tool call's file_path
 --- @field new string[]
 --- @field old string[]
 --- @field all? boolean TODO: check if it's still necessary to replace all occurrences or the agents send multiple requests
@@ -48,7 +49,11 @@ local TITLE_FENCE = "`````"
 --- @field extmark_id? integer Range extmark spanning the block
 --- @field status? agentic.acp.ToolCallStatus
 --- @field body? string[]
---- @field diff? agentic.ui.MessageWriter.ToolCallDiff
+--- @field diffs? agentic.ui.MessageWriter.ToolCallDiff[] Rendered diffs, frozen once shown
+--- @field latest_diffs? agentic.ui.MessageWriter.ToolCallDiff[] Latest provider diffs; hooks and history use this
+--- @field latest_file_path? string Latest provider file path; hooks and history use this
+--- @field latest_paths? string[] Latest resolved provider paths; hooks use this
+--- @field file_paths? string[] Provider location paths; hooks use all touched files
 --- @field has_fold? boolean
 --- @field permission? agentic.ui.MessageWriter.PermissionState
 --- @field rendered_button_count? integer Rendered button-row count; lags `permission` state until the next `repaint_status_row`.
@@ -433,6 +438,19 @@ function MessageWriter:write_tool_call_block(tool_call_block)
     tool_call_block.kind = tool_call_block.kind or "other"
     tool_call_block.argument = tool_call_block.argument or "Pending"
     tool_call_block.status = tool_call_block.status or "pending"
+    if tool_call_block.latest_diffs == nil then
+        tool_call_block.latest_diffs = tool_call_block.diffs
+    end
+    if tool_call_block.latest_file_path == nil then
+        tool_call_block.latest_file_path = tool_call_block.file_path
+    end
+    if tool_call_block.latest_paths == nil then
+        tool_call_block.latest_paths = ToolCallDiff.resolve_paths({
+            diffs = tool_call_block.latest_diffs,
+            file_path = tool_call_block.latest_file_path,
+            file_paths = tool_call_block.file_paths,
+        })
+    end
 
     if tool_call_block.body then
         tool_call_block.body = JsonFormat.format_lines(tool_call_block.body)
@@ -485,7 +503,7 @@ function MessageWriter:write_tool_call_block(tool_call_block)
                 start_row = body_start,
                 end_row = body_end,
                 status = tool_call_block.status,
-                is_diff = tool_call_block.diff ~= nil,
+                is_diff = ToolCallDiff.has_diff(tool_call_block),
             })
         then
             Fold.close_range(
@@ -503,8 +521,10 @@ function MessageWriter:write_tool_call_block(tool_call_block)
 end
 
 --- @param tool_call_block agentic.ui.MessageWriter.ToolCallBlock
-function MessageWriter:update_tool_call_block(tool_call_block)
+--- @param opts { refresh_diff_scope?: boolean }|nil Replace rendered diffs with the current permission scope
+function MessageWriter:update_tool_call_block(tool_call_block, opts)
     local tracker = self.tool_call_blocks[tool_call_block.tool_call_id]
+    local refresh_diff_scope = opts ~= nil and opts.refresh_diff_scope == true
 
     if not tracker then
         Logger.debug(
@@ -522,10 +542,86 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     self:_capture_scroll(self.bufnr)
 
     -- Some ACP providers don't send the diff on the first tool_call
-    local already_has_diff = tracker.diff ~= nil
+    local already_has_diff = ToolCallDiff.has_diff(tracker)
     local previous_body = tracker.body
+    local previous_diffs = tracker.diffs
+    local previous_file_path = tracker.file_path
+    local incoming_diffs = tool_call_block.diffs
+    local incoming_file_path = tool_call_block.file_path
+    local incoming_file_paths = tool_call_block.file_paths
+    local has_incoming_file_path = type(incoming_file_path) == "string"
+        and incoming_file_path ~= ""
+    local has_incoming_file_paths = incoming_file_paths ~= nil
 
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
+
+    -- Latest provider data drives hooks and history; rendered data stays
+    -- frozen once shown for previews and clears. Collection fields replace
+    -- whole; omitted fields keep the previous latest value.
+    if incoming_diffs ~= nil then
+        tracker.latest_diffs = incoming_diffs
+    end
+    if has_incoming_file_path then
+        tracker.latest_file_path = incoming_file_path
+    end
+    if has_incoming_file_paths then
+        tracker.file_paths = incoming_file_paths
+    end
+    if tracker.latest_diffs == nil then
+        tracker.latest_diffs = previous_diffs
+    end
+    if tracker.latest_file_path == nil then
+        tracker.latest_file_path = previous_file_path
+    end
+    local has_incoming_diff_paths = incoming_diffs ~= nil
+        and #incoming_diffs > 0
+    if
+        has_incoming_diff_paths
+        or has_incoming_file_path
+        or has_incoming_file_paths
+        or tracker.latest_paths == nil
+    then
+        tracker.latest_paths = ToolCallDiff.resolve_paths({
+            diffs = tracker.latest_diffs,
+            file_path = tracker.latest_file_path,
+            file_paths = tracker.file_paths,
+        })
+    end
+    local effective_scope_diffs = tracker.latest_diffs
+    if effective_scope_diffs == nil then
+        effective_scope_diffs = previous_diffs
+    end
+    local effective_scope_file_path = tracker.latest_file_path
+    if
+        type(effective_scope_file_path) ~= "string"
+        or effective_scope_file_path == ""
+    then
+        effective_scope_file_path = previous_file_path
+    end
+    local refresh_rendered = refresh_diff_scope
+        and (
+            not vim.deep_equal(effective_scope_diffs, previous_diffs)
+            or effective_scope_file_path ~= previous_file_path
+        )
+    if already_has_diff and not refresh_rendered then
+        tracker.diffs = previous_diffs
+        if
+            type(previous_file_path) == "string"
+            and previous_file_path ~= ""
+        then
+            tracker.file_path = previous_file_path
+        end
+    else
+        tracker.diffs = effective_scope_diffs
+    end
+    if refresh_rendered then
+        if
+            type(effective_scope_file_path) == "string"
+            and effective_scope_file_path ~= ""
+        then
+            tracker.file_path = effective_scope_file_path
+        end
+    end
 
     -- Merge body: append new to previous with divider if both exist and are different
     if
@@ -579,7 +675,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
 
         -- Diff blocks don't change after the initial render
         -- only update status highlights - don't replace content
-        if already_has_diff then
+        if already_has_diff and not refresh_rendered then
             if old_end_row > vim.api.nvim_buf_line_count(bufnr) then
                 Logger.debug("Footer line index out of bounds", {
                     old_end_row = old_end_row,
@@ -649,7 +745,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
                 start_row = start_row + ToolCallBlocks.HEADER_HEIGHT,
                 end_row = new_end_row - 2,
                 status = tracker.status,
-                is_diff = tracker.diff ~= nil,
+                is_diff = ToolCallDiff.has_diff(tracker),
             })
         then
             Fold.close_range(
@@ -738,7 +834,7 @@ function MessageWriter:_should_render_full_title_body(tool_call_block)
 
     return max_length > 0
         and #argument > max_length
-        and tool_call_block.diff == nil
+        and not ToolCallDiff.has_diff(tool_call_block)
         and self:_title_kind_enabled(tool_call_block.kind)
 end
 
@@ -827,97 +923,116 @@ function MessageWriter:_prepare_block_lines(tool_call_block)
 
             table.insert(highlight_ranges, range)
         end
-    elseif tool_call_block.diff then
-        local diff_path = tool_call_block.file_path or ""
+    elseif ToolCallDiff.has_diff(tool_call_block) then
+        local diffs = tool_call_block.diffs or {}
+        local multiple = #diffs > 1
 
-        local diff_blocks = ToolCallDiff.extract_diff_blocks({
-            path = diff_path,
-            old_text = tool_call_block.diff.old,
-            new_text = tool_call_block.diff.new,
-            replace_all = tool_call_block.diff.all,
-        })
+        for _, diff in ipairs(diffs) do
+            local diff_path = ToolCallDiff.resolve_path(diff, tool_call_block)
+                or ""
 
-        local lang = Theme.get_language_from_path(diff_path)
-        table.insert(lines, "`````" .. lang)
+            if multiple and diff_path ~= "" then
+                local path_line_index = #lines
+                table.insert(lines, diff_path)
 
-        for _, block in ipairs(diff_blocks) do
-            local old_count = #block.old_lines
-            local new_count = #block.new_lines
-            local is_new_file = old_count == 0
-            local is_modification = old_count == new_count and old_count > 0
+                --- @type agentic.ui.MessageWriter.HighlightRange
+                local path_range = {
+                    line_index = path_line_index,
+                    type = "comment",
+                }
+                highlight_ranges[#highlight_ranges + 1] = path_range
+            end
 
-            if is_new_file then
-                for _, new_line in ipairs(block.new_lines) do
-                    local line_index = #lines
-                    table.insert(lines, new_line)
+            local diff_blocks = ToolCallDiff.extract_diff_blocks({
+                path = diff_path,
+                old_text = diff.old,
+                new_text = diff.new,
+                replace_all = diff.all,
+            })
 
-                    --- @type agentic.ui.MessageWriter.HighlightRange
-                    local range = {
-                        line_index = line_index,
-                        type = "new",
-                        old_line = nil,
-                        new_line = new_line,
-                    }
+            local lang = Theme.get_language_from_path(diff_path)
+            table.insert(lines, "`````" .. lang)
 
-                    table.insert(highlight_ranges, range)
-                end
-            else
-                local filtered = ToolCallDiff.filter_unchanged_lines(
-                    block.old_lines,
-                    block.new_lines
-                )
+            for _, block in ipairs(diff_blocks) do
+                local old_count = #block.old_lines
+                local new_count = #block.new_lines
+                local is_new_file = old_count == 0
+                local is_modification = old_count == new_count and old_count > 0
 
-                -- Insert old lines (removed content)
-                for _, pair in ipairs(filtered.pairs) do
-                    if pair.old_line then
+                if is_new_file then
+                    for _, new_line in ipairs(block.new_lines) do
                         local line_index = #lines
-                        table.insert(lines, pair.old_line)
+                        table.insert(lines, new_line)
 
                         --- @type agentic.ui.MessageWriter.HighlightRange
                         local range = {
                             line_index = line_index,
-                            type = "old",
-                            old_line = pair.old_line,
-                            new_line = is_modification and pair.new_line or nil,
+                            type = "new",
+                            old_line = nil,
+                            new_line = new_line,
                         }
 
                         table.insert(highlight_ranges, range)
                     end
-                end
+                else
+                    local filtered = ToolCallDiff.filter_unchanged_lines(
+                        block.old_lines,
+                        block.new_lines
+                    )
 
-                -- Insert new lines (added content)
-                for _, pair in ipairs(filtered.pairs) do
-                    if pair.new_line then
-                        local line_index = #lines
-                        table.insert(lines, pair.new_line)
+                    -- Insert old lines (removed content)
+                    for _, pair in ipairs(filtered.pairs) do
+                        if pair.old_line then
+                            local line_index = #lines
+                            table.insert(lines, pair.old_line)
 
-                        if not is_modification then
                             --- @type agentic.ui.MessageWriter.HighlightRange
                             local range = {
                                 line_index = line_index,
-                                type = "new",
-                                old_line = nil,
-                                new_line = pair.new_line,
-                            }
-
-                            table.insert(highlight_ranges, range)
-                        else
-                            --- @type agentic.ui.MessageWriter.HighlightRange
-                            local range = {
-                                line_index = line_index,
-                                type = "new_modification",
+                                type = "old",
                                 old_line = pair.old_line,
-                                new_line = pair.new_line,
+                                new_line = is_modification and pair.new_line
+                                    or nil,
                             }
 
                             table.insert(highlight_ranges, range)
                         end
                     end
+
+                    -- Insert new lines (added content)
+                    for _, pair in ipairs(filtered.pairs) do
+                        if pair.new_line then
+                            local line_index = #lines
+                            table.insert(lines, pair.new_line)
+
+                            if not is_modification then
+                                --- @type agentic.ui.MessageWriter.HighlightRange
+                                local range = {
+                                    line_index = line_index,
+                                    type = "new",
+                                    old_line = nil,
+                                    new_line = pair.new_line,
+                                }
+
+                                table.insert(highlight_ranges, range)
+                            else
+                                --- @type agentic.ui.MessageWriter.HighlightRange
+                                local range = {
+                                    line_index = line_index,
+                                    type = "new_modification",
+                                    old_line = pair.old_line,
+                                    new_line = pair.new_line,
+                                }
+
+                                table.insert(highlight_ranges, range)
+                            end
+                        end
+                    end
                 end
             end
-        end
 
-        table.insert(lines, "`````")
+            table.insert(lines, "`````")
+        end
     else
         if tool_call_block.body and #tool_call_block.body > 0 then
             insert_title_separator(true)

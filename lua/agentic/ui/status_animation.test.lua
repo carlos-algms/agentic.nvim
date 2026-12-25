@@ -82,7 +82,7 @@ describe("agentic.ui.StatusAnimation", function()
         return virt_lines and virt_lines[2]
     end
 
-    describe("frame scheduling", function()
+    describe("keeps one live frame chain across restart and stop", function()
         --- @type TestStub
         local defer_stub
         local scheduled

@@ -3,7 +3,7 @@ local Config = require("agentic.config")
 --- @class agentic.utils.Logger
 local Logger = {}
 
-function Logger.get_timestamp()
+local function get_timestamp()
     return os.date("%Y-%m-%d %H:%M:%S")
 end
 
@@ -23,7 +23,7 @@ local function format_debug_message(...)
     local caller_module =
         caller_source:gsub("^.*/lua/", ""):gsub("%.lua$", ""):gsub("/", ".")
 
-    local timestamp = Logger.get_timestamp()
+    local timestamp = get_timestamp()
     local log_parts = {
         string.format(
             "[%s] [%s:%d]",

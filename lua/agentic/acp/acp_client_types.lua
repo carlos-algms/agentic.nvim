@@ -377,7 +377,7 @@
 --- @field on_request_permission agentic.acp.ClientHandlers.on_request_permission
 --- @field on_error agentic.acp.ClientHandlers.on_error
 --- @field on_tool_call fun(tool_call: agentic.ui.MessageWriter.ToolCallBlock): nil
---- @field on_tool_call_update fun(tool_call: agentic.ui.MessageWriter.ToolCallBlock): nil
+--- @field on_tool_call_update fun(tool_call: agentic.ui.MessageWriter.ToolCallBlock, from_permission_request: boolean|nil): nil
 
 --- @class agentic.acp.ACPProviderConfig
 --- @field name? string Provider name
@@ -385,7 +385,7 @@
 --- @field command? string Command to spawn agent (for stdio)
 --- @field args? string[] Arguments for agent command
 --- @field env? table<string, string|nil> Environment variables
---- @field timeout? number Request timeout in milliseconds
+--- @field timeout? number ACP initialization and authentication timeout in milliseconds
 --- @field reconnect? boolean Enable auto-reconnect
 --- @field max_reconnect_attempts? number Maximum reconnection attempts
 --- @field auth_method? string Authentication method

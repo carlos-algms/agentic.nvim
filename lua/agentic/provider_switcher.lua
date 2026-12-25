@@ -44,6 +44,10 @@ local function copy_transcript(messages)
             message.has_fold = nil
             message.permission = nil
             message.rendered_button_count = nil
+            message.latest_diffs = nil
+            message.latest_file_path = nil
+            message.latest_paths = nil
+            message.file_paths = nil
         end
     end
 
@@ -109,7 +113,9 @@ local function apply_provider_switch(provider_name)
     end
 
     --- @type agentic.SessionReplacementOpts
-    local replacement_opts = {}
+    local replacement_opts = {
+        fallback_tabpage = vim.api.nvim_get_current_tabpage(),
+    }
 
     if source then
         replacement_opts.prepare = function(live_source, target)

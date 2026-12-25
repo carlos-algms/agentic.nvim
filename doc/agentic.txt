@@ -328,6 +328,11 @@ windows ~
 settings ~
   Type: `table`
 
+  `new_session_per_tab`  Open, toggle, and context commands reopen this tab's
+                       chat or start a new one. Set to `false` to reuse the
+                       most recent chat when the current tab has none visible.
+                       Default: `true`.
+
   `move_cursor_to_chat_on_submit`  Automatically move cursor to chat
                        window after submitting a prompt.
                        Default: `true`.
@@ -347,11 +352,11 @@ acp_configs ~
   `session_cwd`  Global callback for the ACP session CWD. Receives Neovim's
                        current CWD and must return an absolute path or nil.
                        The per-call `cwd` callback takes precedence. If it
-                       returns no valid path, Agentic tries this global callback,
-                       then falls back to Neovim's current CWD. It also picks
-                       the directory for listing saved sessions, and a
-                       restored session loads in the directory its provider
-                       listed. Default: `nil`.
+                       returns no valid path, Agentic tries this global
+                       callback, then falls back to Neovim's current CWD. It
+                       also picks the directory for listing saved sessions,
+                       and a restored session loads in the directory its
+                       provider listed. Default: `nil`.
 
                                           *agentic-config-hooks*
 hooks ~
@@ -460,8 +465,7 @@ small integer assigned at creation and stable for its whole life.
 
 |agentic.destroy_session()| takes a `session` field naming the key to
 destroy. An unknown key reports that no matching session exists.
-Without a key, it destroys the session visible in the current tab,
-falling back to the most recently opened one.
+Without a key, it acts only on the session visible in the current tab.
 >lua
   -- Destroy session 2 without opening it
   require("agentic").destroy_session({ session = 2 })
@@ -471,7 +475,11 @@ exists. |agentic.select_session()| lists every live session.
 
                                                       *agentic.toggle()*
 agentic.toggle({opts})
-  Toggle the chat sidebar in the current tab.
+  Hide the chat in the current tab or open it again. With
+  `new_session_per_tab` enabled, a tab without a chat starts a new one. A chat
+  moved to another tab stays there. Use |agentic.select_session()| to choose a
+  different live chat.
+  See |agentic-config-settings|.
 
   Parameters: ~
     {opts}  (table|nil)  Optional fields:
@@ -483,8 +491,8 @@ agentic.toggle({opts})
                                                         *agentic.open()*
 agentic.open({opts})
   Open a chat session in the current tab. Keeps it open if already
-  visible. Accepts the same {opts} as |agentic.toggle()|.
-  See |agentic-sessions|.
+  visible. Follows the same `new_session_per_tab` setting and accepts the same
+  {opts} as |agentic.toggle()|.
 
                                                        *agentic.close()*
 agentic.close()
@@ -551,10 +559,9 @@ agentic.add_buffer_diagnostics({opts})
 
                                                  *agentic.new_session()*
 agentic.new_session({opts})
-  Create and show a new session. When a current session exists, show
-  a picker to keep it running in the background or destroy it after
-  the new target is ready. Cancelling creates nothing. See
-  |agentic-sessions|.
+  Create and show a new session. If the current tab has a chat, a picker asks
+  whether to keep it running in the background or destroy it after the new
+  session is ready. Cancelling the picker leaves the chat as it was.
 
   Parameters: ~
     {opts}  (table|nil)  Optional fields:
@@ -577,8 +584,8 @@ agentic.destroy_session({opts})
   Parameters: ~
     {opts}  (table|nil)  Optional fields:
       `session`  (integer)  Session key to destroy. Defaults to the
-                            session visible in this tab, else the
-                            most recently opened one.
+                            session visible in this tab. An empty tab
+                            leaves all sessions running.
 
                                               *agentic.select_session()*
 agentic.select_session()
@@ -616,6 +623,10 @@ agentic.switch_provider({opts})
 agentic.stop_generation()
   Stop the agent's current generation or tool execution. The
   session remains active and ready for the next prompt.
+  Cancellation is sent for the current live session even when local busy
+  tracking is idle. Pending permissions, busy state, and the spinner are
+  cleared immediately. Late completions do not clear a newer prompt's busy
+  state or spinner.
 
                                              *agentic.restore_session()*
 agentic.restore_session()
@@ -637,6 +648,30 @@ agentic.restore_session_by_id({session_id})
 
   Parameters: ~
     {session_id}  (string)  Session ID to restore.
+
+                                             *agentic.reconnect()*
+agentic.reconnect()
+  Respawn the current session's agent process and reload every
+  session on that provider in place, without quitting Neovim. Use it
+  when the agent stops responding, typically after the machine
+  resumes from suspend.
+
+  Once the provider is connected and ready, Agentic checks for a reply
+  to a separate probe when sending a request or when you stop generation.
+  If the probe gets no reply within five seconds, Agentic offers to
+  restart the provider. The original request can still finish while
+  the offer is open. If a chat freezes after the initial probe has
+  replied, press Stop to check the provider again.
+
+  The agent process is shared per provider, so every session on it loses
+  its connection when the process restarts. Recovery therefore replaces
+  each of those sessions after its reload succeeds, keeping each one in its
+  own tab and size. Sessions on other providers are untouched. A failed
+  reload keeps that session's old chat available for retry. If the
+  provider cannot reload sessions, each one starts a new conversation.
+  A confirmed restart interrupts any pending session startup on the
+  provider. If a startup or recovery is already in progress, the manual
+  command checks the provider before offering a restart.
 
                                               *agentic.rotate_layout()*
 agentic.rotate_layout({layouts})
@@ -777,6 +812,10 @@ Configuration: ~
                                (unified). Default: `"split"`.
   `center_on_navigate_hunks`   Center view on hunk navigation.
                                Default: `true`.
+
+Multi-file tool calls: the chat block renders every diff under its file
+path. The file-buffer preview shows only the first file's diffs, combined,
+in both layouts.
 
 Navigation: use `]c` / `[c` to move between hunks (configurable
 via |agentic-keymaps-customizing|).
@@ -922,6 +961,7 @@ Every other hook is fire-and-forget and cannot change what is sent.
         end
       end,
       on_file_edit = function(data)
+        -- Fires once per file touched by the completed tool call.
         -- data.filepath: string (absolute path)
         -- data.session_id: string
         -- data.session_key: integer

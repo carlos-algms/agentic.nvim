@@ -260,6 +260,7 @@
 
 --- Control various behaviors and features of the plugin
 --- @class agentic.UserConfig.Settings
+--- @field new_session_per_tab boolean Reuse the current tab's chat when opening a chat
 --- @field move_cursor_to_chat_on_submit boolean Automatically move cursor to chat window after submitting a prompt
 
 --- @class (partial) agentic.PartialUserConfig.Windows.Chat: agentic.UserConfig.Windows.Chat
@@ -646,6 +647,7 @@ local ConfigDefault = {
     acp_configs = {},
 
     settings = {
+        new_session_per_tab = true,
         move_cursor_to_chat_on_submit = true,
     },
 
