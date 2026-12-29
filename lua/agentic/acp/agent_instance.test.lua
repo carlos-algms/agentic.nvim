@@ -9,6 +9,7 @@ describe("agentic.acp.AgentInstance", function()
     local health_spy
     --- @type TestSpy
     local client_new_spy
+    local clock
 
     local health_results = {}
     local absent = {}
@@ -69,9 +70,38 @@ describe("agentic.acp.AgentInstance", function()
     end)
 
     after_each(function()
+        if clock then
+            clock:revert()
+            clock = nil
+        end
         for module_name, module in pairs(original_loaded) do
             package.loaded[module_name] = module ~= absent and module or nil
         end
+    end)
+
+    it("shares the exit timeout across all stopped providers", function()
+        local now, stopped = 0, 0
+        local waits = {}
+        clock = spy.stub(vim.uv, "now")
+        clock:invokes(function()
+            return now
+        end)
+        health_results["gemini-acp"] = true
+        for _, name in ipairs({ "codex-acp", "gemini-acp" }) do
+            local client = AgentInstance.get_instance(name)
+            --- @cast client any
+            client.stop = function()
+                stopped = stopped + 1
+            end
+            client.transport = {
+                wait_for_exit = function(_, timeout)
+                    waits[#waits + 1] = { stopped, timeout }
+                    now = now + 40
+                end,
+            }
+        end
+        AgentInstance:cleanup_all(50)
+        assert.equal(waits, { { 2, 50 }, { 2, 10 } })
     end)
 
     it("rejects a healthy provider with no configuration", function()
