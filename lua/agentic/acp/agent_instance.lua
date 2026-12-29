@@ -17,6 +17,11 @@ local AgentInstance = {}
 --- @type table<agentic.UserConfig.ProviderName, agentic.acp.ACPClient|nil>
 AgentInstance._instances = {}
 
+--- Signal cleanup can precede VimLeavePre. The pending exit callbacks keep
+--- these transports alive until libuv reaps the children.
+--- @type table<agentic.acp.ACPTransportInstance, boolean>
+AgentInstance._stopping = setmetatable({}, { __mode = "k" })
+
 --- @param provider_name agentic.UserConfig.ProviderName
 --- @param on_ready fun(client: agentic.acp.ACPClient)|nil
 --- @return agentic.acp.ACPClient|nil client
@@ -55,16 +60,27 @@ end
 --- Cleanup all active instances and processes
 --- This is called automatically on VimLeavePre and signal handlers
 --- Can also be called manually if needed
-function AgentInstance:cleanup_all()
-    for _name, instance in pairs(self._instances) do
+--- @param timeout_ms integer|nil
+function AgentInstance:cleanup_all(timeout_ms)
+    local instances = self._instances
+    self._instances = {}
+    for _name, instance in pairs(instances) do
         if instance then
+            if instance.transport then
+                self._stopping[instance.transport] = true
+            end
             pcall(function()
                 instance:stop()
             end)
         end
     end
 
-    self._instances = {}
+    if timeout_ms then
+        local deadline = vim.uv.now() + timeout_ms
+        for transport in pairs(self._stopping) do
+            transport:wait_for_exit(math.max(0, deadline - vim.uv.now()))
+        end
+    end
 end
 
 return AgentInstance

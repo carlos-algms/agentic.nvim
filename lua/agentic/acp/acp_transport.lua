@@ -50,6 +50,8 @@ end
 --- @return agentic.acp.ACPTransportInstance
 function M.create_stdio_transport(config, callbacks)
     local reconnect_count = 0
+    local current_run
+    local pending_exits = 0
 
     --- @class agentic.acp.ACPTransportInstance
     local transport = {
@@ -74,7 +76,23 @@ function M.create_stdio_transport(config, callbacks)
         return false
     end
 
+    function transport:_close_stdio()
+        if self.stdin then
+            self.stdin:close()
+            self.stdin = nil
+        end
+
+        if self.stdout then
+            self.stdout:close()
+            self.stdout = nil
+        end
+    end
+
+    --- Start a new run, invalidating any earlier reconnect callback.
     function transport:start()
+        local run = {}
+        current_run = run
+        self:_close_stdio()
         callbacks.on_state_change("connecting")
 
         -- Resolve command to full executable path for Windows OS PATHEXT support
@@ -124,8 +142,9 @@ function M.create_stdio_transport(config, callbacks)
             table.insert(final_env, k .. "=" .. v)
         end
 
+        local handle, pid
         --- @diagnostic disable-next-line: missing-fields
-        local handle, pid = uv.spawn(command, {
+        handle, pid = uv.spawn(command, {
             args = args,
             env = final_env,
             stdio = { stdin, stdout, stderr },
@@ -137,6 +156,17 @@ function M.create_stdio_transport(config, callbacks)
             -- preferable (child inherits console and dies with the terminal).
             detached = vim.fn.has("win32") == 0,
         }, function(code, signal)
+            -- A previous run may exit after a replacement has started.
+            if handle then
+                handle:close()
+            end
+            pending_exits = pending_exits - 1
+            if current_run ~= run then
+                return
+            end
+            self.process = nil
+            self.pid = nil
+
             local cmd_str = config.command
                 .. (#args > 0 and " " .. table.concat(args, " ") or "")
 
@@ -173,20 +203,17 @@ function M.create_stdio_transport(config, callbacks)
 
             callbacks.on_state_change("disconnected")
 
-            if self.process then
-                self.process:close()
-                self.process = nil
-            end
-
             -- Handle reconnection if enabled
-            if config.enable_reconnect then
+            if config.enable_reconnect and current_run == run then
                 local max_attempts = config.max_reconnect_attempts or 3
 
                 if reconnect_count < max_attempts then
                     reconnect_count = reconnect_count + 1
 
                     vim.defer_fn(function()
-                        callbacks.on_reconnect()
+                        if current_run == run then
+                            callbacks.on_reconnect()
+                        end
                     end, 2000)
                 end
             end
@@ -208,6 +235,7 @@ function M.create_stdio_transport(config, callbacks)
 
         Logger.debug("Spawned ACP agent process with PID ", tostring(pid))
 
+        pending_exits = pending_exits + 1
         self.process = handle
         self.pid = tonumber(pid)
         self.stdin = stdin
@@ -217,6 +245,9 @@ function M.create_stdio_transport(config, callbacks)
 
         local chunks = ""
         stdout:read_start(function(err, data)
+            if current_run ~= run then
+                return
+            end
             if err then
                 Logger.notify("ACP stdout error: " .. err, vim.log.levels.ERROR)
                 callbacks.on_state_change("error")
@@ -273,16 +304,16 @@ function M.create_stdio_transport(config, callbacks)
         end)
     end
 
+    --- Signal the process group. Only the exit callback closes the handle.
     function transport:stop()
-        if self.process and not self.process:is_closing() then
-            local process = self.process
+        if not current_run then
+            return
+        end
+        current_run = nil
+        reconnect_count = 0
+        local process = self.process
+        if process and not process:is_closing() then
             local pid = self.pid
-            self.process = nil
-            self.pid = nil
-
-            if not process then
-                return
-            end
 
             -- Signal the whole process group (negative pid on POSIX) so
             -- wrappers that don't forward signals (e.g. codex-acp.js
@@ -301,23 +332,29 @@ function M.create_stdio_transport(config, callbacks)
                 end)
             end
 
-            -- Safe to close the handle here even though the spawn exit
-            -- callback may still fire; libuv tolerates close-after-exit and
-            -- the callback's own close path is guarded by `if self.process`.
-            process:close()
+            self.process = nil
+            self.pid = nil
         end
 
-        if self.stdin then
-            self.stdin:close()
-            self.stdin = nil
-        end
-
-        if self.stdout then
-            self.stdout:close()
-            self.stdout = nil
-        end
-
+        self:_close_stdio()
         callbacks.on_state_change("disconnected")
+    end
+
+    --- Keep Neovim alive during VimLeavePre until libuv reaps the children.
+    --- @param timeout_ms integer
+    function transport:wait_for_exit(timeout_ms)
+        if pending_exits == 0 then
+            return
+        end
+        local reaped = vim.wait(timeout_ms, function()
+            return pending_exits == 0
+        end, 10, true)
+        if not reaped then
+            Logger.notify(
+                "ACP agent did not exit after stop",
+                vim.log.levels.ERROR
+            )
+        end
     end
 
     return transport

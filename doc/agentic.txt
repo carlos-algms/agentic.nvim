@@ -163,6 +163,9 @@ INSTALLATION                                      *agentic-installation*
 
                                                        *agentic.setup()*
 
+On |VimLeavePre|, Agentic stops all providers and waits up to five seconds
+in total for Neovim to reap the child processes.
+
 Using lazy.nvim: ~
 >lua
   {

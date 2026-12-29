@@ -1,5 +1,143 @@
 local MiniTest = require("mini.test")
 local assert = require("tests.helpers.assert")
+local spy = require("tests.helpers.spy")
+
+describe("ACPTransport shutdown", function()
+    local Transport = require("agentic.acp.acp_transport")
+    local Logger = require("agentic.utils.logger")
+    local spawn, kill, pipe, defer, wait, notify
+    local transport, reconnect, message, state
+
+    before_each(function()
+        spawn = spy.stub(vim.uv, "spawn")
+        spawn:invokes(function()
+            local process = {
+                close = spy.new(),
+                is_closing = function()
+                    return false
+                end,
+            }
+            return process, 123456789
+        end)
+        kill = spy.stub(vim.uv, "kill")
+        pipe = spy.stub(vim.uv, "new_pipe")
+        pipe:invokes(function()
+            return { close = spy.new(), read_start = spy.new() }
+        end)
+        defer = spy.stub(vim, "defer_fn")
+        wait = spy.stub(vim, "wait")
+        wait:returns(false)
+        notify = spy.stub(Logger, "notify")
+        reconnect = spy.new()
+        message = spy.new()
+        state = spy.new()
+        transport = Transport.create_stdio_transport({
+            command = "/bin/cat",
+            enable_reconnect = true,
+            max_reconnect_attempts = 1,
+        }, {
+            on_message = function(msg)
+                message(msg)
+            end,
+            on_state_change = function(value)
+                state(value)
+            end,
+            on_reconnect = function()
+                reconnect()
+            end,
+        })
+        transport:start()
+    end)
+
+    after_each(function()
+        notify:revert()
+        wait:revert()
+        defer:revert()
+        pipe:revert()
+        kill:revert()
+        spawn:revert()
+    end)
+
+    it("signals without waiting and closes the process only on exit", function()
+        local process = transport.process
+        transport:stop()
+        transport:stop()
+        assert.spy(wait).was.called(0)
+        assert.spy(kill).was.called(2)
+        assert.spy(process.close).was.called(0)
+        spawn.calls[1][3](0, 15)
+        assert.spy(process.close).was.called(1)
+        assert.spy(defer).was.called(0)
+    end)
+
+    it("suppresses a reconnect queued before stop", function()
+        spawn.calls[1][3](0, 9)
+        assert.spy(defer).was.called(1)
+        transport:stop()
+        defer.calls[1][1]()
+        assert.spy(reconnect).was.called(0)
+    end)
+
+    it("reports a timeout without closing a live handle", function()
+        local process = transport.process
+        transport:stop()
+        transport:wait_for_exit(25)
+        assert.spy(notify).was.called(1)
+        assert.equal(wait.calls[1][1], 25)
+        assert.spy(process.close).was.called(0)
+    end)
+
+    it("does not close the new child when the previous run exits", function()
+        local previous = transport.process
+        transport:stop()
+        transport:start()
+        local current = transport.process
+        spawn.calls[1][3](0, 15)
+        assert.spy(previous.close).was.called(1)
+        assert.spy(current.close).was.called(0)
+        assert.spy(defer).was.called(0)
+    end)
+
+    it("only reconnects the new run after a restart", function()
+        spawn.calls[1][3](0, 9)
+        assert.spy(defer).was.called(1)
+        transport:stop()
+        transport:start()
+        defer.calls[1][1]()
+        assert.spy(reconnect).was.called(0)
+        spawn.calls[2][3](0, 9)
+        assert.spy(defer).was.called(2)
+        defer.calls[2][1]()
+        assert.spy(reconnect).was.called(1)
+    end)
+
+    it("waits for both runs if the replacement exits first", function()
+        transport:stop()
+        transport:start()
+        transport:stop()
+        transport:wait_for_exit(25)
+        local reaped = wait.calls[1][2]
+        spawn.calls[2][3](0, 15)
+        assert.is_false(reaped())
+        spawn.calls[1][3](0, 15)
+        assert.is_true(reaped())
+    end)
+
+    it("accepts buffered output until a replacement takes over", function()
+        local old_stdout = transport.stdout
+        local read = old_stdout.read_start.calls[1][2]
+        spawn.calls[1][3](0, 9)
+        read(nil, '{"id":1}\n')
+        assert.spy(message).was.called_with({ id = 1 })
+        transport:start()
+        state:reset()
+        read(nil, '{"id":2}\n')
+        read("old pipe error")
+        assert.spy(message).was.called(1)
+        assert.spy(state).was.called(0)
+        assert.spy(old_stdout.close).was.called(1)
+    end)
+end)
 
 -- Real-subprocess tests for ACPTransport. We bypass `tests/helpers/child.lua`
 -- because its `setup()` mocks `agentic.acp.acp_transport`; here we need the
@@ -8,7 +146,8 @@ local assert = require("tests.helpers.assert")
 -- This is the canonical exception to the "MUST stub `agentic.acp.acp_transport`"
 -- rule in `tests/AGENTS.md`: that rule exists for tests that *use* the
 -- transport. This file *tests* the transport itself, so spawning a real
--- subprocess is the whole point. No provider binary is spawned; only /bin/sh.
+-- subprocess is the whole point. No provider binary is spawned; only local
+-- shell/coreutils fixtures.
 
 describe("spawns a detached process group so stop kills descendants", function()
     local child
@@ -43,6 +182,73 @@ describe("spawns a detached process group so stop kills descendants", function()
         end
         return false
     end
+
+    it("reaps the stopped child before VimLeavePre returns", function()
+        local pid = child.lua([[
+            require("agentic").setup({})
+            local AgentInstance = require("agentic.acp.agent_instance")
+            local Transport = require("agentic.acp.acp_transport")
+            local transport = Transport.create_stdio_transport({
+                command = "/bin/cat",
+            }, {
+                on_state_change = function() end,
+                on_message = function() end,
+                on_reconnect = function() end,
+            })
+            transport:start()
+            AgentInstance._instances.test = {
+                transport = transport,
+                stop = function() transport:stop() end,
+            }
+            return transport.pid
+        ]])
+        assert.is_not_nil(pid)
+        assert.is_true(is_alive(pid))
+
+        local reaped = child.lua(
+            [[
+            vim.api.nvim_exec_autocmds("VimLeavePre", { group = "AgenticCleanup" })
+            return vim.uv.kill(..., 0) == nil
+        ]],
+            { pid }
+        )
+        assert.is_true(reaped)
+    end)
+
+    it("runs signal cleanup on the main loop without waiting", function()
+        child.lua([[
+            local AgentInstance = require("agentic.acp.agent_instance")
+            local signals = {}
+            local start = vim.uv.signal_start
+            vim.uv.signal_start = function(handler, signal, callback)
+                handler:close()
+                signals[signal] = callback
+            end
+            require("agentic").setup({})
+            vim.uv.signal_start = start
+            _G.waited = false
+            _G.transport = {wait_for_exit = function() _G.waited = true end}
+            AgentInstance._instances.test = {
+                stop = function() _G.stopped_in_fast_event = vim.in_fast_event() end,
+                transport = _G.transport,
+            }
+            local timer = assert(vim.uv.new_timer())
+            timer:start(0, 0, function()
+                timer:close()
+                _G.signal_in_fast_event = vim.in_fast_event()
+                signals.sigterm()
+            end)
+        ]])
+        child.api.nvim_eval("1")
+        assert.is_true(child.lua_get("_G.signal_in_fast_event"))
+        assert.is_false(child.lua_get("_G.stopped_in_fast_event"))
+        assert.is_false(child.lua_get("_G.waited"))
+
+        child.lua(
+            [[vim.api.nvim_exec_autocmds("VimLeavePre", { group = "AgenticCleanup" })]]
+        )
+        assert.is_true(child.lua_get("_G.waited"))
+    end)
 
     it(
         "kills descendant processes when wrapper does not forward signals",

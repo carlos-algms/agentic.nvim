@@ -304,7 +304,7 @@ function Agentic.setup(opts)
     vim.api.nvim_create_autocmd("VimLeavePre", {
         group = cleanup_group,
         callback = function()
-            AgentInstance:cleanup_all()
+            AgentInstance:cleanup_all(5000)
         end,
         desc = "Cleanup Agentic processes on exit",
     })
@@ -349,13 +349,14 @@ function Agentic.setup(opts)
     end
 
     -- sigint may not trigger in raw terminal mode.
+    local cleanup = vim.schedule_wrap(function()
+        AgentInstance:cleanup_all()
+    end)
     for _, signal in ipairs({ "sigterm", "sigint" }) do
         local handler = vim.uv.new_signal()
 
         if handler then
-            vim.uv.signal_start(handler, signal, function(_sigName)
-                AgentInstance:cleanup_all()
-            end)
+            vim.uv.signal_start(handler, signal, cleanup)
         end
     end
 end
