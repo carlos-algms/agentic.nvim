@@ -10,7 +10,9 @@ local function load_rockspec()
     end
     setfenv(chunk, env)
     local ok, run_err = pcall(chunk)
-    assert.is_true(ok)
+    if not ok then
+        error("failed to run " .. ROCKS .. ": " .. tostring(run_err))
+    end
     assert.is_nil(run_err)
     return env
 end
